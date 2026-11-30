@@ -1295,7 +1295,7 @@ const HTML = `<!doctype html>
       const raw = document.createElement("details");
       const rawLabel = document.createElement("summary");
       const rawText = document.createElement("pre");
-      rawLabel.textContent = "Raw text · scroll sideways";
+      rawLabel.textContent = "Raw text";
       rawText.textContent = text;
       if (string(data.extension).toLowerCase() === "json" && data.truncated !== true) {
         try { rawText.textContent = JSON.stringify(JSON.parse(text), null, 2); } catch { /* Keep the actual source if it is not complete JSON. */ }
