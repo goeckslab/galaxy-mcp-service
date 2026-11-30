@@ -578,7 +578,8 @@ const HTML = `<!doctype html>
         if (image?.className === "dataset-image") {
           const scroller = image.parentElement;
           const controlsHeight = document.documentElement.getBoundingClientRect().height - scroller.getBoundingClientRect().height;
-          scroller.style.setProperty("--figure-height", (figureHeightLimit === undefined ? 620 : Math.max(3, figureHeightLimit - controlsHeight)) + "px");
+          // Without a host limit, size the figure so the whole card fits one laptop screen.
+          scroller.style.setProperty("--figure-height", (figureHeightLimit === undefined ? Math.max(240, 680 - controlsHeight) : Math.max(3, figureHeightLimit - controlsHeight)) + "px");
         }
         const height = Math.ceil(document.documentElement.getBoundingClientRect().height);
         if (height === lastHeight) return;

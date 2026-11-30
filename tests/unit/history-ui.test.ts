@@ -269,7 +269,7 @@ describe("history result browser", () => {
         ui.hostContext({ containerDimensions: { height: 500 } });
         expect(scroller.style["--figure-height"]).toBe("150px");
         ui.hostContext({ containerDimensions: {} });
-        expect(scroller.style["--figure-height"]).toBe("620px");
+        expect(scroller.style["--figure-height"]).toBe("330px");
         await ui.node("detail-body").children.at(-1)!.children[0]!.click();
         expect(ui.node("detail-message").textContent).toBe("Page 2 of 2");
         const previous = ui.node("detail-body").children.at(-1)!.children[0]!;
