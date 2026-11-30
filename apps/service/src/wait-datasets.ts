@@ -84,7 +84,7 @@ function summarize(datasets: Item[], wanted: string[] | undefined, waited: numbe
 function message(summary: Summary, everything: boolean): string {
   const missing = summary.missing.length ? ` ${summary.missing.length} requested id(s) were not found in this history.` : "";
   if (!summary.done) {
-    return `${summary.processing} dataset(s) still processing after ${summary.waited_seconds}s.${missing} Call wait_for_datasets again to keep waiting, and continue the user's request when they are ready; do not ask the user to watch them.`;
+    return `${summary.processing} dataset(s) still processing after ${summary.waited_seconds}s.${missing} If they come from a run you submitted and you have not shown its status card yet, call show_run_status once now so the user can follow it. Call wait_for_datasets again to keep waiting, and continue the user's request when they are ready; do not ask the user to watch them.`;
   }
   if (summary.failed) return `Nothing is still processing, but ${summary.failed} dataset(s) failed or are paused.${missing} Inspect them with get_job_details before continuing.`;
   if (everything) return `Nothing in this history is still processing.${missing}`;

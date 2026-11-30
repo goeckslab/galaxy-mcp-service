@@ -52,6 +52,7 @@ describe("waiting for datasets", () => {
       items: [{ id: "d3", hid: 3, name: "cycle-3.tif", state: "queued" }, { id: "d2", hid: 2, name: "cycle-2.tif", state: "upload" }],
     });
     expect(waited.structuredContent.message).toContain("Call wait_for_datasets again");
+    expect(waited.structuredContent.message).toContain("call show_run_status once now");
   });
 
   it("stops waiting on a failure and names missing ids", async () => {
