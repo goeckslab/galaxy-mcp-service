@@ -1461,6 +1461,23 @@ describe("automatic run status updates", () => {
     expect(ui.timers.size).toBe(0);
   });
 
+  it("keeps refreshing a failed run while other jobs are still running, and stops when none are left", async () => {
+    const ui = mount({ success: true, run: running });
+    await flush();
+    ui.intersect(true);
+    ui.expire(15000);
+    ui.reply(statusCalls(ui)[0]!, { structuredContent: { success: true, run: { ...running, state: "failed", jobs: { completed: 1, failed: 1, running: 1, queued: 1, other: 0, total: 4 } } } });
+    await flush();
+    expect(ui.node("badge").textContent).toBe("Failed");
+    expect(ui.node("run-auto").textContent).toContain("Auto-refresh every 15 seconds");
+    expect(pollTimers(ui)).toHaveLength(1);
+    ui.expire(15000);
+    ui.reply(statusCalls(ui)[1]!, { structuredContent: { success: true, run: { ...running, state: "failed", jobs: { completed: 3, failed: 1, running: 0, queued: 0, other: 0, total: 4 } } } });
+    await flush();
+    expect(ui.node("run-auto").textContent).toContain("Auto-refresh stopped");
+    expect(ui.timers.size).toBe(0);
+  });
+
   it("keeps the same run after a host authentication error and only reads it again after manual retry", async () => {
     const ui = mount({ success: true, run: running });
     await flush();
@@ -1530,7 +1547,7 @@ describe("automatic run status updates", () => {
   });
 
   it.each(["completed", "failed", "cancelled", "empty", "unknown"])("does not schedule checks for %s snapshots", async state => {
-    const ui = mount({ success: true, run: { ...running, state } });
+    const ui = mount({ success: true, run: { ...running, state, jobs: { completed: 3, failed: 1, running: 0, queued: 0, other: 0, total: 4 } } });
     await flush();
     ui.intersect(true);
     expect(ui.timers.size).toBe(0);

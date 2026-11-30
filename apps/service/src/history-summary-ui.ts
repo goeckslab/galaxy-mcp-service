@@ -743,7 +743,9 @@ const HTML = `<!doctype html>
     function syncRunRefresh() {
       clearTimeout(runTimer);
       runTimer = undefined;
-      const pendingRun = ["accepted", "queued", "running"].includes(currentRun?.state);
+      // A failed job does not end the run while other jobs are still running or queued.
+      const jobsLeft = (currentRun?.jobs?.running ?? 0) + (currentRun?.jobs?.queued ?? 0) > 0;
+      const pendingRun = ["accepted", "queued", "running"].includes(currentRun?.state) || (currentRun?.state === "failed" && jobsLeft);
       const uncertain = runUnconfirmed || currentRun?.state === "unknown";
       const visible = document.visibilityState === "visible" && cardVisible && !runPanel.hidden;
       runAuto.textContent = !canCallTools ? "This host does not support refreshing from this card. Ask for a new status check in chat."
