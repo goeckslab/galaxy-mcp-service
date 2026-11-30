@@ -693,7 +693,7 @@ export function createGalaxyMcpHandler(
         // The same mark as the cards, so clients don't fall back to another site's favicon.
         ...(uiDomain && { icons: [{ src: `${uiDomain}/favicon.png`, mimeType: "image/png", sizes: ["256x256"] }] }),
       }, {
-        instructions: "Galaxy tools work without UI. Use get_galaxy_connections; keep instance with handles. No transfers without consent. Reads are card-free. show_galaxy opens a panel. Show asked-for results, then the history; never per poll. Display is unconfirmed. Read evidence: get_dataset_text or read_dataset_report. Use names, disclose gaps. Inspect inputs; submit once, monitor. Events are opt-in for an existing run, not result validation. Management links on request. Confirm destructive actions. Never expose credentials.",
+        instructions: "Galaxy tools work without UI. Use get_galaxy_connections; keep instance with handles. No transfers without consent. Reads are card-free. show_galaxy opens a panel. Show cards where they help, never crowding or per poll. Display is unconfirmed. Read evidence: get_dataset_text or read_dataset_report. Use names, disclose gaps. Inspect inputs; submit once, monitor. Events are opt-in for an existing run, not result validation. Management links on request. Confirm destructive actions. Never expose credentials.",
       });
       acceptSnakeCaseNames(server);
       useToolTitles(server);
@@ -784,7 +784,7 @@ export function createGalaxyMcpHandler(
       server.registerTool(
         "show_dataset",
         {
-          description: "Request a viewer for a known completed dataset: HTML, PDF, images, tables or text. Use it once for each figure or table the user asked for, when it is done. Unsupported/binary files retain their metadata and original Galaxy link. Resolve ambiguous names first. Success means display requested, never opened/shown/visible. UI feedback must match this result's presentation.view_id and still does not prove visibility. Read evidence separately with get_dataset_text or read_dataset_report.",
+          description: "Request a viewer for a known completed dataset: HTML, PDF, images, tables or text. Use it once for each figure or table the user asked for, when it is done, and for another result worth seeing when the chat is not crowded. Unsupported/binary files retain their metadata and original Galaxy link. Resolve ambiguous names first. Success means display requested, never opened/shown/visible. UI feedback must match this result's presentation.view_id and still does not prove visibility. Read evidence separately with get_dataset_text or read_dataset_report.",
           inputSchema: z.object({ datasetId: z.string().trim().min(1).max(512), ...instanceInput }).strict(),
           outputSchema: operationOutput.extend(sourceOutput),
           annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -795,7 +795,7 @@ export function createGalaxyMcpHandler(
       for (const name of ["get_run_status", "show_run_status"]) server.registerTool(
         name,
         {
-          description: (name === "show_run_status" ? "Show one status card for an analysis when the user asks about its progress, not after each submission. It refreshes in place, so do not show it again for the same run. " : "Read an existing analysis status without creating a card. Use for background monitoring and verification; show_run_status is the separate presentation action. ") + "Refreshing never submits, cancels, or retries an analysis. Completed means execution succeeded, not that the scientific result has been validated.",
+          description: (name === "show_run_status" ? "Show one status card for a run the user will wait on: when it is still going after your first wait, or when the user asks about progress. Skip runs that finish quickly or have finished. It refreshes in place, so do not show it again for the same run. " : "Read an existing analysis status without creating a card. Use for background monitoring and verification; show_run_status is the separate presentation action. ") + "Refreshing never submits, cancels, or retries an analysis. Completed means execution succeeded, not that the scientific result has been validated.",
           inputSchema: runStatusInput.extend(instanceInput),
           outputSchema: runStatusOutput.extend(sourceOutput),
           annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
