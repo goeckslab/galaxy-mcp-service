@@ -653,7 +653,7 @@ function registerGalaxyOperation(server: McpServer, operation: AnyOperation, con
         : operation.name === "get_dataset_details"
           ? "Read a known dataset's metadata and Galaxy-generated peek summary when available. Useful for binary, oversized or specialized datatypes. This is not full-file evidence; use read_dataset_report for supported content or open the original in Galaxy."
           : name === "run_tool" ? `${operation.summary} Give purpose, a few words on why, so the reason is saved on the outputs.`
-            : name === "create_history" ? `${operation.summary} Give purpose, a few words on why, so the reason is saved as its annotation.`
+            : name === "create_history" ? `${operation.summary} Give purpose, two to four sentences on the question, the input data and the planned steps, so they are saved as its annotation.`
             : operation.summary,
       inputSchema: operationInputSchema(operation, name).extend(instanceInput),
       outputSchema: (operation.name === "get_history_details" ? historyDetailsOutput

@@ -70,10 +70,12 @@ const runTool = (fake: ReturnType<typeof galaxy>, extra: Record<string, unknown>
 
 it("saves a new history's purpose as its annotation, and creates the history either way", async () => {
   const fake = galaxy();
-  const created = await call(fake, "create_history", { history_name: "Liver vs kidney", purpose: "Compare liver and kidney expression" });
+  const purpose = "Find genes differentially expressed between liver and kidney. Inputs are paired-end RNA-seq reads for three samples of each tissue. "
+    + "Plan: quality control, alignment with HISAT2, counting with featureCounts, then DESeq2.";
+  const created = await call(fake, "create_history", { history_name: "Liver vs kidney", purpose });
   expect(created.structuredContent).toMatchObject({ success: true, purpose_recorded: true, data: { id: "h9", name: "Liver vs kidney" } });
   expect(String(created.structuredContent.message)).toMatch(/Purpose saved as the history's annotation\.$/);
-  expect(Object.fromEntries(fake.annotations)).toEqual({ "histories/h9": "AI assistant: Compare liver and kidney expression" });
+  expect(Object.fromEntries(fake.annotations)).toEqual({ "histories/h9": `AI assistant: ${purpose}` });
   expect(fake.requests).toEqual(["POST /api/histories", "PUT /api/histories/h9"]);
   await stop();
 
@@ -81,6 +83,10 @@ it("saves a new history's purpose as its annotation, and creates the history eit
   const unnoted = await call(plain, "create_history", { historyName: "Plain" });
   expect(unnoted.structuredContent).not.toHaveProperty("purpose_recorded");
   expect(plain.requests).toEqual(["POST /api/histories"]);
+  await stop();
+
+  const tooLong = await call(galaxy(), "create_history", { historyName: "Long", purpose: "x".repeat(1001) });
+  expect(tooLong.isError).toBe(true);
   await stop();
 
   const refused = await call(galaxy({ refuseAnnotation: "h9" }), "create_history", { historyName: "Kept", purpose: "Unlucky" });
