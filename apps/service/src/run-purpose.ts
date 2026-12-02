@@ -7,7 +7,7 @@ import { z } from "zod";
 
 const purpose = (max: number, what: string) => z.string().trim().min(1).max(max).refine(value => !/\p{Cc}/u.test(value), "One paragraph, no line breaks")
   .describe(`${what} Saved as an annotation so the reason stays visible in Galaxy. Anyone the history is shared with can read it: state the analysis purpose only, no personal details.`);
-export const runPurposeInput = purpose(120, "Why this run is submitted, in a few words, e.g. 'Check read quality before trimming'.").optional();
+export const runPurposeInput = purpose(120, "Why this run is submitted, in a few words, e.g. 'Check read quality before trimming'.");
 export const historyPurposeInput = purpose(1000, "What this history is for, in two to four sentences: the question, the input data and the planned steps, e.g. "
   + "'Find genes differentially expressed between liver and kidney. Inputs are paired-end RNA-seq reads for three samples of each tissue. "
   + "Plan: quality control, alignment with HISAT2, counting with featureCounts, then DESeq2.'").optional();

@@ -38,7 +38,7 @@ it("submits once and resumes status checks after a temporary failure", async () 
   try {
     await client.connect(new StreamableHTTPClientTransport(new URL(`${service.baseUrl}/mcp`)));
     const accepted = await client.callTool({ name: "run_tool", arguments: {
-      toolId: "example-tool", historyId: "h1",
+      toolId: "example-tool", historyId: "h1", purpose: "Filter reads by quality",
       inputs: { settings: { threshold: 12 }, reads: { src: "hda", id: "d1" } },
     } });
     expect(accepted.structuredContent).toMatchObject({
@@ -54,7 +54,7 @@ it("submits once and resumes status checks after a temporary failure", async () 
     expect(submissions).toBe(1);
     expect(statusReads).toBe(3);
     const unknown = await client.callTool({ name: "run_tool", arguments: {
-      toolId: "missing-handle", historyId: "h1", inputs: {},
+      toolId: "missing-handle", historyId: "h1", inputs: {}, purpose: "Check an unknown outcome",
     } });
     expect(unknown).toMatchObject({ isError: true, structuredContent: { success: false } });
     expect(JSON.stringify(unknown.content)).toMatch(/outcome.*unknown/i);
