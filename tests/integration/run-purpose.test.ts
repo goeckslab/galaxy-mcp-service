@@ -38,6 +38,14 @@ function galaxy(options: { states?: string[]; jobs?: number; refuseAnnotation?: 
       { name: "text_file", dataset: { id: `${job}-text`, src: "hda" } },
       ...(job === "j0" ? [{ name: "plots", dataset_collection_instance: { id: "c0", src: "hdca" } }] : []),
     ]);
+    // A job's own output collection is nested; the collection of a mapped run holds each job's report.
+    if (path === "/api/dataset_collections/c0") return Response.json({ id: "c0", collection_type: "list:paired", elements: [
+      { element_type: "dataset_collection", object: { elements: [
+        { element_type: "hda", object: { id: "c0-forward" } }, { element_type: "hda", object: { id: "c0-reverse" } },
+      ] } },
+    ] });
+    if (path === "/api/dataset_collections/c1") return Response.json({ id: "c1", collection_type: "list",
+      elements: Array.from({ length: options.jobs ?? 1 }, (_, index) => ({ element_type: "hda", object: { id: `j${index}-html` } })) });
     const item = /^\/api\/histories\/h1\/contents\/(datasets|dataset_collections)\/([^/]+)$/.exec(path);
     if (request.method === "PUT" && item) {
       if (item[2] === options.refuseAnnotation) return Response.json({ err_msg: "Item is not owned by user" }, { status: 403 });
@@ -86,11 +94,14 @@ it("saves the purpose on every output dataset of the run, marked as written by t
   const result = await runTool(fake, { purpose: "  Check read quality before trimming " });
   expect(result.structuredContent).toMatchObject({
     success: true, purpose_recorded: true, data: { toolRequestId: "r1", state: "accepted" },
-    message: "Tool request r1 accepted; execution is not yet complete. Purpose saved on 3 output(s).",
+    message: "Tool request r1 accepted; execution is not yet complete. Purpose saved on 5 output(s).",
   });
   expect(Object.fromEntries(fake.annotations)).toEqual({
     "datasets/j0-html": "AI assistant: Check read quality before trimming",
     "datasets/j0-text": "AI assistant: Check read quality before trimming",
+    // The datasets inside the output collection, as Galaxy may not keep the collection's own note.
+    "datasets/c0-forward": "AI assistant: Check read quality before trimming",
+    "datasets/c0-reverse": "AI assistant: Check read quality before trimming",
     "dataset_collections/c0": "AI assistant: Check read quality before trimming",
   });
   // The purpose is not part of what Galaxy runs.
@@ -116,29 +127,33 @@ it("refuses a purpose that is too long or spans lines before anything is submitt
 });
 
 it("notes a mapped run on the datasets of a bounded number of jobs", async () => {
-  const fake = galaxy({ jobs: 60 });
+  const fake = galaxy({ jobs: 200 });
   const result = await runTool(fake, { purpose: "QC every sample" });
   expect(result.structuredContent).toMatchObject({ purpose_recorded: true });
   // The collection the mapping creates and a collection a job outputs are annotated too.
   expect([...fake.annotations.keys()].filter(key => key.startsWith("dataset_collections/")).sort()).toEqual(["dataset_collections/c0", "dataset_collections/c1"]);
   expect(fake.requests.filter(request => request.endsWith("/outputs"))).toHaveLength(20);
-  expect(fake.annotations.has("datasets/j19-html")).toBe(true);
-  expect(fake.annotations.has("datasets/j20-html")).toBe(false);
+  // The first 20 jobs' outputs, then the reports in the mapped collection, up to 100 datasets in all.
+  const datasets = [...fake.annotations.keys()].filter(key => key.startsWith("datasets/"));
+  expect(datasets).toHaveLength(100);
+  expect(datasets).toEqual(expect.arrayContaining(["datasets/j19-text", "datasets/j79-html"]));
+  expect(fake.annotations.has("datasets/j20-text")).toBe(false);
+  expect(fake.annotations.has("datasets/j80-html")).toBe(false);
 });
 
 it("does not count a collection whose annotation an older Galaxy drops", async () => {
   const fake = galaxy({ dropsCollectionAnnotations: true });
   const result = await runTool(fake, { purpose: "Check read quality before trimming" });
   expect(result.structuredContent).toMatchObject({ purpose_recorded: true,
-    message: "Tool request r1 accepted; execution is not yet complete. Purpose saved on 2 output(s)." });
+    message: "Tool request r1 accepted; execution is not yet complete. Purpose saved on 4 output(s)." });
   expect(fake.requests).toContain("PUT /api/histories/h1/contents/dataset_collections/c0");
-  expect([...fake.annotations.keys()].sort()).toEqual(["datasets/j0-html", "datasets/j0-text"]);
+  expect([...fake.annotations.keys()].sort()).toEqual(["datasets/c0-forward", "datasets/c0-reverse", "datasets/j0-html", "datasets/j0-text"]);
 });
 
 it("waits for Galaxy to create the outputs, and still accepts the run when the note cannot be saved", async () => {
   const context = (fake: ReturnType<typeof galaxy>) => createRequestGalaxyContext({ baseUrl, apiKey: "purpose-test-key", fetchImpl: fake.fetchImpl }, new AbortController().signal);
   const slow = galaxy({ states: ["new", "new", "submitted"] });
-  expect(await recordRunPurpose("Late outputs", "r1", "h1", context(slow), 5_000)).toBe(3);
+  expect(await recordRunPurpose("Late outputs", "r1", "h1", context(slow), 5_000)).toBe(5);
   expect(slow.requests.filter(request => request.endsWith("/state"))).toHaveLength(3);
 
   const never = galaxy({ states: ["new"] });
@@ -155,13 +170,13 @@ it("waits for Galaxy to create the outputs, and still accepts the run when the n
     message: "Tool request r1 accepted; execution is not yet complete. The purpose could not be saved on the outputs." } });
   expect(result.isError).toBeUndefined();
 
-  // One dataset is refused; the other dataset and the collection are still annotated.
+  // One dataset is refused; the others and the collection are still annotated.
   const partly = galaxy({ refuseAnnotation: "j0-text" });
-  expect(await recordRunPurpose("Partly", "r1", "h1", context(partly), 1_000)).toBe(2);
+  expect(await recordRunPurpose("Partly", "r1", "h1", context(partly), 1_000)).toBe(4);
 
   // Without a history from the caller, the first job names it.
   const unnamed = galaxy();
-  expect(await recordRunPurpose("History from the job", "r1", undefined, context(unnamed), 1_000)).toBe(3);
+  expect(await recordRunPurpose("History from the job", "r1", undefined, context(unnamed), 1_000)).toBe(5);
   expect(unnamed.requests).toContain("GET /api/jobs/j0");
   expect(unnamed.requests).toContain("PUT /api/histories/h1/contents/datasets/j0-html");
 });

@@ -21,6 +21,8 @@ export async function recordHistoryPurpose(text: string, historyId: string, ctx:
 
 /** Mapping a tool over a collection can create hundreds of jobs; only the first ones are annotated. */
 const MAX_JOBS = 20;
+/** At most this many datasets are annotated for one run. */
+const MAX_DATASETS = 100;
 const WAIT_MS = 10_000;
 const POLL_MS = 500;
 
@@ -34,7 +36,8 @@ const pause = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, 
  * create them and gives up quietly: the analysis itself is never delayed further, retried or
  * failed because of the note. Returns how many outputs were annotated, or null when Galaxy had
  * not created them in time. A collection counts only when Galaxy reports the annotation back:
- * older Galaxy servers accept the update and drop it.
+ * Galaxy accepts the update and, up to at least 26.2, drops it. So the datasets inside each
+ * output collection are annotated too.
  *
  * Galaxy's tool request holds the tool inputs, not the history, so the history comes from the
  * caller, or from the first job when the caller has none.
@@ -64,15 +67,32 @@ export async function recordRunPurpose(text: string, toolRequestId: string, hist
         if ("dataset_collection_instance" in output) collections.add(output.dataset_collection_instance.id);
       }
     }
+    for (const id of collections) {
+      if (datasets.size >= MAX_DATASETS) break;
+      const collection = await ctx.client.GET("/api/dataset_collections/{hdca_id}", { params: { path: { hdca_id: id } } });
+      collectDatasets((collection.data as { elements?: unknown } | undefined)?.elements, datasets);
+    }
     const annotate = (type: "dataset" | "dataset_collection", id: string) => ctx.client.PUT("/api/histories/{history_id}/contents/{type}s/{id}", {
       params: { path: { history_id: historyId, type, id } }, body: { annotation: note(text) },
     });
     let annotated = 0;
-    for (const id of datasets) if (!(await annotate("dataset", id)).error) annotated += 1;
+    for (const id of [...datasets].slice(0, MAX_DATASETS)) if (!(await annotate("dataset", id)).error) annotated += 1;
     for (const id of collections) {
       const updated = await annotate("dataset_collection", id);
       if ((updated.data as { annotation?: unknown } | undefined)?.annotation === note(text)) annotated += 1;
     }
     return annotated;
   } catch { return 0; }
+}
+
+type Element = { element_type?: string; object?: { id?: unknown; elements?: unknown } | null };
+
+/** Add the history datasets of a collection's elements, nested ones included, up to MAX_DATASETS. */
+function collectDatasets(elements: unknown, datasets: Set<string>): void {
+  if (!Array.isArray(elements)) return;
+  for (const { element_type: type, object } of elements as Element[]) {
+    if (datasets.size >= MAX_DATASETS) return;
+    if (type === "hda" && typeof object?.id === "string") datasets.add(object.id);
+    else if (type === "dataset_collection") collectDatasets(object?.elements, datasets);
+  }
 }
