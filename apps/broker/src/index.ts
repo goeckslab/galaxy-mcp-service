@@ -9,14 +9,21 @@ function required(name: string) {
   return value;
 }
 
+/** A base64 encoding of 32 bytes, as for BROKER_ENCRYPTION_KEY. */
+function encryptionKey(value: string) {
+  if (!/^[A-Za-z0-9+/]{43}=$/.test(value)) throw new Error("Invalid broker encryption key.");
+  return Buffer.from(value, "base64");
+}
+
 try {
-  const key = required("BROKER_ENCRYPTION_KEY");
-  if (!/^[A-Za-z0-9+/]{43}=$/.test(key)) throw new Error("Invalid broker encryption key.");
+  const lookupKey = process.env.BROKER_LOOKUP_KEY;
   const broker = await createBroker({
     issuer: required("BROKER_ISSUER"),
     resource: required("BROKER_RESOURCE"),
     databaseUrl: required("BROKER_DATABASE_URL"),
-    encryptionKey: Buffer.from(key, "base64"),
+    encryptionKey: encryptionKey(required("BROKER_ENCRYPTION_KEY")),
+    previousEncryptionKeys: (process.env.BROKER_PREVIOUS_ENCRYPTION_KEYS ?? "").split(",").filter(value => value.trim()).map(value => encryptionKey(value.trim())),
+    lookupKey: lookupKey ? encryptionKey(lookupKey) : undefined,
     cookieKeys: JSON.parse(required("BROKER_COOKIE_KEYS_JSON")),
     jwks: JSON.parse(required("BROKER_JWKS_JSON")),
     clients: JSON.parse(required("BROKER_CLIENTS_JSON")),

@@ -995,6 +995,18 @@ describe("durable Galaxy credential broker", () => {
       await expect(store.credential(id)).rejects.toThrow();
       const wrongKey = await createStore(databaseUrl, randomBytes(32));
       try { expect(await wrongKey.credential(id)).toBeUndefined(); } finally { await wrongKey.close(); }
+      // After a rotation, the new key encrypts, the old key still reads what it wrote, and lookups keep the old key.
+      const earlier = `${id}-earlier`;
+      await store.saveCredential(earlier, { accountId: `fixture-${earlier}`, clientId: "client-a", instance: "us", audience: resource, connections: [{ instance: "us", apiKey: keys.us, baseUrl: config.instances.us! }] }, Date.now() + 60000);
+      const rotated = await createStore(databaseUrl, { encryption: randomBytes(32), previous: [config.encryptionKey], lookup: config.encryptionKey });
+      try {
+        expect(await rotated.credential(earlier)).toMatchObject({ instance: "us", connections: [{ instance: "us", apiKey: keys.us }] });
+        const later = `${id}-later`;
+        await rotated.saveCredential(later, { accountId: `fixture-${later}`, clientId: "client-a", instance: "eu", audience: resource, connections: [{ instance: "eu", apiKey: keys.eu, baseUrl: config.instances.eu! }] }, Date.now() + 60000);
+        expect(await rotated.credential(later)).toMatchObject({ connections: [{ instance: "eu", apiKey: keys.eu }] });
+        await expect(store.credential(later)).rejects.toThrow();
+        for (const grant of [earlier, later]) await new rotated.adapter("AuthorizationCode").revokeByGrantId(grant);
+      } finally { await rotated.close(); }
       await adapter.revokeByGrantId(id);
       expect(await store.credential(id)).toBeUndefined();
     } finally { await store.close(); }

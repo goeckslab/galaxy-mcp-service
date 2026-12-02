@@ -47,6 +47,8 @@ describe("AWS deployment boundary", () => {
     expect(legacyMcp.depends_on["legacy-broker"].condition).toBe("service_healthy");
     for (const key of ["BROKER_ENCRYPTION_KEY", "BROKER_JWKS_JSON", "BROKER_COOKIE_KEYS_JSON", "BROKER_CLIENTS_JSON"])
       expect(broker.environment[key]).toContain(":?");
+    // Keys for a rotation are optional and passed through.
+    for (const key of ["BROKER_PREVIOUS_ENCRYPTION_KEYS", "BROKER_LOOKUP_KEY"]) expect(broker.environment[key]).toBe(`\${${key}:-}`);
     for (const sidecar of [proxy, postgres]) expect(sidecar.image).toMatch(/@sha256:[a-f0-9]{64}$/);
     expect(postgres.volumes).toEqual(["postgres-data:/var/lib/postgresql/data"]);
     const proxyConfig = readFileSync(new URL("../../deploy/Caddyfile", import.meta.url), "utf8");

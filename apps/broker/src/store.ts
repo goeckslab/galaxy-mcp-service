@@ -43,11 +43,18 @@ export interface ManagedCredential {
 /** Most sites one connection can hold, as on the consent page. */
 export const MAX_CONNECTIONS = 10;
 
+/**
+ * Keys for stored state. New state is encrypted with `encryption`; `previous` keys still decrypt
+ * state written before a rotation. Lookup IDs use `lookup`, which stays the same across rotations.
+ */
+export interface StoreKeys { encryption: Buffer; previous?: Buffer[] | undefined; lookup?: Buffer | undefined }
+
 export async function createStore(
-  connectionString: string, key: Buffer,
+  connectionString: string, keys: Buffer | StoreKeys,
   refresh?: (instance: string, refreshToken: string) => Promise<LoginTokens>,
 ) {
-  if (key.length !== 32) throw new Error("Broker encryption key must contain 32 bytes.");
+  const { encryption, previous = [], lookup = encryption } = Buffer.isBuffer(keys) ? { encryption: keys } : keys;
+  if ([encryption, ...previous, lookup].some(key => key.length !== 32)) throw new Error("Broker encryption key must contain 32 bytes.");
   const pool = new pg.Pool({ connectionString, max: 10, connectionTimeoutMillis: 5000 });
   pool.on("error", () => console.error("Broker database connection failed."));
   try { await pool.query(`
@@ -73,19 +80,29 @@ export async function createStore(
     );
     CREATE INDEX IF NOT EXISTS galaxy_broker_events_due ON galaxy_broker_events(next_at);
   `); } catch (error) { await pool.end(); throw error; }
-  const hash = (value: string) => createHmac("sha256", key).update(value).digest("hex");
+  const hash = (value: string) => createHmac("sha256", lookup).update(value).digest("hex");
   function encrypt(value: unknown, aad: string) {
     const iv = randomBytes(12);
-    const cipher = createCipheriv("aes-256-gcm", key, iv);
+    const cipher = createCipheriv("aes-256-gcm", encryption, iv);
     cipher.setAAD(Buffer.from(aad));
     const data = Buffer.concat([cipher.update(JSON.stringify(value), "utf8"), cipher.final()]);
     return Buffer.concat([iv, cipher.getAuthTag(), data]);
   }
-  function decrypt<T>(data: Buffer, aad: string): T {
+  function decryptWith(key: Buffer, data: Buffer, aad: string) {
     const decipher = createDecipheriv("aes-256-gcm", key, data.subarray(0, 12));
     decipher.setAAD(Buffer.from(aad));
     decipher.setAuthTag(data.subarray(12, 28));
-    return JSON.parse(Buffer.concat([decipher.update(data.subarray(28)), decipher.final()]).toString("utf8")) as T;
+    return Buffer.concat([decipher.update(data.subarray(28)), decipher.final()]);
+  }
+  // GCM authentication rejects a wrong key, so each key is tried in turn, the current one first.
+  function decrypt<T>(data: Buffer, aad: string): T {
+    let failure: unknown;
+    for (const key of [encryption, ...previous]) {
+      let plain: Buffer;
+      try { plain = decryptWith(key, data, aad); } catch (error) { failure = error; continue; }
+      return JSON.parse(plain.toString("utf8")) as T;
+    }
+    throw failure;
   }
   async function revoke(grant: string) {
     const db = await pool.connect();

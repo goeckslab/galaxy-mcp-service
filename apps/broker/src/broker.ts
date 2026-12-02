@@ -13,6 +13,10 @@ export interface BrokerConfig {
   resource: string;
   databaseUrl: string;
   encryptionKey: Buffer;
+  /** Keys replaced by `encryptionKey`, still used to read state written before the rotation. */
+  previousEncryptionKeys?: Buffer[] | undefined;
+  /** The key for lookup IDs; defaults to `encryptionKey` and must stay the same when that key is rotated. */
+  lookupKey?: Buffer | undefined;
   cookieKeys: string[];
   jwks: JWKS;
   clients: ClientMetadata[];
@@ -226,7 +230,7 @@ export async function createBroker(config: BrokerConfig) {
   const listed = [...instances.keys()].filter(name => !hidden.has(name));
   // Under /interaction/, which the proxy already sends to the broker.
   const loginCallback = `${issuer.origin}/interaction/keycloak/callback`;
-  const store = await createStore(config.databaseUrl, config.encryptionKey, logins.refresh);
+  const store = await createStore(config.databaseUrl, { encryption: config.encryptionKey, previous: config.previousEncryptionKeys, lookup: config.lookupKey }, logins.refresh);
   const formStore = new store.adapter("LoginForm");
   // A connection in progress while the person signs in to one or more Galaxy sites.
   const signInStore = new store.adapter("GalaxySignIn");

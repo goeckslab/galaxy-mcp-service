@@ -16,6 +16,8 @@ Install workspace dependencies and build with `pnpm install --frozen-lockfile` a
 | `BROKER_RESOURCE` | The exact public MCP endpoint, including `/mcp`. |
 | `BROKER_DATABASE_URL` | PostgreSQL connection URL for a dedicated broker database. Use authenticated, certificate-verified TLS for remote PostgreSQL. |
 | `BROKER_ENCRYPTION_KEY` | Base64 encoding of 32 cryptographically random bytes. Keep this key stable and backed up separately from the database. |
+| `BROKER_PREVIOUS_ENCRYPTION_KEYS` | Optional. Comma-separated keys in the same format, replaced by `BROKER_ENCRYPTION_KEY` and still used to read state written before the change; see [Rotate the encryption key](#rotate-the-encryption-key). |
+| `BROKER_LOOKUP_KEY` | Optional. A key in the same format for the lookup IDs of stored state. Defaults to `BROKER_ENCRYPTION_KEY`; set it before rotating that key. |
 | `BROKER_COOKIE_KEYS_JSON` | JSON array of strong, random signing-key strings, at least 32 bytes each. The first signs new cookies; previous keys can remain during rotation. |
 | `BROKER_JWKS_JSON` | A private signing JWK set, with a stable key ID and algorithm, such as an RSA key of at least 2048 bits using `RS256`. |
 | `BROKER_CLIENTS_JSON` | JSON array of explicitly registered application clients; see below. |
@@ -25,7 +27,7 @@ Install workspace dependencies and build with `pnpm install --frozen-lockfile` a
 | `BROKER_GALAXY_LOGINS_JSON` | Optional. JSON object of sites whose users can sign in instead of pasting an API key; see [Galaxy sign-in](#galaxy-sign-in). |
 | `BROKER_HIDDEN_SITES_JSON` | Optional. JSON object of invite-only sites, keyed by instance name: `{"name": "…", "emails": ["…"]}`. These sites appear on no list; a person adds one by typing its address, and its key is accepted only for an account whose Galaxy email is listed. Keep the list in the server environment, not in the repository. |
 
-Generate production secrets using the deployment's secret-management process. Do not put them in source control, build arguments, shell history, screenshots or logs. Do not generate new encryption, cookie or signing keys on each process start. Changing the encryption key makes existing state inaccessible; this implementation does not provide online encryption-key migration. Keep compatible signing and cookie key history when rotating those keys.
+Generate production secrets using the deployment's secret-management process. Do not put them in source control, build arguments, shell history, screenshots or logs. Do not generate new encryption, cookie or signing keys on each process start. Changing the encryption key without the steps in [Rotate the encryption key](#rotate-the-encryption-key) makes existing state inaccessible. Keep compatible signing and cookie key history when rotating those keys.
 
 Instance names use lowercase letters, digits, `_` and `-`, beginning with a letter or digit. Instance URLs may contain a Galaxy installation path, but no query, fragment or embedded credentials. The broker never accepts an arbitrary Galaxy URL from the login form. It never reads a shared `GALAXY_API_KEY`.
 
@@ -36,6 +38,15 @@ For isolated loopback development only, `BROKER_ALLOW_LOOPBACK=1` permits HTTP U
 Behind a trusted TLS-terminating proxy, set `BROKER_TRUST_PROXY=1` and restrict direct broker access to that proxy. The proxy must preserve the public Host, overwrite the forwarded protocol, and append the actual peer IP. The broker uses the nearest forwarded IP for its login limiter. Do not expose a proxy-trusting broker directly to untrusted traffic.
 
 OAuth and interaction routes reject an unexpected Host or external HTTP origin. The exact `GET /readyz` route is exempt so container and load-balancer probes work without a public Host header; it checks database connectivity and returns only readiness status. It does not test client login or Galaxy connectivity.
+
+### Rotate the encryption key
+
+The broker encrypts new state with `BROKER_ENCRYPTION_KEY` and reads older state with any key in `BROKER_PREVIOUS_ENCRYPTION_KEYS`. Lookup IDs use `BROKER_LOOKUP_KEY`, which stays the same, so existing connections keep working.
+
+1. Set `BROKER_LOOKUP_KEY` and `BROKER_PREVIOUS_ENCRYPTION_KEYS` to the current key, set `BROKER_ENCRYPTION_KEY` to a new key, and restart the broker.
+2. After 30 days, every connection and token written with the old key has expired. Remove it from `BROKER_PREVIOUS_ENCRYPTION_KEYS` and restart again.
+
+The old key remains as `BROKER_LOOKUP_KEY`. On its own it cannot decrypt credentials, only compute lookup IDs. Changing the lookup key ends every connection, and people connect again. If the current key may have leaked, replace all three keys at once in this way rather than rotating.
 
 ## Register an AI client
 

@@ -67,6 +67,8 @@
         "BROKER_TRUST_PROXY": "1",
         "BROKER_DATABASE_URL": "postgresql://galaxy_broker:${POSTGRES_PASSWORD:?Set a persistent URL-safe database password}@postgres:5432/galaxy_broker",
         "BROKER_ENCRYPTION_KEY": "${BROKER_ENCRYPTION_KEY:?Set the persistent encryption key}",
+        "BROKER_PREVIOUS_ENCRYPTION_KEYS": "${BROKER_PREVIOUS_ENCRYPTION_KEYS:-}",
+        "BROKER_LOOKUP_KEY": "${BROKER_LOOKUP_KEY:-}",
         "BROKER_COOKIE_KEYS_JSON": "${BROKER_COOKIE_KEYS_JSON:?Set persistent cookie keys}",
         "BROKER_JWKS_JSON": "${BROKER_JWKS_JSON:?Set the persistent private signing JWK set}",
         "BROKER_CLIENTS_JSON": "${BROKER_CLIENTS_JSON:?Register real client IDs and exact callbacks}",
