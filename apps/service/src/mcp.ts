@@ -652,8 +652,8 @@ function registerGalaxyOperation(server: McpServer, operation: AnyOperation, con
         ? (rendersHistoryContents ? "Show one interactive history card: when the user wants to browse a history, and once in your final reply after an analysis you ran, for its results. Prefer this over separate cards for each dataset. " : "Read history data without creating a card. Use for intermediate lookups and report discovery; show_history is the separate presentation action. ") + "Return compact dataset/collection summaries or find candidates by name/format. Hidden and deleted items are left out unless asked for, as in Galaxy's history panel. Filtered lookup inspects at most 500 items per call; continue from pagination.next_offset with the same filters. A partial or empty page does not prove absence or uniqueness. Use show_dataset only when a standalone report card is needed."
         : operation.name === "get_dataset_details"
           ? "Read a known dataset's metadata and Galaxy-generated peek summary when available. Useful for binary, oversized or specialized datatypes. This is not full-file evidence; use read_dataset_report for supported content or open the original in Galaxy."
-          : name === "run_tool" ? `${operation.summary} Give purpose, a few words on why, so the reason is saved on the outputs.`
-            : name === "create_history" ? `${operation.summary} Give purpose, two to four sentences on the question, the input data and the planned steps, so they are saved as its annotation.`
+          : name === "run_tool" ? `${operation.summary} Give purpose, why, as briefly as makes it clear; it is saved on the outputs.`
+            : name === "create_history" ? `${operation.summary} Give purpose, what the history is for, as briefly as makes it clear; it is saved as its annotation.`
             : operation.summary,
       inputSchema: operationInputSchema(operation, name).extend(instanceInput),
       outputSchema: (operation.name === "get_history_details" ? historyDetailsOutput
