@@ -43,6 +43,7 @@ export const toolTitles: Readonly<Record<string, string>> = {
   invoke_workflow: "Run workflow",
   run_tool: "Run tool",
   upload_file_from_url: "Upload file from URL",
+  update_purpose: "Update purpose note",
   start_file_upload: "Start file upload",
   finish_file_upload: "Finish file upload",
 };

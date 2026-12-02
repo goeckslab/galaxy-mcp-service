@@ -60,6 +60,7 @@ describe("Galaxy tool contract", () => {
       "get_dataset_html",
       "read_dataset_report",
       "create_collection",
+      "update_purpose",
       "start_file_upload",
       "finish_file_upload",
       "wait_for_datasets",
@@ -84,7 +85,7 @@ describe("Galaxy tool contract", () => {
       "invoke_workflow", "search_iwc_workflows", "recommend_iwc_workflows",
       "get_iwc_workflow_details", "import_workflow_from_iwc",
     ].sort());
-    for (const name of ["get_user", "get_histories", "get_history_contents", "show_dataset", "get_dataset_text", "get_dataset_html", "read_dataset_report", "get_run_status", "create_history", "create_collection", "cancel_workflow_invocation"]) {
+    for (const name of ["get_user", "get_histories", "get_history_contents", "show_dataset", "get_dataset_text", "get_dataset_html", "read_dataset_report", "get_run_status", "create_history", "create_collection", "update_purpose", "cancel_workflow_invocation"]) {
       expect(tools.find((tool) => tool.name === name)?.annotations.openWorldHint).toBe(false);
     }
     expect(tools.find(({ name }) => name === "show_histories")).toMatchObject({

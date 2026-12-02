@@ -367,6 +367,7 @@ describe("HTTP MCP service", () => {
       "get_dataset_html",
       "read_dataset_report",
       "create_collection",
+      "update_purpose",
       "start_file_upload",
       "finish_file_upload",
       "wait_for_datasets",

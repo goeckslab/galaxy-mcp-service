@@ -9,10 +9,10 @@ let stop: () => Promise<void> = async () => undefined;
 afterEach(async () => { await stop(); stop = async () => undefined; });
 
 /** A Galaxy that accepts one run and reports it under the given request state. */
-function galaxy(options: { states?: string[]; jobs?: number; refuseAnnotation?: string; dropsCollectionAnnotations?: boolean } = {}) {
+function galaxy(options: { states?: string[]; jobs?: number; refuseAnnotation?: string; dropsCollectionAnnotations?: boolean; existing?: Record<string, string> } = {}) {
   const states = [...options.states ?? ["submitted"]];
   const requests: string[] = [];
-  const annotations = new Map<string, unknown>();
+  const annotations = new Map<string, unknown>(Object.entries(options.existing ?? {}));
   const fetchImpl: typeof fetch = async (input, init) => {
     const request = input instanceof Request ? input : new Request(input, init);
     const path = new URL(request.url).pathname;
@@ -24,6 +24,13 @@ function galaxy(options: { states?: string[]; jobs?: number; refuseAnnotation?: 
       annotations.set("histories/h9", (await request.json() as { annotation: unknown }).annotation);
       return Response.json({ id: "h9" });
     }
+    if (request.method === "GET" && path === "/api/histories/h1") return Response.json({ id: "h1", annotation: annotations.get("histories/h1") ?? null });
+    if (request.method === "PUT" && path === "/api/histories/h1") {
+      annotations.set("histories/h1", (await request.json() as { annotation: unknown }).annotation);
+      return Response.json({ id: "h1" });
+    }
+    const shown = /^\/api\/histories\/h1\/contents\/datasets\/(d\d+)$/.exec(path)?.[1];
+    if (request.method === "GET" && shown) return Response.json({ id: shown, annotation: annotations.get(`datasets/${shown}`) ?? null });
     if (path === "/api/tool_requests/r1/state") return Response.json(states.length > 1 ? states.shift() : states[0]);
     // As Galaxy answers: `request` is the tool's inputs. It names neither the history nor the tool.
     if (path === "/api/tool_requests/r1") return Response.json({
@@ -195,4 +202,28 @@ it("gives up on the later note at its own deadline, without failing", async () =
   const contextFor = (signal: AbortSignal) => createRequestGalaxyContext({ baseUrl, apiKey: "purpose-test-key", fetchImpl: fake.fetchImpl }, signal);
   expect(await recordRunPurposeLater("Never created", "r1", "h1", contextFor, 1_000)).toBeNull();
   expect(fake.annotations.size).toBe(0);
+});
+
+it("rewrites the assistant's own notes as the analysis moves on, and leaves a person's notes alone", async () => {
+  const fake = galaxy({ existing: {
+    "histories/h1": "AI assistant: Compare liver and kidney expression",
+    "datasets/d1": "AI assistant: Count reads per gene",
+    "datasets/d2": "Checked by hand, keep",
+  } });
+  const history = await call(fake, "update_purpose", { history_id: "h1", purpose: "Compare liver and kidney expression. Found 412 genes up in liver (padj < 0.05)." });
+  expect(history.structuredContent).toMatchObject({ success: true, data: { updated: ["h1"], unchanged: [] } });
+  expect(fake.annotations.get("histories/h1")).toBe("AI assistant: Compare liver and kidney expression. Found 412 genes up in liver (padj < 0.05).");
+  await stop();
+
+  const datasets = await call(fake, "update_purpose", { history_id: "h1", dataset_ids: ["d1", "d2", "d3"], purpose: "Counts used for DESeq2" });
+  expect(datasets.isError).toBeUndefined();
+  expect(datasets.structuredContent).toMatchObject({ success: true, data: { updated: ["d1", "d3"], unchanged: [{ id: "d2", reason: "Its note was not written by the assistant." }] } });
+  expect(fake.annotations.get("datasets/d1")).toBe("AI assistant: Counts used for DESeq2");
+  expect(fake.annotations.get("datasets/d2")).toBe("Checked by hand, keep");
+  expect(fake.annotations.get("datasets/d3")).toBe("AI assistant: Counts used for DESeq2");
+  expect(fake.requests).not.toContain("PUT /api/histories/h1/contents/datasets/d2");
+  await stop();
+
+  const refused = await call(galaxy({ existing: { "histories/h1": "My own notes" } }), "update_purpose", { history_id: "h1", purpose: "Overwrite" });
+  expect(refused).toMatchObject({ isError: true, structuredContent: { success: false, data: { updated: [], unchanged: [{ id: "h1" }] } } });
 });

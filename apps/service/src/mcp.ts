@@ -21,7 +21,7 @@ import { registerReportReader } from "./report-reader.js";
 import { registerCollections } from "./collections.js";
 import { registerLocalUpload } from "./local-upload.js";
 import { registerWaitForDatasets } from "./wait-datasets.js";
-import { historyPurposeInput, recordHistoryPurpose, recordRunPurpose, recordRunPurposeLater, runPurposeInput } from "./run-purpose.js";
+import { historyPurposeInput, recordHistoryPurpose, recordRunPurpose, recordRunPurposeLater, registerUpdatePurpose, runPurposeInput } from "./run-purpose.js";
 import { registerRunEvents } from "./events.js";
 import type { EventRequest } from "@galaxy-mcp-service/protocol";
 import { toolTitles } from "./tool-titles.js";
@@ -855,6 +855,7 @@ export function createGalaxyMcpHandler(
       );
       registerReportReader(server, connections);
       registerCollections(server, connections);
+      registerUpdatePurpose(server, connections);
       registerLocalUpload(server, connections);
       registerWaitForDatasets(server, connections);
       if (authInfo !== undefined && eventRequest !== undefined && connections.length) registerRunEvents(server, authInfo, connections, eventRequest);

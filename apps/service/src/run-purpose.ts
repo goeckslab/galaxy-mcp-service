@@ -1,5 +1,8 @@
 import type { GalaxyContext } from "@galaxyproject/galaxy-ops";
+import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+
+import { createRequestGalaxyContext, instanceInput, sourceOutput, withGalaxy, type GalaxyConnection } from "./galaxy-connection.js";
 
 // Galaxy accepts no note when a run is submitted or a history is created. So the reason is
 // written afterwards as an annotation, where it stays visible in Galaxy next to the result:
@@ -109,4 +112,64 @@ function collectDatasets(elements: unknown, datasets: Set<string>): void {
 export function recordRunPurposeLater(text: string, toolRequestId: string, history: string | undefined,
   contextFor: (signal: AbortSignal) => GalaxyContext, waitMs = LATER_MS): Promise<number | null> {
   return recordRunPurpose(text, toolRequestId, history, contextFor(AbortSignal.timeout(waitMs + 60_000)), waitMs);
+}
+
+// The assistant can rewrite its own notes as the analysis moves on, e.g. to add what was found.
+// A note anyone else wrote is never replaced.
+
+const updateInput = z.object({
+  historyId: z.string().trim().min(1).max(256).describe("Encoded history id. Without datasetIds, the history's own note is updated."),
+  datasetIds: z.array(z.string().trim().min(1).max(256)).min(1).max(100).optional().describe("Encoded ids of datasets in that history whose notes are updated instead"),
+  purpose: purpose(1000, "The new note, replacing the one the assistant wrote before, as briefly as makes it clear: e.g. what the history or dataset is for and, once known, what was found."),
+}).strict();
+const updateOutput = z.object({
+  success: z.boolean(),
+  data: z.object({ updated: z.array(z.string()), unchanged: z.array(z.object({ id: z.string(), reason: z.string() })) }).optional(),
+  message: z.string(),
+});
+
+/** Whether an existing annotation may be replaced: empty, or written by the assistant. */
+const replaceable = (annotation: unknown) => annotation == null || annotation === "" || (typeof annotation === "string" && annotation.startsWith(note("")));
+
+export async function updatePurpose(args: z.infer<typeof updateInput>, ctx: GalaxyContext): Promise<z.infer<typeof updateOutput>> {
+  const { historyId, datasetIds, purpose: text } = args;
+  const updated: string[] = [];
+  const unchanged: { id: string; reason: string }[] = [];
+  if (datasetIds === undefined) {
+    const current = await ctx.client.GET("/api/histories/{history_id}", { params: { path: { history_id: historyId }, query: { keys: "annotation" } } });
+    if (current.error || !current.data) unchanged.push({ id: historyId, reason: "Galaxy did not return the history." });
+    else if (!replaceable((current.data as { annotation?: unknown }).annotation)) unchanged.push({ id: historyId, reason: "Its note was not written by the assistant." });
+    else if ((await ctx.client.PUT("/api/histories/{history_id}", { params: { path: { history_id: historyId } }, body: { annotation: note(text) } })).error) {
+      unchanged.push({ id: historyId, reason: "Galaxy did not save the note." });
+    } else updated.push(historyId);
+  } else {
+    for (const id of new Set(datasetIds)) {
+      const path = { history_id: historyId, type: "dataset" as const, id };
+      const current = await ctx.client.GET("/api/histories/{history_id}/contents/{type}s/{id}", { params: { path, query: { keys: "annotation" } } });
+      if (current.error || !current.data) unchanged.push({ id, reason: "Galaxy did not return the dataset in this history." });
+      else if (!replaceable((current.data as { annotation?: unknown }).annotation)) unchanged.push({ id, reason: "Its note was not written by the assistant." });
+      else if ((await ctx.client.PUT("/api/histories/{history_id}/contents/{type}s/{id}", { params: { path }, body: { annotation: note(text) } })).error) {
+        unchanged.push({ id, reason: "Galaxy did not save the note." });
+      } else updated.push(id);
+    }
+  }
+  const message = `Updated ${updated.length} note(s).${unchanged.length ? ` Left ${unchanged.length} unchanged; see data.unchanged.` : ""}`;
+  return { success: updated.length > 0, data: { updated, unchanged }, message };
+}
+
+export function registerUpdatePurpose(server: McpServer, connections: GalaxyConnection[]) {
+  server.registerTool("update_purpose", {
+    description: "Rewrite the note the assistant saved on a history or on datasets, when the plan changes or the analysis ends, e.g. to add what was found. "
+      + "Notes a person wrote are left unchanged. Anyone the history is shared with can read the note: no personal details.",
+    inputSchema: updateInput.extend(instanceInput), outputSchema: updateOutput.extend(sourceOutput),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, ({ instance, ...args }, ctx) => withGalaxy(instance, connections, async connection => {
+    if (connection === undefined) return result({ success: false, message: "Connect a Galaxy account before using this tool." });
+    try { return result(await updatePurpose(args, createRequestGalaxyContext(connection, ctx.mcpReq.signal))); }
+    catch { return result({ success: false, message: "Galaxy could not be reached; no note was confirmed as updated." }); }
+  }));
+}
+
+function result(value: z.infer<typeof updateOutput>): CallToolResult {
+  return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value, ...(!value.success && { isError: true }) };
 }
