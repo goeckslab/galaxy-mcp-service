@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from "vitest";
 
 import { createRequestGalaxyContext } from "../../apps/service/src/galaxy-connection.js";
-import { recordRunPurpose } from "../../apps/service/src/run-purpose.js";
+import { recordRunPurpose, recordRunPurposeLater } from "../../apps/service/src/run-purpose.js";
 import { postModern, startTestService } from "../helpers/service.js";
 
 const baseUrl = "https://galaxy.example.test";
@@ -179,4 +179,22 @@ it("waits for Galaxy to create the outputs, and still accepts the run when the n
   expect(await recordRunPurpose("History from the job", "r1", undefined, context(unnamed), 1_000)).toBe(5);
   expect(unnamed.requests).toContain("GET /api/jobs/j0");
   expect(unnamed.requests).toContain("PUT /api/histories/h1/contents/datasets/j0-html");
+});
+
+it("saves the purpose after the reply when Galaxy is slow to create the outputs", async () => {
+  // Galaxy keeps the request new past the 10 s the reply waits, then creates the jobs.
+  const fake = galaxy({ states: [...Array(6).fill("new"), "submitted"] });
+  const result = await runTool(fake, { purpose: "Check read quality before trimming" });
+  expect(result.structuredContent).toMatchObject({ success: true, purpose_recorded: false,
+    message: "Tool request r1 accepted; execution is not yet complete. Galaxy has not created the outputs yet; the purpose will be saved on them when it does." });
+  expect(fake.annotations.size).toBe(0);
+  await expect.poll(() => fake.annotations.size, { timeout: 5_000 }).toBe(5);
+  expect(fake.annotations.get("datasets/j0-html")).toBe("AI assistant: Check read quality before trimming");
+}, 20_000);
+
+it("gives up on the later note at its own deadline, without failing", async () => {
+  const fake = galaxy({ states: ["new"] });
+  const contextFor = (signal: AbortSignal) => createRequestGalaxyContext({ baseUrl, apiKey: "purpose-test-key", fetchImpl: fake.fetchImpl }, signal);
+  expect(await recordRunPurposeLater("Never created", "r1", "h1", contextFor, 1_000)).toBeNull();
+  expect(fake.annotations.size).toBe(0);
 });

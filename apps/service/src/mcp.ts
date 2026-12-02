@@ -21,7 +21,7 @@ import { registerReportReader } from "./report-reader.js";
 import { registerCollections } from "./collections.js";
 import { registerLocalUpload } from "./local-upload.js";
 import { registerWaitForDatasets } from "./wait-datasets.js";
-import { historyPurposeInput, recordHistoryPurpose, recordRunPurpose, runPurposeInput } from "./run-purpose.js";
+import { historyPurposeInput, recordHistoryPurpose, recordRunPurpose, recordRunPurposeLater, runPurposeInput } from "./run-purpose.js";
 import { registerRunEvents } from "./events.js";
 import type { EventRequest } from "@galaxy-mcp-service/protocol";
 import { toolTitles } from "./tool-titles.js";
@@ -507,9 +507,11 @@ async function runGalaxyOperation(
     const submitted = await envelope(operation, run, galaxy);
     const { toolRequestId, historyId } = (submitted.data ?? {}) as { toolRequestId?: unknown; historyId?: unknown };
     if (!submitted.success || typeof toolRequestId !== "string") return structured(submitted);
-    const annotated = await recordRunPurpose(purpose, toolRequestId, typeof historyId === "string" ? historyId : undefined, galaxy);
+    const history = typeof historyId === "string" ? historyId : undefined;
+    const annotated = await recordRunPurpose(purpose, toolRequestId, history, galaxy);
+    if (annotated === null) void recordRunPurposeLater(purpose, toolRequestId, history, later => context(connection, later));
     const outcome = annotated ? `Purpose saved on ${annotated} output(s).`
-      : annotated === null ? "Galaxy had not created the outputs yet, so the purpose was not saved." : "The purpose could not be saved on the outputs.";
+      : annotated === null ? "Galaxy has not created the outputs yet; the purpose will be saved on them when it does." : "The purpose could not be saved on the outputs.";
     return structured({ ...submitted, purpose_recorded: Boolean(annotated), message: `${submitted.message ?? ""} ${outcome}`.trim() });
   }
   if (operation.name === "create_history" && typeof args.purpose === "string") {

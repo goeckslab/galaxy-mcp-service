@@ -24,7 +24,10 @@ const MAX_JOBS = 20;
 /** At most this many datasets are annotated for one run. */
 const MAX_DATASETS = 100;
 const WAIT_MS = 10_000;
+/** A busy Galaxy can take minutes to turn a request into jobs; after that the note is dropped. */
+export const LATER_MS = 15 * 60_000;
 const POLL_MS = 500;
+const MAX_POLL_MS = 15_000;
 
 const pause = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, reject) => {
   const timer = setTimeout(resolve, ms);
@@ -45,12 +48,12 @@ const pause = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, 
 export async function recordRunPurpose(text: string, toolRequestId: string, history: string | undefined, ctx: GalaxyContext, waitMs = WAIT_MS): Promise<number | null> {
   try {
     const deadline = Date.now() + waitMs;
-    for (;;) {
+    for (let poll = POLL_MS; ; poll = Math.min(poll * 2, MAX_POLL_MS)) {
       const state = await ctx.client.GET("/api/tool_requests/{id}/state", { params: { path: { id: toolRequestId } } });
       if (state.error || state.data == null) return 0;
       if (String(state.data) !== "new") break;
-      if (Date.now() + POLL_MS > deadline) return null;
-      await pause(POLL_MS, ctx.signal);
+      if (Date.now() + poll > deadline) return null;
+      await pause(poll, ctx.signal);
     }
     const detail = await ctx.client.GET("/api/tool_requests/{id}", { params: { path: { id: toolRequestId } } });
     if (detail.error || !detail.data) return 0;
@@ -95,4 +98,13 @@ function collectDatasets(elements: unknown, datasets: Set<string>): void {
     if (type === "hda" && typeof object?.id === "string") datasets.add(object.id);
     else if (type === "dataset_collection") collectDatasets(object?.elements, datasets);
   }
+}
+
+/**
+ * Finish recordRunPurpose after the reply, for a run Galaxy had not turned into jobs in time.
+ * Runs on its own deadline, since the request that submitted the run has ended. Never rejects.
+ */
+export function recordRunPurposeLater(text: string, toolRequestId: string, history: string | undefined,
+  contextFor: (signal: AbortSignal) => GalaxyContext, waitMs = LATER_MS): Promise<number | null> {
+  return recordRunPurpose(text, toolRequestId, history, contextFor(AbortSignal.timeout(waitMs + 60_000)), waitMs);
 }
