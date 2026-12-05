@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from "vitest";
 
 import { createRequestGalaxyContext } from "../../apps/service/src/galaxy-connection.js";
-import { recordRunPurpose, recordRunPurposeLater } from "../../apps/service/src/run-purpose.js";
+import { recordPurposeOnPopulated, recordRunPurpose, recordRunPurposeLater } from "../../apps/service/src/run-purpose.js";
 import { postModern, startTestService } from "../helpers/service.js";
 
 const baseUrl = "https://galaxy.example.test";
@@ -9,8 +9,10 @@ let stop: () => Promise<void> = async () => undefined;
 afterEach(async () => { await stop(); stop = async () => undefined; });
 
 /** A Galaxy that accepts one run and reports it under the given request state. */
-function galaxy(options: { states?: string[]; jobs?: number; refuseAnnotation?: string; dropsCollectionAnnotations?: boolean; existing?: Record<string, string> } = {}) {
+function galaxy(options: { states?: string[]; jobs?: number; refuseAnnotation?: string; dropsCollectionAnnotations?: boolean; existing?: Record<string, string>;
+  split?: string[] } = {}) {
   const states = [...options.states ?? ["submitted"]];
+  const split = [...options.split ?? []];
   const requests: string[] = [];
   const annotations = new Map<string, unknown>(Object.entries(options.existing ?? {}));
   const fetchImpl: typeof fetch = async (input, init) => {
@@ -44,7 +46,14 @@ function galaxy(options: { states?: string[]; jobs?: number; refuseAnnotation?: 
       { name: "html_file", dataset: { id: `${job}-html`, src: "hda" } },
       { name: "text_file", dataset: { id: `${job}-text`, src: "hda" } },
       ...(job === "j0" ? [{ name: "plots", dataset_collection_instance: { id: "c0", src: "hdca" } }] : []),
+      ...(job === "j0" && options.split ? [{ name: "pieces", dataset_collection_instance: { id: "c2", src: "hdca" } }] : []),
     ]);
+    // Like Split file: Galaxy creates the collection empty and adds its datasets when the job finishes.
+    if (path === "/api/dataset_collections/c2") {
+      const populated = split.length > 1 ? split.shift() : split[0];
+      return Response.json({ id: "c2", collection_type: "list", populated_state: populated,
+        elements: populated === "ok" ? [{ element_type: "hda", object: { id: "c2-part1" } }, { element_type: "hda", object: { id: "c2-part2" } }] : [] });
+    }
     // A job's own output collection is nested; the collection of a mapped run holds each job's report.
     if (path === "/api/dataset_collections/c0") return Response.json({ id: "c0", collection_type: "list:paired", elements: [
       { element_type: "dataset_collection", object: { elements: [
@@ -196,6 +205,31 @@ it("saves the purpose after the reply when Galaxy is slow to create the outputs"
   await expect.poll(() => fake.annotations.size, { timeout: 5_000 }).toBe(5);
   expect(fake.annotations.get("datasets/j0-html")).toBe("AI assistant: Check read quality before trimming");
 }, 20_000);
+
+it("saves the purpose on the datasets Galaxy adds to an output collection when the job finishes", async () => {
+  const fake = galaxy({ split: ["new", "new", "new", "ok"] });
+  const result = await runTool(fake, { purpose: "Split reads into chunks" });
+  expect(result.structuredContent).toMatchObject({ purpose_recorded: true,
+    message: "Tool request r1 accepted; execution is not yet complete. Purpose saved on 6 output(s)." });
+  expect(fake.annotations.has("datasets/c2-part1")).toBe(false);
+  await expect.poll(() => fake.annotations.get("datasets/c2-part2"), { timeout: 10_000 }).toBe("AI assistant: Split reads into chunks");
+  expect(fake.annotations.get("datasets/c2-part1")).toBe("AI assistant: Split reads into chunks");
+}, 20_000);
+
+it("stops waiting for a collection's datasets when its job fails or at the deadline", async () => {
+  const contextFor = (fake: ReturnType<typeof galaxy>) => createRequestGalaxyContext({ baseUrl, apiKey: "purpose-test-key", fetchImpl: fake.fetchImpl }, new AbortController().signal);
+  const failed = galaxy({ split: ["new", "failed"] });
+  expect(await recordPurposeOnPopulated("Failed split", "h1", ["c2"], contextFor(failed), 5_000)).toBe(0);
+  expect(failed.requests.filter(request => request === "GET /api/dataset_collections/c2")).toHaveLength(2);
+
+  const never = galaxy({ split: ["new"] });
+  expect(await recordPurposeOnPopulated("Never split", "h1", ["c2"], contextFor(never), 1_000)).toBe(0);
+  expect(never.annotations.size).toBe(0);
+
+  const capped = galaxy({ split: ["ok"] });
+  expect(await recordPurposeOnPopulated("Capped", "h1", ["c2"], contextFor(capped), 5_000, 1)).toBe(1);
+  expect([...capped.annotations.keys()]).toEqual(["datasets/c2-part1"]);
+});
 
 it("gives up on the later note at its own deadline, without failing", async () => {
   const fake = galaxy({ states: ["new"] });

@@ -508,8 +508,9 @@ async function runGalaxyOperation(
     const { toolRequestId, historyId } = (submitted.data ?? {}) as { toolRequestId?: unknown; historyId?: unknown };
     if (!submitted.success || typeof toolRequestId !== "string") return structured(submitted);
     const history = typeof historyId === "string" ? historyId : undefined;
-    const annotated = await recordRunPurpose(purpose, toolRequestId, history, galaxy);
-    if (annotated === null) void recordRunPurposeLater(purpose, toolRequestId, history, later => context(connection, later));
+    const contextFor = (later: AbortSignal) => context(connection, later);
+    const annotated = await recordRunPurpose(purpose, toolRequestId, history, galaxy, undefined, contextFor);
+    if (annotated === null) void recordRunPurposeLater(purpose, toolRequestId, history, contextFor);
     const outcome = annotated ? `Purpose saved on ${annotated} output(s).`
       : annotated === null ? "Galaxy has not created the outputs yet; the purpose will be saved on them when it does." : "The purpose could not be saved on the outputs.";
     return structured({ ...submitted, purpose_recorded: Boolean(annotated), message: `${submitted.message ?? ""} ${outcome}`.trim() });

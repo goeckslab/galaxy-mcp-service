@@ -33,6 +33,9 @@ const WAIT_MS = 10_000;
 export const LATER_MS = 15 * 60_000;
 const POLL_MS = 500;
 const MAX_POLL_MS = 15_000;
+/** How long the datasets a finished job adds to an output collection are waited for. */
+export const POPULATE_MS = 6 * 60 * 60_000;
+const MAX_POPULATE_POLL_MS = 60_000;
 
 const pause = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, reject) => {
   const timer = setTimeout(resolve, ms);
@@ -47,10 +50,15 @@ const pause = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, 
  * Galaxy accepts the update and, up to at least 26.2, drops it. So the datasets inside each
  * output collection are annotated too.
  *
+ * Some tools, Split file among them, create an output collection empty and add its datasets
+ * only when the job finishes. With `later`, those datasets are annotated after the reply, once
+ * Galaxy has added them.
+ *
  * Galaxy's tool request holds the tool inputs, not the history, so the history comes from the
  * caller, or from the first job when the caller has none.
  */
-export async function recordRunPurpose(text: string, toolRequestId: string, history: string | undefined, ctx: GalaxyContext, waitMs = WAIT_MS): Promise<number | null> {
+export async function recordRunPurpose(text: string, toolRequestId: string, history: string | undefined, ctx: GalaxyContext, waitMs = WAIT_MS,
+  later?: (signal: AbortSignal) => GalaxyContext): Promise<number | null> {
   try {
     const deadline = Date.now() + waitMs;
     for (let poll = POLL_MS; ; poll = Math.min(poll * 2, MAX_POLL_MS)) {
@@ -75,22 +83,62 @@ export async function recordRunPurpose(text: string, toolRequestId: string, hist
         if ("dataset_collection_instance" in output) collections.add(output.dataset_collection_instance.id);
       }
     }
+    const unpopulated: string[] = [];
     for (const id of collections) {
       if (datasets.size >= MAX_DATASETS) break;
       const collection = await ctx.client.GET("/api/dataset_collections/{hdca_id}", { params: { path: { hdca_id: id } } });
-      collectDatasets((collection.data as { elements?: unknown } | undefined)?.elements, datasets);
+      const data = collection.data as Collection | undefined;
+      if (data?.populated_state === "new") unpopulated.push(id);
+      collectDatasets(data?.elements, datasets);
     }
-    const annotate = (type: "dataset" | "dataset_collection", id: string) => ctx.client.PUT("/api/histories/{history_id}/contents/{type}s/{id}", {
-      params: { path: { history_id: historyId, type, id } }, body: { annotation: note(text) },
-    });
     let annotated = 0;
-    for (const id of [...datasets].slice(0, MAX_DATASETS)) if (!(await annotate("dataset", id)).error) annotated += 1;
-    for (const id of collections) {
-      const updated = await annotate("dataset_collection", id);
-      if ((updated.data as { annotation?: unknown } | undefined)?.annotation === note(text)) annotated += 1;
+    for (const id of [...datasets].slice(0, MAX_DATASETS)) if (await annotate(ctx, historyId, "dataset", id, text)) annotated += 1;
+    for (const id of collections) if (await annotate(ctx, historyId, "dataset_collection", id, text)) annotated += 1;
+    if (later !== undefined && unpopulated.length) {
+      void recordPurposeOnPopulated(text, historyId, unpopulated, later(AbortSignal.timeout(POPULATE_MS + 60_000)), POPULATE_MS, MAX_DATASETS - datasets.size);
     }
     return annotated;
   } catch { return 0; }
+}
+
+type Collection = { populated_state?: unknown; elements?: unknown };
+
+/** Annotate one history item. A collection counts only when Galaxy reports the annotation back. */
+async function annotate(ctx: GalaxyContext, historyId: string, type: "dataset" | "dataset_collection", id: string, text: string): Promise<boolean> {
+  const updated = await ctx.client.PUT("/api/histories/{history_id}/contents/{type}s/{id}", {
+    params: { path: { history_id: historyId, type, id } }, body: { annotation: note(text) },
+  });
+  if (updated.error) return false;
+  return type === "dataset" || (updated.data as { annotation?: unknown } | undefined)?.annotation === note(text);
+}
+
+/**
+ * Annotate the datasets of output collections Galaxy fills only when their job finishes, as each
+ * one is filled, up to `limit` datasets. Polls each collection on a growing interval and gives up
+ * quietly at the deadline or when the job fails. Returns how many datasets were annotated.
+ */
+export async function recordPurposeOnPopulated(text: string, historyId: string, collectionIds: string[], ctx: GalaxyContext,
+  waitMs = POPULATE_MS, limit = MAX_DATASETS): Promise<number> {
+  let annotated = 0;
+  try {
+    const deadline = Date.now() + waitMs;
+    const waiting = new Set(collectionIds);
+    for (let poll = POLL_MS; waiting.size && annotated < limit; poll = Math.min(poll * 2, MAX_POPULATE_POLL_MS)) {
+      if (Date.now() + poll > deadline) break;
+      await pause(poll, ctx.signal);
+      for (const id of waiting) {
+        const collection = await ctx.client.GET("/api/dataset_collections/{hdca_id}", { params: { path: { hdca_id: id } } });
+        const data = collection.data as Collection | undefined;
+        if (data?.populated_state === "new") continue;
+        waiting.delete(id);
+        if (data?.populated_state !== "ok") continue;
+        const datasets = new Set<string>();
+        collectDatasets(data.elements, datasets);
+        for (const dataset of [...datasets].slice(0, limit - annotated)) if (await annotate(ctx, historyId, "dataset", dataset, text)) annotated += 1;
+      }
+    }
+  } catch { /* the note is never worth failing over */ }
+  return annotated;
 }
 
 type Element = { element_type?: string; object?: { id?: unknown; elements?: unknown } | null };
@@ -111,7 +159,7 @@ function collectDatasets(elements: unknown, datasets: Set<string>): void {
  */
 export function recordRunPurposeLater(text: string, toolRequestId: string, history: string | undefined,
   contextFor: (signal: AbortSignal) => GalaxyContext, waitMs = LATER_MS): Promise<number | null> {
-  return recordRunPurpose(text, toolRequestId, history, contextFor(AbortSignal.timeout(waitMs + 60_000)), waitMs);
+  return recordRunPurpose(text, toolRequestId, history, contextFor(AbortSignal.timeout(waitMs + 60_000)), waitMs, contextFor);
 }
 
 // The assistant can rewrite its own notes as the analysis moves on, e.g. to add what was found.
