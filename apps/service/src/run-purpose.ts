@@ -38,7 +38,9 @@ export const POPULATE_MS = 6 * 60 * 60_000;
 const MAX_POPULATE_POLL_MS = 60_000;
 
 const pause = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, reject) => {
+  // A note is never a reason to keep the process from exiting.
   const timer = setTimeout(resolve, ms);
+  timer.unref?.();
   signal?.addEventListener("abort", () => { clearTimeout(timer); reject(new Error("aborted")); }, { once: true });
 });
 
@@ -88,7 +90,7 @@ export async function recordRunPurpose(text: string, toolRequestId: string, hist
       if (datasets.size >= MAX_DATASETS) break;
       const collection = await ctx.client.GET("/api/dataset_collections/{hdca_id}", { params: { path: { hdca_id: id } } });
       const data = collection.data as Collection | undefined;
-      if (data?.populated_state === "new") unpopulated.push(id);
+      if (filling(data)) unpopulated.push(id);
       collectDatasets(data?.elements, datasets);
     }
     let annotated = 0;
@@ -101,7 +103,15 @@ export async function recordRunPurpose(text: string, toolRequestId: string, hist
   } catch { return 0; }
 }
 
-type Collection = { populated_state?: unknown; elements?: unknown };
+type Collection = { populated?: unknown; populated_state?: unknown; elements?: unknown };
+
+/**
+ * Whether Galaxy is still adding datasets to a collection. `populated` covers nested collections,
+ * so a mapped Split file counts while any job's own collection is unfilled; older Galaxies may
+ * only give `populated_state`.
+ */
+const filling = (collection: Collection | undefined) => collection?.populated_state !== "failed"
+  && (collection?.populated === false || (collection?.populated === undefined && collection?.populated_state === "new"));
 
 /** Annotate one history item. A collection counts only when Galaxy reports the annotation back. */
 async function annotate(ctx: GalaxyContext, historyId: string, type: "dataset" | "dataset_collection", id: string, text: string): Promise<boolean> {
@@ -129,9 +139,9 @@ export async function recordPurposeOnPopulated(text: string, historyId: string, 
       for (const id of waiting) {
         const collection = await ctx.client.GET("/api/dataset_collections/{hdca_id}", { params: { path: { hdca_id: id } } });
         const data = collection.data as Collection | undefined;
-        if (data?.populated_state === "new") continue;
+        if (filling(data)) continue;
         waiting.delete(id);
-        if (data?.populated_state !== "ok") continue;
+        if (data === undefined || data.populated_state === "failed") continue;
         const datasets = new Set<string>();
         collectDatasets(data.elements, datasets);
         for (const dataset of [...datasets].slice(0, limit - annotated)) if (await annotate(ctx, historyId, "dataset", dataset, text)) annotated += 1;

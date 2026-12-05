@@ -10,9 +10,10 @@ afterEach(async () => { await stop(); stop = async () => undefined; });
 
 /** A Galaxy that accepts one run and reports it under the given request state. */
 function galaxy(options: { states?: string[]; jobs?: number; refuseAnnotation?: string; dropsCollectionAnnotations?: boolean; existing?: Record<string, string>;
-  split?: string[] } = {}) {
+  split?: string[]; mappedSplit?: string[] } = {}) {
   const states = [...options.states ?? ["submitted"]];
   const split = [...options.split ?? []];
+  const mappedSplit = [...options.mappedSplit ?? []];
   const requests: string[] = [];
   const annotations = new Map<string, unknown>(Object.entries(options.existing ?? {}));
   const fetchImpl: typeof fetch = async (input, init) => {
@@ -38,7 +39,10 @@ function galaxy(options: { states?: string[]; jobs?: number; refuseAnnotation?: 
     if (path === "/api/tool_requests/r1") return Response.json({
       id: "r1", state: "submitted", request: { input: { src: "hda", id: "d1" }, lineNum: 5 },
       jobs: Array.from({ length: options.jobs ?? 1 }, (_, index) => ({ id: `j${index}`, src: "job" })),
-      implicit_collections: (options.jobs ?? 1) > 1 ? [{ id: "c1", src: "hdca", output_name: "html_file" }] : [],
+      implicit_collections: [
+        ...(options.jobs ?? 1) > 1 ? [{ id: "c1", src: "hdca", output_name: "html_file" }] : [],
+        ...options.mappedSplit ? [{ id: "c3", src: "hdca", output_name: "pieces" }] : [],
+      ],
     });
     if (path === "/api/jobs/j0") return Response.json({ id: "j0", history_id: "h1", state: "new" });
     const job = /^\/api\/jobs\/(j\d+)\/outputs$/.exec(path)?.[1];
@@ -51,8 +55,16 @@ function galaxy(options: { states?: string[]; jobs?: number; refuseAnnotation?: 
     // Like Split file: Galaxy creates the collection empty and adds its datasets when the job finishes.
     if (path === "/api/dataset_collections/c2") {
       const populated = split.length > 1 ? split.shift() : split[0];
-      return Response.json({ id: "c2", collection_type: "list", populated_state: populated,
+      return Response.json({ id: "c2", collection_type: "list", populated_state: populated, populated: populated === "ok",
         elements: populated === "ok" ? [{ element_type: "hda", object: { id: "c2-part1" } }, { element_type: "hda", object: { id: "c2-part2" } }] : [] });
+    }
+    // Split file mapped over a list: the outer collection is complete at once, each job's own one when the job finishes.
+    if (path === "/api/dataset_collections/c3") {
+      const populated = mappedSplit.length > 1 ? mappedSplit.shift() : mappedSplit[0];
+      return Response.json({ id: "c3", collection_type: "list:list", populated_state: "ok", populated: populated === "ok", elements: [
+        { element_type: "dataset_collection", object: { populated_state: populated,
+          elements: populated === "ok" ? [{ element_type: "hda", object: { id: "c3-sample1-part1" } }] : [] } },
+      ] });
     }
     // A job's own output collection is nested; the collection of a mapped run holds each job's report.
     if (path === "/api/dataset_collections/c0") return Response.json({ id: "c0", collection_type: "list:paired", elements: [
@@ -214,6 +226,13 @@ it("saves the purpose on the datasets Galaxy adds to an output collection when t
   expect(fake.annotations.has("datasets/c2-part1")).toBe(false);
   await expect.poll(() => fake.annotations.get("datasets/c2-part2"), { timeout: 10_000 }).toBe("AI assistant: Split reads into chunks");
   expect(fake.annotations.get("datasets/c2-part1")).toBe("AI assistant: Split reads into chunks");
+}, 20_000);
+
+it("also waits for the datasets of a mapped run's collections that its jobs fill when they finish", async () => {
+  const fake = galaxy({ mappedSplit: ["new", "new", "ok"] });
+  await runTool(fake, { purpose: "Split each sample into chunks" });
+  expect(fake.annotations.has("datasets/c3-sample1-part1")).toBe(false);
+  await expect.poll(() => fake.annotations.get("datasets/c3-sample1-part1"), { timeout: 10_000 }).toBe("AI assistant: Split each sample into chunks");
 }, 20_000);
 
 it("stops waiting for a collection's datasets when its job fails or at the deadline", async () => {
