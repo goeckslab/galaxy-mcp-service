@@ -300,7 +300,7 @@ it("stops waiting for a collection's datasets when its job fails or at the deadl
   expect(never.annotations.size).toBe(0);
 
   const seen = galaxy({ split: ["ok"] });
-  expect(await recordPurposeOnPopulated("Seen", "h1", ["c2"], contextFor(seen), 5_000, 100, new Set(["c2-part1"]))).toBe(1);
+  expect(await recordPurposeOnPopulated("Seen", "h1", ["c2"], contextFor(seen), 5_000, { noted: new Set(["c2-part1"]), left: new Set() })).toBe(1);
   expect([...seen.annotations.keys()]).toEqual(["datasets/c2-part2"]);
   expect(seen.requests).not.toContain("PUT /api/histories/h1/contents/datasets/c2-part1");
 
@@ -343,7 +343,7 @@ it("stops waiting for a collection's datasets when its job fails or at the deadl
 
   // A dataset left alone does not use up the limit.
   const spare = galaxy({ split: ["ok"], existing: { "datasets/c2-part1": "Checked by hand, keep" } });
-  expect(await recordPurposeOnPopulated("Spare", "h1", ["c2"], contextFor(spare), 5_000, 1)).toBe(1);
+  expect(await recordPurposeOnPopulated("Spare", "h1", ["c2"], contextFor(spare), 5_000, undefined, 1)).toBe(1);
   expect(spare.annotations.get("datasets/c2-part2")).toBe("AI assistant: Spare");
 
   // A note written while the job ran is kept.
@@ -353,7 +353,7 @@ it("stops waiting for a collection's datasets when its job fails or at the deadl
   expect(noted.annotations.get("datasets/c2-part2")).toBe("AI assistant: Late");
 
   const capped = galaxy({ split: ["ok"] });
-  expect(await recordPurposeOnPopulated("Capped", "h1", ["c2"], contextFor(capped), 5_000, 1)).toBe(1);
+  expect(await recordPurposeOnPopulated("Capped", "h1", ["c2"], contextFor(capped), 5_000, undefined, 1)).toBe(1);
   expect([...capped.annotations.keys()]).toEqual(["datasets/c2-part1"]);
 }, 30_000);
 

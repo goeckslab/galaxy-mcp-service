@@ -153,8 +153,11 @@ async function noteOutputs(text: string, toolRequestId: string, history: string 
     (type === "dataset" ? progress.datasets : progress.collections)[result].add(id);
     if (result === "noted") annotated += 1;
   };
-  const room = MAX_DATASETS - progress.datasets.noted.size;
-  for (const id of [...datasets].filter(id => !settled(progress.datasets, id)).slice(0, room)) await save("dataset", id);
+  // The collection watch may be noting datasets meanwhile, so the cap is checked before each one.
+  for (const id of datasets) {
+    if (progress.datasets.noted.size >= MAX_DATASETS) break;
+    if (!settled(progress.datasets, id)) await save("dataset", id);
+  }
   for (const id of collections) if (!settled(progress.collections, id)) await save("dataset_collection", id);
   return { annotated, again, historyId, unpopulated };
 }
@@ -163,8 +166,8 @@ async function noteOutputs(text: string, toolRequestId: string, history: string 
  * Annotate the outputs of an accepted tool request with its purpose. Waits briefly for Galaxy to
  * create them and never holds the reply longer: the analysis itself is never delayed, retried or
  * failed because of the note. Returns how many outputs were annotated, or null when none were yet
- * but the note goes on after the reply. With `later`, what is left goes on after the reply: the
- * outputs Galaxy had not shown or could not take a note on in time, by recordRunPurposeLater.
+ * and some are left. With `later`, what is left goes on after the reply: the outputs Galaxy had
+ * not shown or could not take a note on in time, by recordRunPurposeLater.
  * A collection counts only when Galaxy reports the annotation back: Galaxy accepts the update
  * and, up to at least 26.2, drops it. So the datasets inside each output collection are annotated too.
  *
@@ -201,8 +204,7 @@ async function runPass(text: string, toolRequestId: string, history: string | un
       progress.watching = true;
       // After the reply the watch shares the run's deadline; at submission it gets its own.
       const waitMs = careful ? Math.max(0, deadline - Date.now()) : POPULATE_MS;
-      const seen = new Set([...progress.datasets.noted, ...progress.datasets.left]);
-      void recordPurposeOnPopulated(text, result.historyId, result.unpopulated, later, waitMs, MAX_DATASETS - progress.datasets.noted.size, seen);
+      void recordPurposeOnPopulated(text, result.historyId, result.unpopulated, later, waitMs, progress.datasets);
     }
     return { annotated: result.annotated, again: result.again };
   } catch (error) {
@@ -271,19 +273,19 @@ const outcome = (status: number) => retryable(status) ? "retry" as const : "left
 
 /**
  * Annotate the datasets of output collections Galaxy fills only when their job finishes, as each
- * one is filled, up to `limit` datasets. Polls each collection on a growing interval and gives up
- * quietly at the deadline. When its jobs have stopped and it is still unfilled, as after a failed
- * job, the datasets it has are annotated. Datasets in `seen` were already annotated and are
- * skipped. Returns how many datasets were annotated.
+ * one is filled, until the run's note has reached `cap` datasets. Polls each collection on a
+ * growing interval and gives up quietly at the deadline. When its jobs have stopped and it is still
+ * unfilled, as after a failed job, the datasets it has are annotated. `datasets` is shared with the
+ * run's other passes: what it has settled is skipped, and what this settles is added. Returns how
+ * many datasets this annotated.
  *
  * `contextFor` is asked for the user's access on every request, since it can change over the
  * hours this runs; a poll without access is skipped.
  */
 export async function recordPurposeOnPopulated(text: string, historyId: string, collectionIds: string[],
-  contextFor: (signal: AbortSignal) => GalaxyContext | undefined, waitMs = POPULATE_MS, limit = MAX_DATASETS,
-  seen: ReadonlySet<string> = new Set()): Promise<number> {
+  contextFor: (signal: AbortSignal) => GalaxyContext | undefined, waitMs = POPULATE_MS,
+  datasets: Settled = { noted: new Set(), left: new Set() }, cap = MAX_DATASETS): Promise<number> {
   let annotated = 0;
-  const done = new Set(seen);
   const signal = AbortSignal.timeout(waitMs + 60_000);
   const ctx = liveContext(contextFor, signal);
   try {
@@ -292,7 +294,7 @@ export async function recordPurposeOnPopulated(text: string, historyId: string, 
     // Galaxy may report the jobs stopped a moment before it adds their datasets, so an unfilled
     // collection is given up on only when its jobs are seen stopped twice in a row.
     const stopped = new Set<string>();
-    for (let poll = POLL_MS; waiting.size && annotated < limit; poll = Math.min(poll * 2, MAX_POPULATE_POLL_MS)) {
+    for (let poll = POLL_MS; waiting.size && datasets.noted.size < cap; poll = Math.min(poll * 2, MAX_POPULATE_POLL_MS)) {
       if (Date.now() + poll > deadline) break;
       await pause(poll, signal);
       if (contextFor(signal) === undefined) continue;
@@ -310,15 +312,15 @@ export async function recordPurposeOnPopulated(text: string, historyId: string, 
               continue;
             }
           }
-          const datasets = new Set<string>();
-          collectDatasets(data.elements, datasets);
+          const held = new Set<string>();
+          collectDatasets(data.elements, held);
           let retry = false;
-          for (const dataset of datasets) {
-            if (annotated >= limit) break;
-            if (done.has(dataset)) continue;
+          for (const dataset of held) {
+            if (datasets.noted.size >= cap) break;
+            if (settled(datasets, dataset)) continue;
             const result = await annotateUnnoted(ctx, historyId, "dataset", dataset, text);
             if (result === "retry") { retry = true; continue; }
-            done.add(dataset);
+            datasets[result].add(dataset);
             if (result === "noted") annotated += 1;
           }
           if (!retry) waiting.delete(id);
