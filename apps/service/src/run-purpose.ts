@@ -45,6 +45,24 @@ const pause = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, 
   signal?.addEventListener("abort", abort, { once: true });
 });
 
+/** The user has no access to the site now: the site was removed, or no token is current. */
+class NoAccess extends Error {}
+
+/**
+ * A context for work after the reply whose every request uses the access the user has at that
+ * moment, so a site removed meanwhile is not reached again. Without access a request throws NoAccess.
+ */
+function liveContext(contextFor: (signal: AbortSignal) => GalaxyContext | undefined, signal: AbortSignal): GalaxyContext {
+  const current = () => {
+    const ctx = contextFor(signal);
+    if (ctx === undefined) throw new NoAccess();
+    return ctx;
+  };
+  const client = new Proxy({}, { get: (_target, method: string) => (...args: unknown[]) =>
+    (current().client as unknown as Record<string, (...args: unknown[]) => unknown>)[method]!(...args) });
+  return { client, signal } as unknown as GalaxyContext;
+}
+
 /**
  * Annotate the outputs of an accepted tool request with its purpose. Waits briefly for Galaxy to
  * create them and gives up quietly: the analysis itself is never delayed further, retried or
@@ -86,19 +104,23 @@ export async function recordRunPurpose(text: string, toolRequestId: string, hist
         if ("dataset_collection_instance" in output) collections.add(output.dataset_collection_instance.id);
       }
     }
+    // Collections Galaxy is still filling, or could not show for now, are watched after the reply.
     const unpopulated: string[] = [];
     for (const id of collections) {
       if (datasets.size >= MAX_DATASETS) break;
-      const collection = await ctx.client.GET("/api/dataset_collections/{hdca_id}", { params: { path: { hdca_id: id } } });
+      let collection;
+      try { collection = await ctx.client.GET("/api/dataset_collections/{hdca_id}", { params: { path: { hdca_id: id } } }); }
+      catch (error) { if (ctx.signal?.aborted) throw error; unpopulated.push(id); continue; }
       const data = collection.data as Collection | undefined;
-      if (filling(data)) unpopulated.push(id);
+      if (filling(data) || (collection.error && passing(collection.response.status))) unpopulated.push(id);
       collectDatasets(data?.elements, datasets);
     }
     let annotated = 0;
-    for (const id of [...datasets].slice(0, MAX_DATASETS)) if (await annotate(ctx, historyId, "dataset", id, text)) annotated += 1;
+    const noted = new Set<string>();
+    for (const id of [...datasets].slice(0, MAX_DATASETS)) if (await annotate(ctx, historyId, "dataset", id, text)) { annotated += 1; noted.add(id); }
     for (const id of collections) if (await annotate(ctx, historyId, "dataset_collection", id, text)) annotated += 1;
     if (later !== undefined && unpopulated.length) {
-      void recordPurposeOnPopulated(text, historyId, unpopulated, later, POPULATE_MS, MAX_DATASETS - datasets.size, datasets);
+      void recordPurposeOnPopulated(text, historyId, unpopulated, later, POPULATE_MS, MAX_DATASETS - noted.size, noted);
     }
     return annotated;
   } catch { return 0; }
@@ -143,16 +165,20 @@ const passing = (status: number) => status >= 500 || status === 429 || status ==
  * update_purpose may have written a note that must not be replaced. "retry" when Galaxy could not
  * answer for now.
  */
-async function annotateUnnoted(ctx: GalaxyContext, historyId: string, id: string, text: string): Promise<"noted" | "left" | "retry"> {
+async function annotateUnnoted(ctx: GalaxyContext, historyId: string, id: string, text: string): Promise<"noted" | "left" | "retry" | "denied"> {
   const path = { history_id: historyId, type: "dataset" as const, id };
   const current = await ctx.client.GET("/api/histories/{history_id}/contents/{type}s/{id}", { params: { path, query: { keys: "annotation" } } });
-  if (current.error || !current.data) return passing(current.response.status) ? "retry" : "left";
+  if (current.error || !current.data) return outcome(current.response.status);
   const annotation = (current.data as { annotation?: unknown }).annotation;
   if (annotation != null && annotation !== "") return "left";
+  // Galaxy has no conditional update, so a note saved between this read and the write is lost; the
+  // window is one request long.
   const updated = await ctx.client.PUT("/api/histories/{history_id}/contents/{type}s/{id}", { params: { path }, body: { annotation: note(text) } });
-  if (updated.error) return passing(updated.response.status) ? "retry" : "left";
-  return "noted";
+  return updated.error ? outcome(updated.response.status) : "noted";
 }
+
+/** What a refused request means for the watch: the key stopped working, try later, or skip the item. */
+const outcome = (status: number) => status === 401 || status === 403 ? "denied" as const : passing(status) ? "retry" as const : "left" as const;
 
 /**
  * Annotate the datasets of output collections Galaxy fills only when their job finishes, as each
@@ -161,8 +187,8 @@ async function annotateUnnoted(ctx: GalaxyContext, historyId: string, id: string
  * job, the datasets it has are annotated. Datasets in `seen` were already annotated and are
  * skipped. Returns how many datasets were annotated.
  *
- * `contextFor` is asked for the user's access on each poll, since it can change over the hours
- * this runs; a poll with none is skipped.
+ * `contextFor` is asked for the user's access on every request, since it can change over the
+ * hours this runs; a poll without access is skipped.
  */
 export async function recordPurposeOnPopulated(text: string, historyId: string, collectionIds: string[],
   contextFor: (signal: AbortSignal) => GalaxyContext | undefined, waitMs = POPULATE_MS, limit = MAX_DATASETS,
@@ -170,6 +196,7 @@ export async function recordPurposeOnPopulated(text: string, historyId: string, 
   let annotated = 0;
   const done = new Set(seen);
   const signal = AbortSignal.timeout(waitMs + 60_000);
+  const ctx = liveContext(contextFor, signal);
   try {
     const deadline = Date.now() + waitMs;
     const waiting = new Set(collectionIds);
@@ -179,16 +206,15 @@ export async function recordPurposeOnPopulated(text: string, historyId: string, 
     for (let poll = POLL_MS; waiting.size && annotated < limit; poll = Math.min(poll * 2, MAX_POPULATE_POLL_MS)) {
       if (Date.now() + poll > deadline) break;
       await pause(poll, signal);
-      const ctx = contextFor(signal);
-      if (ctx === undefined) continue;
+      if (contextFor(signal) === undefined) continue;
       for (const id of waiting) {
         try {
           const collection = await ctx.client.GET("/api/dataset_collections/{hdca_id}", { params: { path: { hdca_id: id } } });
           if (collection.error || !collection.data) {
-            const status = collection.response.status;
+            const status = outcome(collection.response.status);
             // The key no longer works: nothing more can be noted with it.
-            if (status === 401 || status === 403) return annotated;
-            if (!passing(status)) waiting.delete(id);
+            if (status === "denied") return annotated;
+            if (status === "left") waiting.delete(id);
             continue;
           }
           const data = collection.data as Collection;
@@ -202,15 +228,18 @@ export async function recordPurposeOnPopulated(text: string, historyId: string, 
           collectDatasets(data.elements, datasets);
           let retry = false;
           for (const dataset of [...datasets].filter(dataset => !done.has(dataset)).slice(0, limit - annotated)) {
-            const outcome = await annotateUnnoted(ctx, historyId, dataset, text);
-            if (outcome === "retry") { retry = true; continue; }
+            const result = await annotateUnnoted(ctx, historyId, dataset, text);
+            if (result === "denied") return annotated;
+            if (result === "retry") { retry = true; continue; }
             done.add(dataset);
-            if (outcome === "noted") annotated += 1;
+            if (result === "noted") annotated += 1;
           }
           if (!retry) waiting.delete(id);
         } catch (error) {
-          // A dropped connection is tried again on the next poll; only the deadline ends the wait.
+          // A dropped connection is tried again on the next poll, as is a poll the access ended
+          // during; only the deadline ends the wait.
           if (signal.aborted) throw error;
+          if (error instanceof NoAccess) break;
         }
       }
     }
@@ -236,8 +265,9 @@ function collectDatasets(elements: unknown, datasets: Set<string>): void {
  */
 export async function recordRunPurposeLater(text: string, toolRequestId: string, history: string | undefined,
   contextFor: (signal: AbortSignal) => GalaxyContext | undefined, waitMs = LATER_MS): Promise<number | null> {
-  const ctx = contextFor(AbortSignal.timeout(waitMs + 60_000));
-  return ctx === undefined ? 0 : recordRunPurpose(text, toolRequestId, history, ctx, waitMs, contextFor);
+  const signal = AbortSignal.timeout(waitMs + 60_000);
+  if (contextFor(signal) === undefined) return 0;
+  return recordRunPurpose(text, toolRequestId, history, liveContext(contextFor, signal), waitMs, contextFor);
 }
 
 // The assistant can rewrite its own notes as the analysis moves on, e.g. to add what was found.

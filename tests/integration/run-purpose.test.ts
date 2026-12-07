@@ -10,8 +10,9 @@ afterEach(async () => { await stop(); stop = async () => undefined; });
 
 /** A Galaxy that accepts one run and reports it under the given request state. */
 function galaxy(options: { states?: string[]; jobs?: number; refuseAnnotation?: string; dropsCollectionAnnotations?: boolean; existing?: Record<string, string>;
-  split?: string[]; mappedSplit?: string[]; collectionErrors?: (number | "dropped")[] } = {}) {
+  split?: string[]; mappedSplit?: string[]; collectionErrors?: (number | "dropped")[]; failOnce?: string[]; denied?: string } = {}) {
   const collectionErrors = [...options.collectionErrors ?? []];
+  const failOnce = new Set(options.failOnce);
   const states = [...options.states ?? ["submitted"]];
   const split = [...options.split ?? []];
   const mappedSplit = [...options.mappedSplit ?? []];
@@ -34,6 +35,7 @@ function galaxy(options: { states?: string[]; jobs?: number; refuseAnnotation?: 
       return Response.json({ id: "h1" });
     }
     const shown = /^\/api\/histories\/h1\/contents\/datasets\/([^/]+)$/.exec(path)?.[1];
+    if (request.method === "GET" && shown && shown === options.denied) return Response.json({ err_msg: "Provided API key is not valid" }, { status: 401 });
     if (request.method === "GET" && shown) return Response.json({ id: shown, annotation: annotations.get(`datasets/${shown}`) ?? null });
     if (path === "/api/tool_requests/r1/state") return Response.json(states.length > 1 ? states.shift() : states[0]);
     // As Galaxy answers: `request` is the tool's inputs. It names neither the history nor the tool.
@@ -87,6 +89,7 @@ function galaxy(options: { states?: string[]; jobs?: number; refuseAnnotation?: 
     const item = /^\/api\/histories\/h1\/contents\/(datasets|dataset_collections)\/([^/]+)$/.exec(path);
     if (request.method === "PUT" && item) {
       if (item[2] === options.refuseAnnotation) return Response.json({ err_msg: "Item is not owned by user" }, { status: 403 });
+      if (failOnce.delete(item[2]!)) return Response.json({ err_msg: "Unavailable" }, { status: 503 });
       const { annotation } = await request.json() as { annotation: unknown };
       // Galaxy answers a collection update with the fields it changed; older servers drop the annotation.
       if (item[1] === "dataset_collections" && options.dropsCollectionAnnotations) return Response.json({});
@@ -246,6 +249,19 @@ it("also waits for the datasets of a mapped run's collections that its jobs fill
   expect(fake.annotations.get("datasets/c3-sample2-part1")).toBe("AI assistant: Split each sample into chunks");
 }, 20_000);
 
+it("watches a collection Galaxy could not show at first, and notes again a dataset whose note Galaxy failed to save", async () => {
+  const unseen = galaxy({ split: ["ok"], collectionErrors: [503] });
+  await runTool(unseen, { purpose: "Shown later" });
+  await expect.poll(() => unseen.annotations.get("datasets/c2-part2"), { timeout: 10_000 }).toBe("AI assistant: Shown later");
+  expect(unseen.annotations.get("datasets/c2-part1")).toBe("AI assistant: Shown later");
+  await stop();
+
+  const unsaved = galaxy({ mappedSplit: ["partial", "ok"], failOnce: ["c3-sample1-part1"] });
+  await runTool(unsaved, { purpose: "Saved later" });
+  await expect.poll(() => unsaved.annotations.get("datasets/c3-sample2-part1"), { timeout: 10_000 }).toBe("AI assistant: Saved later");
+  expect(unsaved.annotations.get("datasets/c3-sample1-part1")).toBe("AI assistant: Saved later");
+}, 30_000);
+
 it("notes what a mapped run's collection holds once its jobs stop, though one failed and left it unfilled", async () => {
   const fake = galaxy({ mappedSplit: ["new", "partial"] });
   const contextFor = (signal: AbortSignal) => createRequestGalaxyContext({ baseUrl, apiKey: "purpose-test-key", fetchImpl: fake.fetchImpl }, signal);
@@ -283,12 +299,22 @@ it("stops waiting for a collection's datasets when its job fails or at the deadl
   // Without access on a poll, Galaxy is not asked; the next poll with access goes on.
   const paused = galaxy({ split: ["ok"] });
   let access = 0;
-  expect(await recordPurposeOnPopulated("Access back", "h1", ["c2"], signal => (access++ % 2 ? contextFor(paused)(signal) : undefined), 30_000)).toBe(2);
+  expect(await recordPurposeOnPopulated("Access back", "h1", ["c2"], signal => (access++ ? contextFor(paused)(signal) : undefined), 30_000)).toBe(2);
   expect(paused.requests.filter(request => request === "GET /api/dataset_collections/c2")).toHaveLength(1);
-  expect(access).toBe(2);
   const removed = galaxy({ split: ["ok"] });
   expect(await recordPurposeOnPopulated("Removed", "h1", ["c2"], () => undefined, 1_000)).toBe(0);
   expect(removed.requests).toEqual([]);
+
+  // A key refused on a dataset ends the wait too.
+  const refused = galaxy({ split: ["ok"], denied: "c2-part1" });
+  expect(await recordPurposeOnPopulated("Refused", "h1", ["c2"], contextFor(refused), 30_000)).toBe(0);
+  expect(refused.requests).not.toContain("PUT /api/histories/h1/contents/datasets/c2-part2");
+
+  // Access is asked for on every request: one removed mid-poll is not used again.
+  const midway = galaxy({ split: ["ok"] });
+  let requests = 0;
+  expect(await recordPurposeOnPopulated("Midway", "h1", ["c2"], signal => (++requests <= 4 ? contextFor(midway)(signal) : undefined), 1_000)).toBe(1);
+  expect([...midway.annotations.keys()]).toEqual(["datasets/c2-part1"]);
 
   // A note written while the job ran is kept.
   const noted = galaxy({ split: ["ok"], existing: { "datasets/c2-part1": "Checked by hand, keep" } });
