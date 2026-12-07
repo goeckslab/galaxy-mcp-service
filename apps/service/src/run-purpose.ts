@@ -104,7 +104,7 @@ export async function recordRunPurpose(text: string, toolRequestId: string, hist
   } catch { return 0; }
 }
 
-type Collection = { populated?: unknown; populated_state?: unknown; elements?: unknown };
+type Collection = { populated?: unknown; populated_state?: unknown; elements?: unknown; job_state_summary?: unknown };
 
 /**
  * Whether Galaxy is still adding datasets to a collection. `populated` covers nested collections,
@@ -113,6 +113,18 @@ type Collection = { populated?: unknown; populated_state?: unknown; elements?: u
  */
 const filling = (collection: Collection | undefined) => collection?.populated_state !== "failed"
   && (collection?.populated === false || (collection?.populated === undefined && collection?.populated_state === "new"));
+
+/** Job states Galaxy may still move on from; a paused job waits for its inputs. */
+const ACTIVE_JOB_STATES = ["new", "upload", "waiting", "queued", "running", "resubmitted", "paused"];
+
+/**
+ * Whether every job that fills a collection has stopped, per Galaxy's summary of them. A failed
+ * job leaves its part of a mapped collection empty for good, so the collection stays unfilled.
+ */
+function jobsStopped(collection: Collection | undefined): boolean {
+  const summary = collection?.job_state_summary as Record<string, unknown> | null | undefined;
+  return summary != null && Number(summary.all_jobs) > 0 && ACTIVE_JOB_STATES.every(state => !Number(summary[state]));
+}
 
 /** Annotate one history item. A collection counts only when Galaxy reports the annotation back. */
 async function annotate(ctx: GalaxyContext, historyId: string, type: "dataset" | "dataset_collection", id: string, text: string): Promise<boolean> {
@@ -126,7 +138,8 @@ async function annotate(ctx: GalaxyContext, historyId: string, type: "dataset" |
 /**
  * Annotate the datasets of output collections Galaxy fills only when their job finishes, as each
  * one is filled, up to `limit` datasets. Polls each collection on a growing interval and gives up
- * quietly at the deadline or when the job fails. Returns how many datasets were annotated.
+ * quietly at the deadline. When its jobs have stopped and it is still unfilled, as after a failed
+ * job, the datasets it has are annotated. Returns how many datasets were annotated.
  */
 export async function recordPurposeOnPopulated(text: string, historyId: string, collectionIds: string[], ctx: GalaxyContext,
   waitMs = POPULATE_MS, limit = MAX_DATASETS): Promise<number> {
@@ -134,15 +147,23 @@ export async function recordPurposeOnPopulated(text: string, historyId: string, 
   try {
     const deadline = Date.now() + waitMs;
     const waiting = new Set(collectionIds);
+    // Galaxy may report the jobs stopped a moment before it adds their datasets, so an unfilled
+    // collection is given up on only when its jobs are seen stopped twice in a row.
+    const stopped = new Set<string>();
     for (let poll = POLL_MS; waiting.size && annotated < limit; poll = Math.min(poll * 2, MAX_POPULATE_POLL_MS)) {
       if (Date.now() + poll > deadline) break;
       await pause(poll, ctx.signal);
       for (const id of waiting) {
         const collection = await ctx.client.GET("/api/dataset_collections/{hdca_id}", { params: { path: { hdca_id: id } } });
         const data = collection.data as Collection | undefined;
-        if (filling(data)) continue;
+        if (filling(data)) {
+          if (!jobsStopped(data) || !stopped.has(id)) {
+            if (jobsStopped(data)) stopped.add(id); else stopped.delete(id);
+            continue;
+          }
+        }
         waiting.delete(id);
-        if (data === undefined || data.populated_state === "failed") continue;
+        if (data === undefined) continue;
         const datasets = new Set<string>();
         collectDatasets(data.elements, datasets);
         for (const dataset of [...datasets].slice(0, limit - annotated)) if (await annotate(ctx, historyId, "dataset", dataset, text)) annotated += 1;

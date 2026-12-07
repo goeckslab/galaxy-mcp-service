@@ -56,15 +56,21 @@ function galaxy(options: { states?: string[]; jobs?: number; refuseAnnotation?: 
     if (path === "/api/dataset_collections/c2") {
       const populated = split.length > 1 ? split.shift() : split[0];
       return Response.json({ id: "c2", collection_type: "list", populated_state: populated, populated: populated === "ok",
+        job_state_summary: { all_jobs: 1, ...populated === "new" ? { running: 1 } : populated === "ok" ? { ok: 1 } : { error: 1 } },
         elements: populated === "ok" ? [{ element_type: "hda", object: { id: "c2-part1" } }, { element_type: "hda", object: { id: "c2-part2" } }] : [] });
     }
-    // Split file mapped over a list: the outer collection is complete at once, each job's own one when the job finishes.
+    // Split file mapped over two samples: the outer collection is complete at once, each job's own one when the job
+    // finishes. Galaxy gives `populated` on the inner collections, and the jobs' states only on the outer one.
     if (path === "/api/dataset_collections/c3") {
-      const populated = mappedSplit.length > 1 ? mappedSplit.shift() : mappedSplit[0];
-      return Response.json({ id: "c3", collection_type: "list:list", populated_state: "ok", populated: populated === "ok", elements: [
-        { element_type: "dataset_collection", object: { populated_state: populated,
-          elements: populated === "ok" ? [{ element_type: "hda", object: { id: "c3-sample1-part1" } }] : [] } },
-      ] });
+      const state = mappedSplit.length > 1 ? mappedSplit.shift() : mappedSplit[0];
+      const first = state !== "new";
+      const second = state === "ok";
+      return Response.json({ id: "c3", collection_type: "list:list", populated_state: "ok", populated: first && second,
+        job_state_summary: { all_jobs: 2, ...state === "new" ? { running: 2 } : state === "ok" ? { ok: 2 } : { ok: 1, error: 1 } },
+        elements: [
+          { element_type: "dataset_collection", object: { populated: first, elements: first ? [{ element_type: "hda", object: { id: "c3-sample1-part1" } }] : [] } },
+          { element_type: "dataset_collection", object: { populated: second, elements: second ? [{ element_type: "hda", object: { id: "c3-sample2-part1" } }] : [] } },
+        ] });
     }
     // A job's own output collection is nested; the collection of a mapped run holds each job's report.
     if (path === "/api/dataset_collections/c0") return Response.json({ id: "c0", collection_type: "list:paired", elements: [
@@ -233,6 +239,18 @@ it("also waits for the datasets of a mapped run's collections that its jobs fill
   await runTool(fake, { purpose: "Split each sample into chunks" });
   expect(fake.annotations.has("datasets/c3-sample1-part1")).toBe(false);
   await expect.poll(() => fake.annotations.get("datasets/c3-sample1-part1"), { timeout: 10_000 }).toBe("AI assistant: Split each sample into chunks");
+  expect(fake.annotations.get("datasets/c3-sample2-part1")).toBe("AI assistant: Split each sample into chunks");
+}, 20_000);
+
+it("notes what a mapped run's collection holds once its jobs stop, though one failed and left it unfilled", async () => {
+  const fake = galaxy({ mappedSplit: ["new", "partial"] });
+  const context = createRequestGalaxyContext({ baseUrl, apiKey: "purpose-test-key", fetchImpl: fake.fetchImpl }, new AbortController().signal);
+  const started = Date.now();
+  expect(await recordPurposeOnPopulated("One sample failed", "h1", ["c3"], context, 60_000)).toBe(1);
+  expect(fake.annotations.get("datasets/c3-sample1-part1")).toBe("AI assistant: One sample failed");
+  // Given up on after the second look at the stopped jobs, not at the deadline.
+  expect(fake.requests.filter(request => request === "GET /api/dataset_collections/c3")).toHaveLength(3);
+  expect(Date.now() - started).toBeLessThan(10_000);
 }, 20_000);
 
 it("stops waiting for a collection's datasets when its job fails or at the deadline", async () => {
