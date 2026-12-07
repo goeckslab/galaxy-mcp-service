@@ -22,6 +22,8 @@ it("submits once and resumes status checks after a temporary failure", async () 
           });
           return Response.json({ tool_request_id: "r1" });
         }
+        // The run's purpose note is not what this checks: Galaxy shows no outputs for it.
+        if (path === "/api/tool_requests/r1/state") return Response.json({ err_msg: "Not found" }, { status: 404 });
         if (path === "/api/tool_requests/r1") {
           statusReads += 1;
           if (statusReads === 1) return Response.json({ err_msg: "Try again" }, { status: 503 });

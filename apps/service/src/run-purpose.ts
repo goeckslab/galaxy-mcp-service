@@ -29,14 +29,13 @@ const MAX_JOBS = 20;
 /** At most this many datasets are annotated for one run. */
 const MAX_DATASETS = 100;
 const WAIT_MS = 10_000;
-/** A busy Galaxy can take minutes to turn a request into jobs; after that the note is dropped. */
-export const LATER_MS = 15 * 60_000;
 const POLL_MS = 500;
 const MAX_POLL_MS = 15_000;
 /**
- * How long the datasets a finished job adds to an output collection are waited for. Long enough
- * for a long job, and for a user who left to come back the next day: the wait pauses while the
- * user has no current access and resumes with their next request.
+ * How long a run's note is worked on after the reply: Galaxy creating the jobs, then the datasets
+ * a finished job adds to an output collection. Long enough for a long job, and for a user who left
+ * to come back the next day: the wait pauses while the user has no current access and resumes
+ * with their next request.
  */
 export const POPULATE_MS = 24 * 60 * 60_000;
 const MAX_POPULATE_POLL_MS = 60_000;
@@ -67,13 +66,87 @@ function liveContext(contextFor: (signal: AbortSignal) => GalaxyContext | undefi
   return { client, signal } as unknown as GalaxyContext;
 }
 
+/** Galaxy could not be asked or could not answer for now, so the note is tried again later. */
+class TryLater extends Error {}
+
+/** Whether a refused request may pass: Galaxy overloaded, or a key a sign-in renews. */
+const retryable = (status: number) => status === 401 || status === 403 || passing(status);
+
+/**
+ * Wait for Galaxy to turn a tool request into jobs. "gone" when Galaxy reports the request
+ * missing or unusable; "late" at the deadline. A poll Galaxy could not answer, or one without
+ * access, is tried again.
+ */
+async function jobsCreated(ctx: GalaxyContext, toolRequestId: string, deadline: number, maxPollMs: number): Promise<"ready" | "gone" | "late"> {
+  for (let poll = POLL_MS; ; poll = Math.min(poll * 2, maxPollMs)) {
+    let state;
+    try { state = await ctx.client.GET("/api/tool_requests/{id}/state", { params: { path: { id: toolRequestId } } }); }
+    catch (error) { if (ctx.signal?.aborted) throw error; }
+    if (state !== undefined) {
+      if (state.error && !retryable(state.response.status)) return "gone";
+      if (!state.error && state.data == null) return "gone";
+      if (!state.error && String(state.data) !== "new") return "ready";
+    }
+    if (Date.now() + poll > deadline) return "late";
+    await pause(poll, ctx.signal);
+  }
+}
+
+/**
+ * Annotate what Galaxy has created for a request whose jobs exist. With `careful`, as after the
+ * reply, a note already on an item is left: a person or update_purpose may have written it.
+ * Throws TryLater when Galaxy could not show the request or its jobs for now.
+ */
+async function noteOutputs(text: string, toolRequestId: string, history: string | undefined, ctx: GalaxyContext, careful: boolean) {
+  const answered = <T extends { error?: unknown; response: Response }>(result: T) => {
+    if (result.error && retryable(result.response.status)) throw new TryLater();
+    return result;
+  };
+  const detail = answered(await ctx.client.GET("/api/tool_requests/{id}", { params: { path: { id: toolRequestId } } }));
+  if (detail.error || !detail.data) return undefined;
+  const firstJob = detail.data.jobs[0]?.id;
+  const historyId = history ?? (firstJob === undefined ? undefined
+    : answered(await ctx.client.GET("/api/jobs/{job_id}", { params: { path: { job_id: firstJob } } })).data?.history_id);
+  if (typeof historyId !== "string") return undefined;
+  const datasets = new Set<string>();
+  const collections = new Set(detail.data.implicit_collections.map(collection => collection.id));
+  for (const { id } of detail.data.jobs.slice(0, MAX_JOBS)) {
+    const outputs = answered(await ctx.client.GET("/api/jobs/{job_id}/outputs", { params: { path: { job_id: id } } }));
+    for (const output of outputs.data ?? []) {
+      if ("dataset" in output && output.dataset.src === "hda") datasets.add(output.dataset.id);
+      if ("dataset_collection_instance" in output) collections.add(output.dataset_collection_instance.id);
+    }
+  }
+  // Collections Galaxy is still filling, or could not show for now, are watched after the reply.
+  const unpopulated: string[] = [];
+  for (const id of collections) {
+    if (datasets.size >= MAX_DATASETS) break;
+    let collection;
+    try { collection = await ctx.client.GET("/api/dataset_collections/{hdca_id}", { params: { path: { hdca_id: id } } }); }
+    catch (error) { if (ctx.signal?.aborted || error instanceof NoAccess) throw error; unpopulated.push(id); continue; }
+    const data = collection.data as Collection | undefined;
+    if (filling(data) || (collection.error && passing(collection.response.status))) unpopulated.push(id);
+    collectDatasets(data?.elements, datasets);
+  }
+  let annotated = 0;
+  const noted = new Set<string>();
+  // A note that fails to save is no reason to leave the unfilled collections unwatched.
+  const saved = async (type: "dataset" | "dataset_collection", id: string) => {
+    try { return careful ? await annotateUnnoted(ctx, historyId, type, id, text) === "noted" : await annotate(ctx, historyId, type, id, text); }
+    catch (error) { if (ctx.signal?.aborted || error instanceof NoAccess) throw error; return false; }
+  };
+  for (const id of [...datasets].slice(0, MAX_DATASETS)) if (await saved("dataset", id)) { annotated += 1; noted.add(id); }
+  for (const id of collections) if (await saved("dataset_collection", id)) annotated += 1;
+  return { annotated, noted, historyId, unpopulated };
+}
+
 /**
  * Annotate the outputs of an accepted tool request with its purpose. Waits briefly for Galaxy to
  * create them and gives up quietly: the analysis itself is never delayed further, retried or
  * failed because of the note. Returns how many outputs were annotated, or null when Galaxy had
- * not created them in time. A collection counts only when Galaxy reports the annotation back:
- * Galaxy accepts the update and, up to at least 26.2, drops it. So the datasets inside each
- * output collection are annotated too.
+ * not shown them in time, for recordRunPurposeLater to finish. A collection counts only when
+ * Galaxy reports the annotation back: Galaxy accepts the update and, up to at least 26.2, drops
+ * it. So the datasets inside each output collection are annotated too.
  *
  * Some tools, Split file among them, create an output collection empty and add its datasets
  * only when the job finishes. With `later`, those datasets are annotated after the reply, once
@@ -83,61 +156,22 @@ function liveContext(contextFor: (signal: AbortSignal) => GalaxyContext | undefi
  * caller, or from the first job when the caller has none.
  */
 export async function recordRunPurpose(text: string, toolRequestId: string, history: string | undefined, ctx: GalaxyContext, waitMs = WAIT_MS,
-  later?: (signal: AbortSignal) => GalaxyContext | undefined): Promise<number | null> {
+  later?: (signal: AbortSignal) => GalaxyContext | undefined, careful = false): Promise<number | null> {
   try {
-    const deadline = Date.now() + waitMs;
-    for (let poll = POLL_MS; ; poll = Math.min(poll * 2, MAX_POLL_MS)) {
-      let state;
-      // After the reply the user may be without access for a while; such a poll is skipped.
-      try { state = await ctx.client.GET("/api/tool_requests/{id}/state", { params: { path: { id: toolRequestId } } }); }
-      catch (error) { if (!(error instanceof NoAccess)) throw error; }
-      if (state !== undefined) {
-        if (state.error || state.data == null) return 0;
-        if (String(state.data) !== "new") break;
-      }
-      if (Date.now() + poll > deadline) return null;
-      await pause(poll, ctx.signal);
+    const created = await jobsCreated(ctx, toolRequestId, Date.now() + waitMs, careful ? MAX_POPULATE_POLL_MS : MAX_POLL_MS);
+    if (created !== "ready") return created === "late" ? null : 0;
+    const noted = await noteOutputs(text, toolRequestId, history, ctx, careful);
+    if (noted === undefined) return 0;
+    if (later !== undefined && noted.unpopulated.length) {
+      void recordPurposeOnPopulated(text, noted.historyId, noted.unpopulated, later, POPULATE_MS, MAX_DATASETS - noted.noted.size, noted.noted);
     }
-    const detail = await ctx.client.GET("/api/tool_requests/{id}", { params: { path: { id: toolRequestId } } });
-    if (detail.error || !detail.data) return 0;
-    const firstJob = detail.data.jobs[0]?.id;
-    const historyId = history ?? (firstJob === undefined ? undefined
-      : (await ctx.client.GET("/api/jobs/{job_id}", { params: { path: { job_id: firstJob } } })).data?.history_id);
-    if (typeof historyId !== "string") return 0;
-    const datasets = new Set<string>();
-    const collections = new Set(detail.data.implicit_collections.map(collection => collection.id));
-    for (const { id } of detail.data.jobs.slice(0, MAX_JOBS)) {
-      const outputs = await ctx.client.GET("/api/jobs/{job_id}/outputs", { params: { path: { job_id: id } } });
-      for (const output of outputs.data ?? []) {
-        if ("dataset" in output && output.dataset.src === "hda") datasets.add(output.dataset.id);
-        if ("dataset_collection_instance" in output) collections.add(output.dataset_collection_instance.id);
-      }
-    }
-    // Collections Galaxy is still filling, or could not show for now, are watched after the reply.
-    const unpopulated: string[] = [];
-    for (const id of collections) {
-      if (datasets.size >= MAX_DATASETS) break;
-      let collection;
-      try { collection = await ctx.client.GET("/api/dataset_collections/{hdca_id}", { params: { path: { hdca_id: id } } }); }
-      catch (error) { if (ctx.signal?.aborted) throw error; unpopulated.push(id); continue; }
-      const data = collection.data as Collection | undefined;
-      if (filling(data) || (collection.error && passing(collection.response.status))) unpopulated.push(id);
-      collectDatasets(data?.elements, datasets);
-    }
-    let annotated = 0;
-    const noted = new Set<string>();
-    // A note that fails to save is no reason to leave the unfilled collections unwatched.
-    const saved = async (type: "dataset" | "dataset_collection", id: string) => {
-      try { return await annotate(ctx, historyId, type, id, text); }
-      catch (error) { if (ctx.signal?.aborted) throw error; return false; }
-    };
-    for (const id of [...datasets].slice(0, MAX_DATASETS)) if (await saved("dataset", id)) { annotated += 1; noted.add(id); }
-    for (const id of collections) if (await saved("dataset_collection", id)) annotated += 1;
-    if (later !== undefined && unpopulated.length) {
-      void recordPurposeOnPopulated(text, historyId, unpopulated, later, POPULATE_MS, MAX_DATASETS - noted.size, noted);
-    }
-    return annotated;
-  } catch { return 0; }
+    return noted.annotated;
+  } catch {
+    // Galaxy could not show the request for now, or the access lapsed: tried again after the reply.
+    if (ctx.signal?.aborted) return 0;
+    if (careful) throw new TryLater();
+    return null;
+  }
 }
 
 type Collection = { populated?: unknown; populated_state?: unknown; elements?: unknown; job_state_summary?: unknown };
@@ -175,12 +209,12 @@ async function annotate(ctx: GalaxyContext, historyId: string, type: "dataset" |
 const passing = (status: number) => status >= 500 || status === 429 || status === 408;
 
 /**
- * Annotate a dataset that has no note yet. The job may run for hours, and by then a person or
+ * Annotate a history item that has no note yet. The job may run for hours, and by then a person or
  * update_purpose may have written a note that must not be replaced. "retry" when Galaxy could not
- * answer for now.
+ * answer for now. A collection counts as noted only when Galaxy reports the annotation back.
  */
-async function annotateUnnoted(ctx: GalaxyContext, historyId: string, id: string, text: string): Promise<"noted" | "left" | "retry"> {
-  const path = { history_id: historyId, type: "dataset" as const, id };
+async function annotateUnnoted(ctx: GalaxyContext, historyId: string, type: "dataset" | "dataset_collection", id: string, text: string): Promise<"noted" | "left" | "retry"> {
+  const path = { history_id: historyId, type, id };
   const current = await ctx.client.GET("/api/histories/{history_id}/contents/{type}s/{id}", { params: { path, query: { keys: "annotation" } } });
   if (current.error || !current.data) return outcome(current.response.status);
   const annotation = (current.data as { annotation?: unknown }).annotation;
@@ -188,7 +222,8 @@ async function annotateUnnoted(ctx: GalaxyContext, historyId: string, id: string
   // Galaxy has no conditional update, so a note saved between this read and the write is lost; the
   // window is one request long.
   const updated = await ctx.client.PUT("/api/histories/{history_id}/contents/{type}s/{id}", { params: { path }, body: { annotation: note(text) } });
-  return updated.error ? outcome(updated.response.status) : "noted";
+  if (updated.error) return outcome(updated.response.status);
+  return type === "dataset" || (updated.data as { annotation?: unknown } | undefined)?.annotation === note(text) ? "noted" : "left";
 }
 
 /**
@@ -245,7 +280,7 @@ export async function recordPurposeOnPopulated(text: string, historyId: string, 
           for (const dataset of datasets) {
             if (annotated >= limit) break;
             if (done.has(dataset)) continue;
-            const result = await annotateUnnoted(ctx, historyId, dataset, text);
+            const result = await annotateUnnoted(ctx, historyId, "dataset", dataset, text);
             if (result === "retry") { retry = true; continue; }
             done.add(dataset);
             if (result === "noted") annotated += 1;
@@ -276,14 +311,23 @@ function collectDatasets(elements: unknown, datasets: Set<string>): void {
 }
 
 /**
- * Finish recordRunPurpose after the reply, for a run Galaxy had not turned into jobs in time.
- * Runs on its own deadline, since the request that submitted the run has ended. Never rejects.
+ * Finish recordRunPurpose after the reply, for a run whose outputs Galaxy had not shown in time.
+ * Runs on its own deadline, since the request that submitted the run has ended, and tries again
+ * while the user has no access or Galaxy cannot answer. Never rejects.
  */
 export async function recordRunPurposeLater(text: string, toolRequestId: string, history: string | undefined,
-  contextFor: (signal: AbortSignal) => GalaxyContext | undefined, waitMs = LATER_MS): Promise<number | null> {
+  contextFor: (signal: AbortSignal) => GalaxyContext | undefined, waitMs = POPULATE_MS): Promise<number | null> {
   const signal = AbortSignal.timeout(waitMs + 60_000);
-  if (contextFor(signal) === undefined) return 0;
-  return recordRunPurpose(text, toolRequestId, history, liveContext(contextFor, signal), waitMs, contextFor);
+  const ctx = liveContext(contextFor, signal);
+  const deadline = Date.now() + waitMs;
+  try {
+    for (let poll = POLL_MS; ; poll = Math.min(poll * 2, MAX_POPULATE_POLL_MS)) {
+      try { return await recordRunPurpose(text, toolRequestId, history, ctx, deadline - Date.now(), contextFor, true); }
+      catch (error) { if (!(error instanceof TryLater)) return 0; }
+      if (Date.now() + poll > deadline) return null;
+      await pause(poll, signal);
+    }
+  } catch { return 0; }
 }
 
 // The assistant can rewrite its own notes as the analysis moves on, e.g. to add what was found.

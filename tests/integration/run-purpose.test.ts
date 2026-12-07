@@ -35,9 +35,9 @@ function galaxy(options: { states?: string[]; jobs?: number; refuseAnnotation?: 
       annotations.set("histories/h1", (await request.json() as { annotation: unknown }).annotation);
       return Response.json({ id: "h1" });
     }
-    const shown = /^\/api\/histories\/h1\/contents\/datasets\/([^/]+)$/.exec(path)?.[1];
+    const [, kind, shown] = /^\/api\/histories\/h1\/contents\/(datasets|dataset_collections)\/([^/]+)$/.exec(path) ?? [];
     if (request.method === "GET" && shown && shown === options.denied) return Response.json({ err_msg: "Provided API key is not valid" }, { status: 401 });
-    if (request.method === "GET" && shown) return Response.json({ id: shown, annotation: annotations.get(`datasets/${shown}`) ?? null });
+    if (request.method === "GET" && shown) return Response.json({ id: shown, annotation: annotations.get(`${kind}/${shown}`) ?? null });
     if (path === "/api/tool_requests/r1/state") return Response.json(states.length > 1 ? states.shift() : states[0]);
     // As Galaxy answers: `request` is the tool's inputs. It names neither the history nor the tool.
     if (path === "/api/tool_requests/r1") return Response.json({
@@ -205,7 +205,7 @@ it("waits for Galaxy to create the outputs, and still accepts the run when the n
   const failed = galaxy({ states: ["failed"] });
   const result = await runTool({ ...failed, fetchImpl: async (input, init) => {
     const request = input instanceof Request ? input : new Request(input, init);
-    return new URL(request.url).pathname === "/api/tool_requests/r1" ? Response.json({ err_msg: "Unavailable" }, { status: 503 }) : failed.fetchImpl(input, init);
+    return new URL(request.url).pathname === "/api/tool_requests/r1" ? Response.json({ err_msg: "Not found" }, { status: 404 }) : failed.fetchImpl(input, init);
   } }, { purpose: "Unlucky" });
   expect(result).toMatchObject({ structuredContent: { success: true, purpose_recorded: false, data: { toolRequestId: "r1" },
     message: "Tool request r1 accepted; execution is not yet complete. The purpose could not be saved on the outputs." } });
@@ -227,7 +227,7 @@ it("saves the purpose after the reply when Galaxy is slow to create the outputs"
   const fake = galaxy({ states: [...Array(6).fill("new"), "submitted"] });
   const result = await runTool(fake, { purpose: "Check read quality before trimming" });
   expect(result.structuredContent).toMatchObject({ success: true, purpose_recorded: false,
-    message: "Tool request r1 accepted; execution is not yet complete. Galaxy has not created the outputs yet; the purpose will be saved on them when it does." });
+    message: "Tool request r1 accepted; execution is not yet complete. Galaxy has not shown the outputs yet; the purpose will be saved on them once it does." });
   expect(fake.annotations.size).toBe(0);
   await expect.poll(() => fake.annotations.size, { timeout: 5_000 }).toBe(5);
   expect(fake.annotations.get("datasets/j0-html")).toBe("AI assistant: Check read quality before trimming");
@@ -347,6 +347,34 @@ it("stops waiting for a collection's datasets when its job fails or at the deadl
   expect([...capped.annotations.keys()]).toEqual(["datasets/c2-part1"]);
 }, 30_000);
 
+it("hands the note to after the reply when Galaxy cannot show the run for now", async () => {
+  const overloaded = galaxy();
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const request = input instanceof Request ? input : new Request(input, init);
+    return new URL(request.url).pathname === "/api/tool_requests/r1" ? Response.json({ err_msg: "Unavailable" }, { status: 503 }) : overloaded.fetchImpl(input, init);
+  };
+  const ctx = createRequestGalaxyContext({ baseUrl, apiKey: "purpose-test-key", fetchImpl }, new AbortController().signal);
+  expect(await recordRunPurpose("Busy", "r1", "h1", ctx, 1_000)).toBeNull();
+  expect(overloaded.annotations.size).toBe(0);
+});
+
+it("after the reply, tries again without access or through Galaxy errors, and keeps notes written meanwhile", async () => {
+  const fake = galaxy({ existing: { "datasets/j0-html": "Checked by hand, keep" } });
+  let detailFailures = 1;
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const request = input instanceof Request ? input : new Request(input, init);
+    if (new URL(request.url).pathname === "/api/tool_requests/r1" && detailFailures-- > 0) return Response.json({ err_msg: "Unavailable" }, { status: 503 });
+    return fake.fetchImpl(input, init);
+  };
+  let calls = 0;
+  // No access at first, then the run's detail fails once.
+  const contextFor = (signal: AbortSignal) => (++calls === 1 ? undefined : createRequestGalaxyContext({ baseUrl, apiKey: "purpose-test-key", fetchImpl }, signal));
+  expect(await recordRunPurposeLater("Later", "r1", "h1", contextFor, 10_000)).toBe(4);
+  expect(fake.annotations.get("datasets/j0-html")).toBe("Checked by hand, keep");
+  expect(fake.annotations.get("datasets/j0-text")).toBe("AI assistant: Later");
+  expect(fake.requests).not.toContain("PUT /api/histories/h1/contents/datasets/j0-html");
+}, 20_000);
+
 it("gives up on the later note at its own deadline, without failing", async () => {
   const fake = galaxy({ states: ["new"] });
   const contextFor = (signal: AbortSignal) => createRequestGalaxyContext({ baseUrl, apiKey: "purpose-test-key", fetchImpl: fake.fetchImpl }, signal);
@@ -357,7 +385,7 @@ it("gives up on the later note at its own deadline, without failing", async () =
 it("goes on waiting for the jobs after the reply through a moment without access", async () => {
   const fake = galaxy();
   let calls = 0;
-  const contextFor = (signal: AbortSignal) => (++calls === 2 ? undefined
+  const contextFor = (signal: AbortSignal) => (++calls === 1 ? undefined
     : createRequestGalaxyContext({ baseUrl, apiKey: "purpose-test-key", fetchImpl: fake.fetchImpl }, signal));
   expect(await recordRunPurposeLater("Access came back", "r1", "h1", contextFor, 5_000)).toBe(5);
   expect(fake.requests.filter(request => request.endsWith("/state"))).toHaveLength(1);
