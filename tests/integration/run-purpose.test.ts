@@ -227,7 +227,7 @@ it("saves the purpose after the reply when Galaxy is slow to create the outputs"
   const fake = galaxy({ states: [...Array(6).fill("new"), "submitted"] });
   const result = await runTool(fake, { purpose: "Check read quality before trimming" });
   expect(result.structuredContent).toMatchObject({ success: true, purpose_recorded: false,
-    message: "Tool request r1 accepted; execution is not yet complete. Galaxy has not shown the outputs yet; the purpose will be saved on them once it does." });
+    message: "Tool request r1 accepted; execution is not yet complete. The purpose will be saved on the outputs once Galaxy can take it." });
   expect(fake.annotations.size).toBe(0);
   await expect.poll(() => fake.annotations.size, { timeout: 5_000 }).toBe(5);
   expect(fake.annotations.get("datasets/j0-html")).toBe("AI assistant: Check read quality before trimming");
@@ -274,6 +274,8 @@ it("watches a collection Galaxy could not show at first, and notes again a datas
   const dropped = galaxy({ split: ["new", "ok"], dropOnce: ["j0-html"] });
   await runTool(dropped, { purpose: "Watched anyway" });
   await expect.poll(() => dropped.annotations.get("datasets/c2-part2"), { timeout: 10_000 }).toBe("AI assistant: Watched anyway");
+  // The note the dropped connection lost is saved after the reply.
+  await expect.poll(() => dropped.annotations.get("datasets/j0-html"), { timeout: 10_000 }).toBe("AI assistant: Watched anyway");
 }, 30_000);
 
 it("notes what a mapped run's collection holds once its jobs stop, though one failed and left it unfilled", async () => {
@@ -397,6 +399,14 @@ it("after the reply, tries again without access or through Galaxy errors, and ke
   const contextOf = (signal: AbortSignal) => createRequestGalaxyContext({ baseUrl, apiKey: "purpose-test-key", fetchImpl: unsaved.fetchImpl }, signal);
   expect(await recordRunPurposeLater("Again", "r1", "h1", contextOf, 10_000)).toBe(5);
   expect(unsaved.annotations.get("datasets/j0-text")).toBe("AI assistant: Again");
+
+  // What the note is done with, refused or kept, is not asked again on the passes that retry the rest.
+  const mixed = galaxy({ refuseAnnotation: "j0-html", failOnce: ["j0-text"], existing: { "datasets/c0-forward": "Mine" } });
+  const contextIn = (signal: AbortSignal) => createRequestGalaxyContext({ baseUrl, apiKey: "purpose-test-key", fetchImpl: mixed.fetchImpl }, signal);
+  expect(await recordRunPurposeLater("Mixed", "r1", "h1", contextIn, 10_000)).toBe(3);
+  expect(mixed.annotations.get("datasets/j0-text")).toBe("AI assistant: Mixed");
+  const asked = (item: string) => mixed.requests.filter(request => request.endsWith(`/contents/datasets/${item}`)).length;
+  expect([asked("j0-html"), asked("c0-forward"), asked("j0-text")]).toEqual([2, 1, 4]);
 }, 20_000);
 
 it("gives up on the later note at its own deadline, without failing", async () => {

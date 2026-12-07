@@ -21,7 +21,7 @@ import { registerReportReader } from "./report-reader.js";
 import { registerCollections } from "./collections.js";
 import { registerLocalUpload } from "./local-upload.js";
 import { registerWaitForDatasets } from "./wait-datasets.js";
-import { historyPurposeInput, recordHistoryPurpose, recordRunPurpose, recordRunPurposeLater, registerUpdatePurpose, runPurposeInput } from "./run-purpose.js";
+import { historyPurposeInput, recordHistoryPurpose, recordRunPurpose, registerUpdatePurpose, runPurposeInput } from "./run-purpose.js";
 import { registerRunEvents } from "./events.js";
 import type { EventRequest } from "@galaxy-mcp-service/protocol";
 import { toolTitles } from "./tool-titles.js";
@@ -511,9 +511,8 @@ async function runGalaxyOperation(
     // Work after the reply uses the access the user has then, so removing a site stops it.
     const contextFor = (later: AbortSignal) => { const current = currentConnection(connection); return current && context(current, later); };
     const annotated = await recordRunPurpose(purpose, toolRequestId, history, galaxy, undefined, contextFor);
-    if (annotated === null) void recordRunPurposeLater(purpose, toolRequestId, history, contextFor);
     const outcome = annotated ? `Purpose saved on ${annotated} output(s).`
-      : annotated === null ? "Galaxy has not shown the outputs yet; the purpose will be saved on them once it does." : "The purpose could not be saved on the outputs.";
+      : annotated === null ? "The purpose will be saved on the outputs once Galaxy can take it." : "The purpose could not be saved on the outputs.";
     return structured({ ...submitted, purpose_recorded: Boolean(annotated), message: `${submitted.message ?? ""} ${outcome}`.trim() });
   }
   if (operation.name === "create_history" && typeof args.purpose === "string") {

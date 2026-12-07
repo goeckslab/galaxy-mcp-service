@@ -103,16 +103,19 @@ async function jobsCreated(ctx: GalaxyContext, toolRequestId: string, deadline: 
   }
 }
 
-/** What a run's note has reached so far, kept across the passes made after the reply. */
-type Noted = { datasets: Set<string>; collections: Set<string> };
+/** Items a run's note is done with: annotated, or left for good (a note already there, a refusal). */
+type Settled = { noted: Set<string>; left: Set<string> };
+/** What a run's note has reached so far, kept from the pass before the reply through those after it. */
+type Progress = { datasets: Settled; collections: Settled; watching: boolean };
+const settled = ({ noted, left }: Settled, id: string) => noted.has(id) || left.has(id);
 
 /**
- * Annotate what Galaxy has created for a request whose jobs exist, skipping what `noted` holds.
- * With `careful`, as after the reply, a note already on an item is left, since a person or
- * update_purpose may have written it, and a note Galaxy could not save throws TryLater for another
- * pass. Throws TryLater too when Galaxy could not show the request or its jobs for now.
+ * Annotate what Galaxy has created for a request whose jobs exist, skipping what `progress` has
+ * settled. With `careful`, as after the reply, a note already on an item is left, since a person
+ * or update_purpose may have written it. `again` when a note could not be saved for now. Throws
+ * TryLater when Galaxy could not show the request or its jobs for now.
  */
-async function noteOutputs(text: string, toolRequestId: string, history: string | undefined, ctx: GalaxyContext, careful: boolean, noted: Noted) {
+async function noteOutputs(text: string, toolRequestId: string, history: string | undefined, ctx: GalaxyContext, careful: boolean, progress: Progress) {
   const detail = await ask(ctx, () => ctx.client.GET("/api/tool_requests/{id}", { params: { path: { id: toolRequestId } } }));
   if (detail.error || !detail.data) return undefined;
   const firstJob = detail.data.jobs[0]?.id;
@@ -140,34 +143,30 @@ async function noteOutputs(text: string, toolRequestId: string, history: string 
     collectDatasets(data?.elements, datasets);
   }
   let again = false;
-  // A note that fails to save is no reason to leave the unfilled collections unwatched.
-  const saved = async (type: "dataset" | "dataset_collection", id: string) => {
-    try {
-      if (!careful) return await annotate(ctx, historyId, type, id, text);
-      const result = await annotateUnnoted(ctx, historyId, type, id, text);
-      if (result === "retry") again = true;
-      return result === "noted";
-    } catch (error) {
-      if (ctx.signal?.aborted) throw error;
-      again ||= careful;
-      return false;
-    }
-  };
   let annotated = 0;
-  const room = MAX_DATASETS - noted.datasets.size;
-  for (const id of [...datasets].filter(id => !noted.datasets.has(id)).slice(0, room)) if (await saved("dataset", id)) { annotated += 1; noted.datasets.add(id); }
-  for (const id of collections) if (!noted.collections.has(id) && await saved("dataset_collection", id)) { annotated += 1; noted.collections.add(id); }
-  if (again) throw new TryLater();
-  return { annotated, historyId, unpopulated };
+  // A note that fails to save is no reason to leave the unfilled collections unwatched.
+  const save = async (type: "dataset" | "dataset_collection", id: string) => {
+    let result;
+    try { result = careful ? await annotateUnnoted(ctx, historyId, type, id, text) : await annotate(ctx, historyId, type, id, text); }
+    catch (error) { if (ctx.signal?.aborted) throw error; result = "retry" as const; }
+    if (result === "retry") { again = true; return; }
+    (type === "dataset" ? progress.datasets : progress.collections)[result].add(id);
+    if (result === "noted") annotated += 1;
+  };
+  const room = MAX_DATASETS - progress.datasets.noted.size;
+  for (const id of [...datasets].filter(id => !settled(progress.datasets, id)).slice(0, room)) await save("dataset", id);
+  for (const id of collections) if (!settled(progress.collections, id)) await save("dataset_collection", id);
+  return { annotated, again, historyId, unpopulated };
 }
 
 /**
  * Annotate the outputs of an accepted tool request with its purpose. Waits briefly for Galaxy to
- * create them and gives up quietly: the analysis itself is never delayed further, retried or
- * failed because of the note. Returns how many outputs were annotated, or null when Galaxy had
- * not shown them in time, for recordRunPurposeLater to finish. A collection counts only when
- * Galaxy reports the annotation back: Galaxy accepts the update and, up to at least 26.2, drops
- * it. So the datasets inside each output collection are annotated too.
+ * create them and never holds the reply longer: the analysis itself is never delayed, retried or
+ * failed because of the note. Returns how many outputs were annotated, or null when none were yet
+ * but the note goes on after the reply. With `later`, what is left goes on after the reply: the
+ * outputs Galaxy had not shown or could not take a note on in time, by recordRunPurposeLater.
+ * A collection counts only when Galaxy reports the annotation back: Galaxy accepts the update
+ * and, up to at least 26.2, drops it. So the datasets inside each output collection are annotated too.
  *
  * Some tools, Split file among them, create an output collection empty and add its datasets
  * only when the job finishes. With `later`, those datasets are annotated after the reply, once
@@ -178,27 +177,36 @@ async function noteOutputs(text: string, toolRequestId: string, history: string 
  */
 export async function recordRunPurpose(text: string, toolRequestId: string, history: string | undefined, ctx: GalaxyContext, waitMs = WAIT_MS,
   later?: (signal: AbortSignal) => GalaxyContext | undefined): Promise<number | null> {
-  try { return await runPass(text, toolRequestId, history, ctx, Date.now() + waitMs, later, false, { datasets: new Set(), collections: new Set() }); }
-  catch { return null; }
+  const progress = newProgress();
+  const pass = await runPass(text, toolRequestId, history, ctx, Date.now() + waitMs, later, false, progress);
+  if (pass.again && later !== undefined) void recordRunPurposeLater(text, toolRequestId, history, later, POPULATE_MS, progress);
+  return pass.annotated || (pass.again || progress.watching ? null : 0);
 }
 
-/** One pass at a run's note. Throws TryLater when Galaxy could not answer for now. */
+const newProgress = (): Progress => ({ datasets: { noted: new Set(), left: new Set() }, collections: { noted: new Set(), left: new Set() }, watching: false });
+
+/**
+ * One pass at a run's note: how many outputs it annotated, and whether another pass is needed
+ * because Galaxy could not show the run or take a note for now. Starts the watch on the output
+ * collections Galaxy is still filling, once per run.
+ */
 async function runPass(text: string, toolRequestId: string, history: string | undefined, ctx: GalaxyContext, deadline: number,
-  later: ((signal: AbortSignal) => GalaxyContext | undefined) | undefined, careful: boolean, noted: Noted): Promise<number | null> {
+  later: ((signal: AbortSignal) => GalaxyContext | undefined) | undefined, careful: boolean, progress: Progress): Promise<{ annotated: number; again: boolean }> {
   try {
     const created = await jobsCreated(ctx, toolRequestId, deadline, careful);
-    if (created !== "ready") return created === "late" ? null : 0;
-    const result = await noteOutputs(text, toolRequestId, history, ctx, careful, noted);
-    if (result === undefined) return 0;
-    if (later !== undefined && result.unpopulated.length) {
+    if (created !== "ready") return { annotated: 0, again: created === "late" };
+    const result = await noteOutputs(text, toolRequestId, history, ctx, careful, progress);
+    if (result === undefined) return { annotated: 0, again: false };
+    if (later !== undefined && result.unpopulated.length && !progress.watching) {
+      progress.watching = true;
       // After the reply the watch shares the run's deadline; at submission it gets its own.
       const waitMs = careful ? Math.max(0, deadline - Date.now()) : POPULATE_MS;
-      void recordPurposeOnPopulated(text, result.historyId, result.unpopulated, later, waitMs, MAX_DATASETS - noted.datasets.size, noted.datasets);
+      const seen = new Set([...progress.datasets.noted, ...progress.datasets.left]);
+      void recordPurposeOnPopulated(text, result.historyId, result.unpopulated, later, waitMs, MAX_DATASETS - progress.datasets.noted.size, seen);
     }
-    return result.annotated;
+    return { annotated: result.annotated, again: result.again };
   } catch (error) {
-    if (error instanceof TryLater && !ctx.signal?.aborted) throw error;
-    return 0;
+    return { annotated: 0, again: error instanceof TryLater && !ctx.signal?.aborted };
   }
 }
 
@@ -224,13 +232,16 @@ function jobsStopped(collection: Collection | undefined): boolean {
   return summary != null && Number(summary.all_jobs) > 0 && ACTIVE_JOB_STATES.every(state => !Number(summary[state]));
 }
 
-/** Annotate one history item. A collection counts only when Galaxy reports the annotation back. */
-async function annotate(ctx: GalaxyContext, historyId: string, type: "dataset" | "dataset_collection", id: string, text: string): Promise<boolean> {
+/**
+ * Annotate one history item: "retry" when Galaxy could not take the note for now, "left" when it
+ * refused it for good. A collection counts as noted only when Galaxy reports the annotation back.
+ */
+async function annotate(ctx: GalaxyContext, historyId: string, type: "dataset" | "dataset_collection", id: string, text: string): Promise<"noted" | "left" | "retry"> {
   const updated = await ctx.client.PUT("/api/histories/{history_id}/contents/{type}s/{id}", {
     params: { path: { history_id: historyId, type, id } }, body: { annotation: note(text) },
   });
-  if (updated.error) return false;
-  return type === "dataset" || (updated.data as { annotation?: unknown } | undefined)?.annotation === note(text);
+  if (updated.error) return outcome(updated.response.status);
+  return type === "dataset" || (updated.data as { annotation?: unknown } | undefined)?.annotation === note(text) ? "noted" : "left";
 }
 
 /** Galaxy answers that may pass: an overloaded or restarting server, or a rate limit. */
@@ -238,8 +249,7 @@ const passing = (status: number) => status >= 500 || status === 429 || status ==
 
 /**
  * Annotate a history item that has no note yet. The job may run for hours, and by then a person or
- * update_purpose may have written a note that must not be replaced. "retry" when Galaxy could not
- * answer for now. A collection counts as noted only when Galaxy reports the annotation back.
+ * update_purpose may have written a note that must not be replaced.
  */
 async function annotateUnnoted(ctx: GalaxyContext, historyId: string, type: "dataset" | "dataset_collection", id: string, text: string): Promise<"noted" | "left" | "retry"> {
   const path = { history_id: historyId, type, id };
@@ -249,9 +259,7 @@ async function annotateUnnoted(ctx: GalaxyContext, historyId: string, type: "dat
   if (annotation != null && annotation !== "") return "left";
   // Galaxy has no conditional update, so a note saved between this read and the write is lost; the
   // window is one request long.
-  const updated = await ctx.client.PUT("/api/histories/{history_id}/contents/{type}s/{id}", { params: { path }, body: { annotation: note(text) } });
-  if (updated.error) return outcome(updated.response.status);
-  return type === "dataset" || (updated.data as { annotation?: unknown } | undefined)?.annotation === note(text) ? "noted" : "left";
+  return annotate(ctx, historyId, type, id, text);
 }
 
 /**
@@ -339,22 +347,20 @@ function collectDatasets(elements: unknown, datasets: Set<string>): void {
 }
 
 /**
- * Finish recordRunPurpose after the reply, for a run whose outputs Galaxy had not shown in time.
- * Runs on its own deadline, since the request that submitted the run has ended, and tries again
- * while the user has no access or Galaxy cannot answer. Never rejects.
+ * Finish recordRunPurpose after the reply, from where `progress` left it. Runs on its own
+ * deadline, since the request that submitted the run has ended, and tries again while the user
+ * has no access or Galaxy cannot answer. Returns how many outputs the run's note reached, or null
+ * at the deadline. Never rejects.
  */
 export async function recordRunPurposeLater(text: string, toolRequestId: string, history: string | undefined,
-  contextFor: (signal: AbortSignal) => GalaxyContext | undefined, waitMs = POPULATE_MS): Promise<number | null> {
+  contextFor: (signal: AbortSignal) => GalaxyContext | undefined, waitMs = POPULATE_MS, progress = newProgress()): Promise<number | null> {
   const signal = AbortSignal.timeout(waitMs + 60_000);
   const ctx = liveContext(contextFor, signal);
   const deadline = Date.now() + waitMs;
-  const noted: Noted = { datasets: new Set(), collections: new Set() };
   try {
     for (let poll = POLL_MS; ; poll = Math.min(poll * 2, MAX_POPULATE_POLL_MS)) {
-      try {
-        const result = await runPass(text, toolRequestId, history, ctx, deadline, contextFor, true, noted);
-        return result === null ? null : noted.datasets.size + noted.collections.size;
-      } catch (error) { if (!(error instanceof TryLater)) return 0; }
+      const pass = await runPass(text, toolRequestId, history, ctx, deadline, contextFor, true, progress);
+      if (!pass.again) return progress.datasets.noted.size + progress.collections.noted.size;
       if (Date.now() + poll > deadline) return null;
       await pause(poll, signal);
     }
