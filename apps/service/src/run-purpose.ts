@@ -38,10 +38,11 @@ export const POPULATE_MS = 6 * 60 * 60_000;
 const MAX_POPULATE_POLL_MS = 60_000;
 
 const pause = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, reject) => {
+  const abort = () => { clearTimeout(timer); reject(new Error("aborted")); };
   // A note is never a reason to keep the process from exiting.
-  const timer = setTimeout(resolve, ms);
+  const timer = setTimeout(() => { signal?.removeEventListener("abort", abort); resolve(); }, ms);
   timer.unref?.();
-  signal?.addEventListener("abort", () => { clearTimeout(timer); reject(new Error("aborted")); }, { once: true });
+  signal?.addEventListener("abort", abort, { once: true });
 });
 
 /**
