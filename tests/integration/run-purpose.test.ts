@@ -32,7 +32,7 @@ function galaxy(options: { states?: string[]; jobs?: number; refuseAnnotation?: 
       annotations.set("histories/h1", (await request.json() as { annotation: unknown }).annotation);
       return Response.json({ id: "h1" });
     }
-    const shown = /^\/api\/histories\/h1\/contents\/datasets\/(d\d+)$/.exec(path)?.[1];
+    const shown = /^\/api\/histories\/h1\/contents\/datasets\/([^/]+)$/.exec(path)?.[1];
     if (request.method === "GET" && shown) return Response.json({ id: shown, annotation: annotations.get(`datasets/${shown}`) ?? null });
     if (path === "/api/tool_requests/r1/state") return Response.json(states.length > 1 ? states.shift() : states[0]);
     // As Galaxy answers: `request` is the tool's inputs. It names neither the history nor the tool.
@@ -267,6 +267,12 @@ it("stops waiting for a collection's datasets when its job fails or at the deadl
   expect(await recordPurposeOnPopulated("Seen", "h1", ["c2"], contextFor(seen), 5_000, 100, new Set(["c2-part1"]))).toBe(1);
   expect([...seen.annotations.keys()]).toEqual(["datasets/c2-part2"]);
   expect(seen.requests).not.toContain("PUT /api/histories/h1/contents/datasets/c2-part1");
+
+  // A note written while the job ran is kept.
+  const noted = galaxy({ split: ["ok"], existing: { "datasets/c2-part1": "Checked by hand, keep" } });
+  expect(await recordPurposeOnPopulated("Late", "h1", ["c2"], contextFor(noted), 5_000)).toBe(1);
+  expect(noted.annotations.get("datasets/c2-part1")).toBe("Checked by hand, keep");
+  expect(noted.annotations.get("datasets/c2-part2")).toBe("AI assistant: Late");
 
   const capped = galaxy({ split: ["ok"] });
   expect(await recordPurposeOnPopulated("Capped", "h1", ["c2"], contextFor(capped), 5_000, 1)).toBe(1);

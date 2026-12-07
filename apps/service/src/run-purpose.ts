@@ -136,6 +136,19 @@ async function annotate(ctx: GalaxyContext, historyId: string, type: "dataset" |
 }
 
 /**
+ * Annotate a dataset that has no note yet. The job may run for hours, and by then a person or
+ * update_purpose may have written a note that must not be replaced.
+ */
+async function annotateUnnoted(ctx: GalaxyContext, historyId: string, id: string, text: string): Promise<boolean> {
+  const current = await ctx.client.GET("/api/histories/{history_id}/contents/{type}s/{id}", {
+    params: { path: { history_id: historyId, type: "dataset", id }, query: { keys: "annotation" } },
+  });
+  if (current.error || !current.data) return false;
+  const annotation = (current.data as { annotation?: unknown }).annotation;
+  return (annotation == null || annotation === "") && annotate(ctx, historyId, "dataset", id, text);
+}
+
+/**
  * Annotate the datasets of output collections Galaxy fills only when their job finishes, as each
  * one is filled, up to `limit` datasets. Polls each collection on a growing interval and gives up
  * quietly at the deadline. When its jobs have stopped and it is still unfilled, as after a failed
@@ -170,7 +183,7 @@ export async function recordPurposeOnPopulated(text: string, historyId: string, 
         collectDatasets(data.elements, datasets);
         for (const dataset of [...datasets].filter(dataset => !done.has(dataset)).slice(0, limit - annotated)) {
           done.add(dataset);
-          if (await annotate(ctx, historyId, "dataset", dataset, text)) annotated += 1;
+          if (await annotateUnnoted(ctx, historyId, dataset, text)) annotated += 1;
         }
       }
     }
