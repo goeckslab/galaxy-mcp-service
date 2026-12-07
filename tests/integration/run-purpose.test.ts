@@ -263,6 +263,11 @@ it("stops waiting for a collection's datasets when its job fails or at the deadl
   expect(await recordPurposeOnPopulated("Never split", "h1", ["c2"], contextFor(never), 1_000)).toBe(0);
   expect(never.annotations.size).toBe(0);
 
+  const seen = galaxy({ split: ["ok"] });
+  expect(await recordPurposeOnPopulated("Seen", "h1", ["c2"], contextFor(seen), 5_000, 100, new Set(["c2-part1"]))).toBe(1);
+  expect([...seen.annotations.keys()]).toEqual(["datasets/c2-part2"]);
+  expect(seen.requests).not.toContain("PUT /api/histories/h1/contents/datasets/c2-part1");
+
   const capped = galaxy({ split: ["ok"] });
   expect(await recordPurposeOnPopulated("Capped", "h1", ["c2"], contextFor(capped), 5_000, 1)).toBe(1);
   expect([...capped.annotations.keys()]).toEqual(["datasets/c2-part1"]);

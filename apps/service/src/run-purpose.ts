@@ -98,7 +98,7 @@ export async function recordRunPurpose(text: string, toolRequestId: string, hist
     for (const id of [...datasets].slice(0, MAX_DATASETS)) if (await annotate(ctx, historyId, "dataset", id, text)) annotated += 1;
     for (const id of collections) if (await annotate(ctx, historyId, "dataset_collection", id, text)) annotated += 1;
     if (later !== undefined && unpopulated.length) {
-      void recordPurposeOnPopulated(text, historyId, unpopulated, later(AbortSignal.timeout(POPULATE_MS + 60_000)), POPULATE_MS, MAX_DATASETS - datasets.size);
+      void recordPurposeOnPopulated(text, historyId, unpopulated, later(AbortSignal.timeout(POPULATE_MS + 60_000)), POPULATE_MS, MAX_DATASETS - datasets.size, datasets);
     }
     return annotated;
   } catch { return 0; }
@@ -139,11 +139,13 @@ async function annotate(ctx: GalaxyContext, historyId: string, type: "dataset" |
  * Annotate the datasets of output collections Galaxy fills only when their job finishes, as each
  * one is filled, up to `limit` datasets. Polls each collection on a growing interval and gives up
  * quietly at the deadline. When its jobs have stopped and it is still unfilled, as after a failed
- * job, the datasets it has are annotated. Returns how many datasets were annotated.
+ * job, the datasets it has are annotated. Datasets in `seen` were already annotated and are
+ * skipped. Returns how many datasets were annotated.
  */
 export async function recordPurposeOnPopulated(text: string, historyId: string, collectionIds: string[], ctx: GalaxyContext,
-  waitMs = POPULATE_MS, limit = MAX_DATASETS): Promise<number> {
+  waitMs = POPULATE_MS, limit = MAX_DATASETS, seen: ReadonlySet<string> = new Set()): Promise<number> {
   let annotated = 0;
+  const done = new Set(seen);
   try {
     const deadline = Date.now() + waitMs;
     const waiting = new Set(collectionIds);
@@ -166,7 +168,10 @@ export async function recordPurposeOnPopulated(text: string, historyId: string, 
         if (data === undefined) continue;
         const datasets = new Set<string>();
         collectDatasets(data.elements, datasets);
-        for (const dataset of [...datasets].slice(0, limit - annotated)) if (await annotate(ctx, historyId, "dataset", dataset, text)) annotated += 1;
+        for (const dataset of [...datasets].filter(dataset => !done.has(dataset)).slice(0, limit - annotated)) {
+          done.add(dataset);
+          if (await annotate(ctx, historyId, "dataset", dataset, text)) annotated += 1;
+        }
       }
     }
   } catch { /* the note is never worth failing over */ }
