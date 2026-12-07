@@ -179,7 +179,7 @@ const passing = (status: number) => status >= 500 || status === 429 || status ==
  * update_purpose may have written a note that must not be replaced. "retry" when Galaxy could not
  * answer for now.
  */
-async function annotateUnnoted(ctx: GalaxyContext, historyId: string, id: string, text: string): Promise<"noted" | "left" | "retry" | "denied"> {
+async function annotateUnnoted(ctx: GalaxyContext, historyId: string, id: string, text: string): Promise<"noted" | "left" | "retry"> {
   const path = { history_id: historyId, type: "dataset" as const, id };
   const current = await ctx.client.GET("/api/histories/{history_id}/contents/{type}s/{id}", { params: { path, query: { keys: "annotation" } } });
   if (current.error || !current.data) return outcome(current.response.status);
@@ -191,8 +191,12 @@ async function annotateUnnoted(ctx: GalaxyContext, historyId: string, id: string
   return updated.error ? outcome(updated.response.status) : "noted";
 }
 
-/** What a refused request means for the watch: the key stopped working, try later, or skip the item. */
-const outcome = (status: number) => status === 401 || status === 403 ? "denied" as const : passing(status) ? "retry" as const : "left" as const;
+/**
+ * What a refused request means for the watch: try later, or skip the item. A refused key is tried
+ * later too: a sign-in's Galaxy token can run out minutes before the user's access does, and is
+ * renewed with their next request. Removing the site or the access is what ends the watch.
+ */
+const outcome = (status: number) => status === 401 || status === 403 || passing(status) ? "retry" as const : "left" as const;
 
 /**
  * Annotate the datasets of output collections Galaxy fills only when their job finishes, as each
@@ -225,10 +229,7 @@ export async function recordPurposeOnPopulated(text: string, historyId: string, 
         try {
           const collection = await ctx.client.GET("/api/dataset_collections/{hdca_id}", { params: { path: { hdca_id: id } } });
           if (collection.error || !collection.data) {
-            const status = outcome(collection.response.status);
-            // The key no longer works: nothing more can be noted with it.
-            if (status === "denied") return annotated;
-            if (status === "left") waiting.delete(id);
+            if (outcome(collection.response.status) === "left") waiting.delete(id);
             continue;
           }
           const data = collection.data as Collection;
@@ -245,7 +246,6 @@ export async function recordPurposeOnPopulated(text: string, historyId: string, 
             if (annotated >= limit) break;
             if (done.has(dataset)) continue;
             const result = await annotateUnnoted(ctx, historyId, dataset, text);
-            if (result === "denied") return annotated;
             if (result === "retry") { retry = true; continue; }
             done.add(dataset);
             if (result === "noted") annotated += 1;

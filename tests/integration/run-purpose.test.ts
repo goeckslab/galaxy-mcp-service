@@ -296,13 +296,14 @@ it("stops waiting for a collection's datasets when its job fails or at the deadl
   expect([...seen.annotations.keys()]).toEqual(["datasets/c2-part2"]);
   expect(seen.requests).not.toContain("PUT /api/histories/h1/contents/datasets/c2-part1");
 
-  // An overloaded Galaxy or a dropped connection is waited out; a key that stopped working ends the wait.
+  // An overloaded Galaxy, a dropped connection or a refused key is waited out: a sign-in's Galaxy token can
+  // run out before the user's access does, and their next request renews it.
   const flaky = galaxy({ split: ["ok"], collectionErrors: [503, "dropped", 429] });
   expect(await recordPurposeOnPopulated("Flaky", "h1", ["c2"], contextFor(flaky), 30_000)).toBe(2);
   expect(flaky.requests.filter(request => request === "GET /api/dataset_collections/c2")).toHaveLength(4);
-  const revoked = galaxy({ split: ["ok"], collectionErrors: [401] });
-  expect(await recordPurposeOnPopulated("Revoked", "h1", ["c2"], contextFor(revoked), 30_000)).toBe(0);
-  expect(revoked.requests.filter(request => request === "GET /api/dataset_collections/c2")).toHaveLength(1);
+  const renewed = galaxy({ split: ["ok"], collectionErrors: [401, 403] });
+  expect(await recordPurposeOnPopulated("Renewed", "h1", ["c2"], contextFor(renewed), 30_000)).toBe(2);
+  expect(renewed.requests.filter(request => request === "GET /api/dataset_collections/c2")).toHaveLength(3);
 
   // Without access on a poll, Galaxy is not asked; the next poll with access goes on.
   const paused = galaxy({ split: ["ok"] });
@@ -313,10 +314,16 @@ it("stops waiting for a collection's datasets when its job fails or at the deadl
   expect(await recordPurposeOnPopulated("Removed", "h1", ["c2"], () => undefined, 1_000)).toBe(0);
   expect(removed.requests).toEqual([]);
 
-  // A key refused on a dataset ends the wait too.
+  // A dataset the key is refused on is tried again; the others are noted meanwhile.
   const refused = galaxy({ split: ["ok"], denied: "c2-part1" });
-  expect(await recordPurposeOnPopulated("Refused", "h1", ["c2"], contextFor(refused), 30_000)).toBe(0);
-  expect(refused.requests).not.toContain("PUT /api/histories/h1/contents/datasets/c2-part2");
+  expect(await recordPurposeOnPopulated("Refused", "h1", ["c2"], contextFor(refused), 3_000)).toBe(1);
+  expect(refused.annotations.get("datasets/c2-part2")).toBe("AI assistant: Refused");
+  expect(refused.requests.filter(request => request === "GET /api/histories/h1/contents/datasets/c2-part1").length).toBeGreaterThan(1);
+
+  // A note Galaxy failed to save while watching is saved on a later poll.
+  const unsaved = galaxy({ split: ["new", "ok"], failOnce: ["c2-part1"] });
+  expect(await recordPurposeOnPopulated("Saved later", "h1", ["c2"], contextFor(unsaved), 30_000)).toBe(2);
+  expect(unsaved.annotations.get("datasets/c2-part1")).toBe("AI assistant: Saved later");
 
   // Access is asked for on every request: one removed mid-poll is not used again.
   const midway = galaxy({ split: ["ok"] });
