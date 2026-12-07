@@ -61,7 +61,7 @@ const pause = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, 
  * caller, or from the first job when the caller has none.
  */
 export async function recordRunPurpose(text: string, toolRequestId: string, history: string | undefined, ctx: GalaxyContext, waitMs = WAIT_MS,
-  later?: (signal: AbortSignal) => GalaxyContext): Promise<number | null> {
+  later?: (signal: AbortSignal) => GalaxyContext | undefined): Promise<number | null> {
   try {
     const deadline = Date.now() + waitMs;
     for (let poll = POLL_MS; ; poll = Math.min(poll * 2, MAX_POLL_MS)) {
@@ -98,7 +98,7 @@ export async function recordRunPurpose(text: string, toolRequestId: string, hist
     for (const id of [...datasets].slice(0, MAX_DATASETS)) if (await annotate(ctx, historyId, "dataset", id, text)) annotated += 1;
     for (const id of collections) if (await annotate(ctx, historyId, "dataset_collection", id, text)) annotated += 1;
     if (later !== undefined && unpopulated.length) {
-      void recordPurposeOnPopulated(text, historyId, unpopulated, later(AbortSignal.timeout(POPULATE_MS + 60_000)), POPULATE_MS, MAX_DATASETS - datasets.size, datasets);
+      void recordPurposeOnPopulated(text, historyId, unpopulated, later, POPULATE_MS, MAX_DATASETS - datasets.size, datasets);
     }
     return annotated;
   } catch { return 0; }
@@ -160,11 +160,16 @@ async function annotateUnnoted(ctx: GalaxyContext, historyId: string, id: string
  * quietly at the deadline. When its jobs have stopped and it is still unfilled, as after a failed
  * job, the datasets it has are annotated. Datasets in `seen` were already annotated and are
  * skipped. Returns how many datasets were annotated.
+ *
+ * `contextFor` is asked for the user's access on each poll, since it can change over the hours
+ * this runs; a poll with none is skipped.
  */
-export async function recordPurposeOnPopulated(text: string, historyId: string, collectionIds: string[], ctx: GalaxyContext,
-  waitMs = POPULATE_MS, limit = MAX_DATASETS, seen: ReadonlySet<string> = new Set()): Promise<number> {
+export async function recordPurposeOnPopulated(text: string, historyId: string, collectionIds: string[],
+  contextFor: (signal: AbortSignal) => GalaxyContext | undefined, waitMs = POPULATE_MS, limit = MAX_DATASETS,
+  seen: ReadonlySet<string> = new Set()): Promise<number> {
   let annotated = 0;
   const done = new Set(seen);
+  const signal = AbortSignal.timeout(waitMs + 60_000);
   try {
     const deadline = Date.now() + waitMs;
     const waiting = new Set(collectionIds);
@@ -173,7 +178,9 @@ export async function recordPurposeOnPopulated(text: string, historyId: string, 
     const stopped = new Set<string>();
     for (let poll = POLL_MS; waiting.size && annotated < limit; poll = Math.min(poll * 2, MAX_POPULATE_POLL_MS)) {
       if (Date.now() + poll > deadline) break;
-      await pause(poll, ctx.signal);
+      await pause(poll, signal);
+      const ctx = contextFor(signal);
+      if (ctx === undefined) continue;
       for (const id of waiting) {
         try {
           const collection = await ctx.client.GET("/api/dataset_collections/{hdca_id}", { params: { path: { hdca_id: id } } });
@@ -203,7 +210,7 @@ export async function recordPurposeOnPopulated(text: string, historyId: string, 
           if (!retry) waiting.delete(id);
         } catch (error) {
           // A dropped connection is tried again on the next poll; only the deadline ends the wait.
-          if (ctx.signal?.aborted) throw error;
+          if (signal.aborted) throw error;
         }
       }
     }
@@ -227,9 +234,10 @@ function collectDatasets(elements: unknown, datasets: Set<string>): void {
  * Finish recordRunPurpose after the reply, for a run Galaxy had not turned into jobs in time.
  * Runs on its own deadline, since the request that submitted the run has ended. Never rejects.
  */
-export function recordRunPurposeLater(text: string, toolRequestId: string, history: string | undefined,
-  contextFor: (signal: AbortSignal) => GalaxyContext, waitMs = LATER_MS): Promise<number | null> {
-  return recordRunPurpose(text, toolRequestId, history, contextFor(AbortSignal.timeout(waitMs + 60_000)), waitMs, contextFor);
+export async function recordRunPurposeLater(text: string, toolRequestId: string, history: string | undefined,
+  contextFor: (signal: AbortSignal) => GalaxyContext | undefined, waitMs = LATER_MS): Promise<number | null> {
+  const ctx = contextFor(AbortSignal.timeout(waitMs + 60_000));
+  return ctx === undefined ? 0 : recordRunPurpose(text, toolRequestId, history, ctx, waitMs, contextFor);
 }
 
 // The assistant can rewrite its own notes as the analysis moves on, e.g. to add what was found.

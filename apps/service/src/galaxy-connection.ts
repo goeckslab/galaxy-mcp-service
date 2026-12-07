@@ -31,7 +31,41 @@ export function authenticatedGalaxies(authInfo: AuthInfo): GalaxyConnection[] {
   const connections = usableGalaxies(authInfo);
   const needed = z.array(galaxySource).max(10).safeParse(authInfo.extra?.signInNeeded ?? []);
   if (needed.success && needed.data.length) signInsNeeded.set(connections, needed.data);
+  rememberSignIn(authInfo, connections);
   return connections;
+}
+
+/**
+ * The sites of each identity's latest verified access token, so work that outlives the request
+ * that started it uses the access the user has now, not the access they had then.
+ */
+const latestSignIns = new Map<string, { connections: GalaxyConnection[]; expiresAt: number }>();
+const signInOf = new WeakMap<GalaxyConnection, string>();
+
+function rememberSignIn(authInfo: AuthInfo, connections: GalaxyConnection[]): void {
+  const subject = authInfo.extra?.subject;
+  if (typeof subject !== "string" || authInfo.expiresAt === undefined) return;
+  const now = Date.now();
+  for (const [key, value] of latestSignIns) if (value.expiresAt <= now) latestSignIns.delete(key);
+  const key = `${authInfo.clientId}\n${subject}`;
+  const expiresAt = authInfo.expiresAt * 1000;
+  if ((latestSignIns.get(key)?.expiresAt ?? 0) <= expiresAt) latestSignIns.set(key, { connections, expiresAt });
+  for (const connection of connections) signInOf.set(connection, key);
+}
+
+/**
+ * The connection to use now for work begun under `connection`: the same site in its identity's
+ * latest unexpired access token. Undefined when the user has removed the site, or no token has
+ * been verified since the last one expired; so removing access stops such work within a token's
+ * lifetime. The operator's own Galaxy, which no sign-in grants, is returned as it is.
+ */
+export function currentConnection(connection: GalaxyConnection): GalaxyConnection | undefined {
+  const key = signInOf.get(connection);
+  if (key === undefined) return connection;
+  const latest = latestSignIns.get(key);
+  if (latest === undefined || latest.expiresAt <= Date.now()) return undefined;
+  const instance = connectionSource(connection).instance;
+  return latest.connections.find(value => connectionSource(value).instance === instance);
 }
 
 function usableGalaxies(authInfo: AuthInfo): GalaxyConnection[] {

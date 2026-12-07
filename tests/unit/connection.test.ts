@@ -3,7 +3,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { createRequestGalaxyContext } from "../../apps/service/src/galaxy-connection.js";
+import { authenticatedGalaxies, createRequestGalaxyContext, currentConnection } from "../../apps/service/src/galaxy-connection.js";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -86,5 +86,36 @@ describe("request-scoped Galaxy connection", () => {
     } finally {
       await Promise.all([close(redirect), close(destination)]);
     }
+  });
+});
+
+describe("access for work after the reply", () => {
+  const signIn = (subject: string, expiresIn: number, sites: Record<string, string>) => ({
+    token: `t-${Math.random()}`, clientId: "claude", scopes: ["galaxy:full"], expiresAt: Math.floor(Date.now() / 1000) + expiresIn,
+    extra: { subject, galaxies: Object.entries(sites).map(([instance, apiKey]) => ({ instance, baseUrl: `https://${instance}/`, apiKey })) },
+  });
+
+  it("follows the identity's latest access token, and has none once a site is removed or every token has expired", () => {
+    const [us] = authenticatedGalaxies(signIn("ana", 600, { "usegalaxy.org": "key-1", "usegalaxy.eu": "key-eu" }));
+    expect(currentConnection(us!)?.apiKey).toBe("key-1");
+    // Someone else's later sign-in changes nothing.
+    authenticatedGalaxies(signIn("ben", 900, { "usegalaxy.org": "key-ben" }));
+    expect(currentConnection(us!)?.apiKey).toBe("key-1");
+    authenticatedGalaxies(signIn("ana", 700, { "usegalaxy.org": "key-2" }));
+    expect(currentConnection(us!)?.apiKey).toBe("key-2");
+    // An older token verified late does not bring back what it held.
+    authenticatedGalaxies(signIn("ana", 650, { "usegalaxy.org": "key-1" }));
+    expect(currentConnection(us!)?.apiKey).toBe("key-2");
+    authenticatedGalaxies(signIn("ana", 800, { "usegalaxy.eu": "key-eu" }));
+    expect(currentConnection(us!)).toBeUndefined();
+
+    const [late] = authenticatedGalaxies(signIn("cy", 600, { "usegalaxy.org": "key-cy" }));
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 601_000);
+    expect(currentConnection(late!)).toBeUndefined();
+  });
+
+  it("keeps the operator's own Galaxy, which no sign-in grants", () => {
+    const operator = { baseUrl: "https://galaxy.example.test/", apiKey: "operator-key" };
+    expect(currentConnection(operator)).toBe(operator);
   });
 });

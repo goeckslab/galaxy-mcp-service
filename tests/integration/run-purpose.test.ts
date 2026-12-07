@@ -248,9 +248,9 @@ it("also waits for the datasets of a mapped run's collections that its jobs fill
 
 it("notes what a mapped run's collection holds once its jobs stop, though one failed and left it unfilled", async () => {
   const fake = galaxy({ mappedSplit: ["new", "partial"] });
-  const context = createRequestGalaxyContext({ baseUrl, apiKey: "purpose-test-key", fetchImpl: fake.fetchImpl }, new AbortController().signal);
+  const contextFor = (signal: AbortSignal) => createRequestGalaxyContext({ baseUrl, apiKey: "purpose-test-key", fetchImpl: fake.fetchImpl }, signal);
   const started = Date.now();
-  expect(await recordPurposeOnPopulated("One sample failed", "h1", ["c3"], context, 60_000)).toBe(1);
+  expect(await recordPurposeOnPopulated("One sample failed", "h1", ["c3"], contextFor, 60_000)).toBe(1);
   expect(fake.annotations.get("datasets/c3-sample1-part1")).toBe("AI assistant: One sample failed");
   // Given up on after the second look at the stopped jobs, not at the deadline.
   expect(fake.requests.filter(request => request === "GET /api/dataset_collections/c3")).toHaveLength(3);
@@ -258,7 +258,7 @@ it("notes what a mapped run's collection holds once its jobs stop, though one fa
 }, 20_000);
 
 it("stops waiting for a collection's datasets when its job fails or at the deadline", async () => {
-  const contextFor = (fake: ReturnType<typeof galaxy>) => createRequestGalaxyContext({ baseUrl, apiKey: "purpose-test-key", fetchImpl: fake.fetchImpl }, new AbortController().signal);
+  const contextFor = (fake: ReturnType<typeof galaxy>) => (signal: AbortSignal) => createRequestGalaxyContext({ baseUrl, apiKey: "purpose-test-key", fetchImpl: fake.fetchImpl }, signal);
   const failed = galaxy({ split: ["new", "failed"] });
   expect(await recordPurposeOnPopulated("Failed split", "h1", ["c2"], contextFor(failed), 5_000)).toBe(0);
   expect(failed.requests.filter(request => request === "GET /api/dataset_collections/c2")).toHaveLength(2);
@@ -279,6 +279,16 @@ it("stops waiting for a collection's datasets when its job fails or at the deadl
   const revoked = galaxy({ split: ["ok"], collectionErrors: [401] });
   expect(await recordPurposeOnPopulated("Revoked", "h1", ["c2"], contextFor(revoked), 30_000)).toBe(0);
   expect(revoked.requests.filter(request => request === "GET /api/dataset_collections/c2")).toHaveLength(1);
+
+  // Without access on a poll, Galaxy is not asked; the next poll with access goes on.
+  const paused = galaxy({ split: ["ok"] });
+  let access = 0;
+  expect(await recordPurposeOnPopulated("Access back", "h1", ["c2"], signal => (access++ % 2 ? contextFor(paused)(signal) : undefined), 30_000)).toBe(2);
+  expect(paused.requests.filter(request => request === "GET /api/dataset_collections/c2")).toHaveLength(1);
+  expect(access).toBe(2);
+  const removed = galaxy({ split: ["ok"] });
+  expect(await recordPurposeOnPopulated("Removed", "h1", ["c2"], () => undefined, 1_000)).toBe(0);
+  expect(removed.requests).toEqual([]);
 
   // A note written while the job ran is kept.
   const noted = galaxy({ split: ["ok"], existing: { "datasets/c2-part1": "Checked by hand, keep" } });

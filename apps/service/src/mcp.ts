@@ -15,7 +15,7 @@ import {
 import { z } from "zod";
 
 import { HISTORY_SUMMARY_URI, registerHistorySummaryResource } from "./history-summary-ui.js";
-import { authenticatedGalaxies, connectionSource, createRequestGalaxyContext, galaxySource, instanceInput, signInNeeded, sourceOutput, withGalaxy, type GalaxyConnection } from "./galaxy-connection.js";
+import { authenticatedGalaxies, connectionSource, createRequestGalaxyContext, currentConnection, galaxySource, instanceInput, signInNeeded, sourceOutput, withGalaxy, type GalaxyConnection } from "./galaxy-connection.js";
 import { readRunStatus } from "./run-status.js";
 import { registerReportReader } from "./report-reader.js";
 import { registerCollections } from "./collections.js";
@@ -508,7 +508,8 @@ async function runGalaxyOperation(
     const { toolRequestId, historyId } = (submitted.data ?? {}) as { toolRequestId?: unknown; historyId?: unknown };
     if (!submitted.success || typeof toolRequestId !== "string") return structured(submitted);
     const history = typeof historyId === "string" ? historyId : undefined;
-    const contextFor = (later: AbortSignal) => context(connection, later);
+    // Work after the reply uses the access the user has then, so removing a site stops it.
+    const contextFor = (later: AbortSignal) => { const current = currentConnection(connection); return current && context(current, later); };
     const annotated = await recordRunPurpose(purpose, toolRequestId, history, galaxy, undefined, contextFor);
     if (annotated === null) void recordRunPurposeLater(purpose, toolRequestId, history, contextFor);
     const outcome = annotated ? `Purpose saved on ${annotated} output(s).`
