@@ -103,11 +103,26 @@ async function jobsCreated(ctx: GalaxyContext, toolRequestId: string, deadline: 
   }
 }
 
-/** Items a run's note is done with: annotated, or left for good (a note already there, a refusal). */
-type Settled = { noted: Set<string>; left: Set<string> };
+/**
+ * Items a run's note is done with: annotated, or left for good (a note already there, a refusal);
+ * and those being written now, which hold their place under the cap until Galaxy answers.
+ */
+type Settled = { noted: Set<string>; left: Set<string>; writing: Set<string> };
 /** What a run's note has reached so far, kept from the pass before the reply through those after it. */
 type Progress = { datasets: Settled; collections: Settled; watching: boolean };
-const settled = ({ noted, left }: Settled, id: string) => noted.has(id) || left.has(id);
+const settled = ({ noted, left, writing }: Settled, id: string) => noted.has(id) || left.has(id) || writing.has(id);
+const full = ({ noted, writing }: Settled, cap: number) => noted.size + writing.size >= cap;
+const newSettled = (): Settled => ({ noted: new Set(), left: new Set(), writing: new Set() });
+
+/** Write one item's note, holding its place in `items` while Galaxy answers, and record the outcome. */
+async function settle(items: Settled, id: string, write: () => Promise<"noted" | "left" | "retry">): Promise<"noted" | "left" | "retry"> {
+  items.writing.add(id);
+  try {
+    const result = await write();
+    if (result !== "retry") items[result].add(id);
+    return result;
+  } finally { items.writing.delete(id); }
+}
 
 /**
  * Annotate what Galaxy has created for a request whose jobs exist, skipping what `progress` has
@@ -147,15 +162,16 @@ async function noteOutputs(text: string, toolRequestId: string, history: string 
   // A note that fails to save is no reason to leave the unfilled collections unwatched.
   const save = async (type: "dataset" | "dataset_collection", id: string) => {
     let result;
-    try { result = careful ? await annotateUnnoted(ctx, historyId, type, id, text) : await annotate(ctx, historyId, type, id, text); }
-    catch (error) { if (ctx.signal?.aborted) throw error; result = "retry" as const; }
-    if (result === "retry") { again = true; return; }
-    (type === "dataset" ? progress.datasets : progress.collections)[result].add(id);
+    try {
+      result = await settle(type === "dataset" ? progress.datasets : progress.collections, id,
+        () => careful ? annotateUnnoted(ctx, historyId, type, id, text) : annotate(ctx, historyId, type, id, text));
+    } catch (error) { if (ctx.signal?.aborted) throw error; result = "retry" as const; }
+    if (result === "retry") again = true;
     if (result === "noted") annotated += 1;
   };
   // The collection watch may be noting datasets meanwhile, so the cap is checked before each one.
   for (const id of datasets) {
-    if (progress.datasets.noted.size >= MAX_DATASETS) break;
+    if (full(progress.datasets, MAX_DATASETS)) break;
     if (!settled(progress.datasets, id)) await save("dataset", id);
   }
   for (const id of collections) if (!settled(progress.collections, id)) await save("dataset_collection", id);
@@ -186,7 +202,7 @@ export async function recordRunPurpose(text: string, toolRequestId: string, hist
   return pass.annotated || (pass.again || progress.watching ? null : 0);
 }
 
-const newProgress = (): Progress => ({ datasets: { noted: new Set(), left: new Set() }, collections: { noted: new Set(), left: new Set() }, watching: false });
+const newProgress = (): Progress => ({ datasets: newSettled(), collections: newSettled(), watching: false });
 
 /**
  * One pass at a run's note: how many outputs it annotated, and whether another pass is needed
@@ -284,7 +300,7 @@ const outcome = (status: number) => retryable(status) ? "retry" as const : "left
  */
 export async function recordPurposeOnPopulated(text: string, historyId: string, collectionIds: string[],
   contextFor: (signal: AbortSignal) => GalaxyContext | undefined, waitMs = POPULATE_MS,
-  datasets: Settled = { noted: new Set(), left: new Set() }, cap = MAX_DATASETS): Promise<number> {
+  datasets = newSettled(), cap = MAX_DATASETS): Promise<number> {
   let annotated = 0;
   const signal = AbortSignal.timeout(waitMs + 60_000);
   const ctx = liveContext(contextFor, signal);
@@ -294,7 +310,7 @@ export async function recordPurposeOnPopulated(text: string, historyId: string, 
     // Galaxy may report the jobs stopped a moment before it adds their datasets, so an unfilled
     // collection is given up on only when its jobs are seen stopped twice in a row.
     const stopped = new Set<string>();
-    for (let poll = POLL_MS; waiting.size && datasets.noted.size < cap; poll = Math.min(poll * 2, MAX_POPULATE_POLL_MS)) {
+    for (let poll = POLL_MS; waiting.size && !full(datasets, cap); poll = Math.min(poll * 2, MAX_POPULATE_POLL_MS)) {
       if (Date.now() + poll > deadline) break;
       await pause(poll, signal);
       if (contextFor(signal) === undefined) continue;
@@ -316,11 +332,10 @@ export async function recordPurposeOnPopulated(text: string, historyId: string, 
           collectDatasets(data.elements, held);
           let retry = false;
           for (const dataset of held) {
-            if (datasets.noted.size >= cap) break;
+            if (full(datasets, cap)) break;
             if (settled(datasets, dataset)) continue;
-            const result = await annotateUnnoted(ctx, historyId, "dataset", dataset, text);
-            if (result === "retry") { retry = true; continue; }
-            datasets[result].add(dataset);
+            const result = await settle(datasets, dataset, () => annotateUnnoted(ctx, historyId, "dataset", dataset, text));
+            if (result === "retry") retry = true;
             if (result === "noted") annotated += 1;
           }
           if (!retry) waiting.delete(id);

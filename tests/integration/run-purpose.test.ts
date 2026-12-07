@@ -300,7 +300,7 @@ it("stops waiting for a collection's datasets when its job fails or at the deadl
   expect(never.annotations.size).toBe(0);
 
   const seen = galaxy({ split: ["ok"] });
-  expect(await recordPurposeOnPopulated("Seen", "h1", ["c2"], contextFor(seen), 5_000, { noted: new Set(["c2-part1"]), left: new Set() })).toBe(1);
+  expect(await recordPurposeOnPopulated("Seen", "h1", ["c2"], contextFor(seen), 5_000, { noted: new Set(["c2-part1"]), left: new Set(), writing: new Set() })).toBe(1);
   expect([...seen.annotations.keys()]).toEqual(["datasets/c2-part2"]);
   expect(seen.requests).not.toContain("PUT /api/histories/h1/contents/datasets/c2-part1");
 
@@ -355,6 +355,12 @@ it("stops waiting for a collection's datasets when its job fails or at the deadl
   const capped = galaxy({ split: ["ok"] });
   expect(await recordPurposeOnPopulated("Capped", "h1", ["c2"], contextFor(capped), 5_000, undefined, 1)).toBe(1);
   expect([...capped.annotations.keys()]).toEqual(["datasets/c2-part1"]);
+
+  // A note another pass of the run is writing holds its place under the cap.
+  const shared = galaxy({ split: ["ok"] });
+  const elsewhere = { noted: new Set<string>(), left: new Set<string>(), writing: new Set(["j0-html"]) };
+  expect(await recordPurposeOnPopulated("Shared", "h1", ["c2"], contextFor(shared), 5_000, elsewhere, 2)).toBe(1);
+  expect([...shared.annotations.keys()]).toEqual(["datasets/c2-part1"]);
 }, 30_000);
 
 it("hands the note to after the reply when Galaxy cannot show the run for now", async () => {
