@@ -114,6 +114,19 @@ describe("access for work after the reply", () => {
     expect(currentConnection(late!)).toBeUndefined();
   });
 
+  it("forgets credentials when they expire, with no request to clear them", () => {
+    vi.useFakeTimers();
+    try {
+      const [quiet] = authenticatedGalaxies(signIn("dee", 600, { "usegalaxy.org": "key-dee" }));
+      vi.advanceTimersByTime(599_000);
+      expect(currentConnection(quiet!)?.apiKey).toBe("key-dee");
+      vi.advanceTimersByTime(2_000);
+      // Back before the expiry, as a clock change could put it: the credentials are gone anyway.
+      vi.setSystemTime(Date.now() - 10_000);
+      expect(currentConnection(quiet!)).toBeUndefined();
+    } finally { vi.useRealTimers(); }
+  });
+
   it("keeps the operator's own Galaxy, which no sign-in grants", () => {
     const operator = { baseUrl: "https://galaxy.example.test/", apiKey: "operator-key" };
     expect(currentConnection(operator)).toBe(operator);

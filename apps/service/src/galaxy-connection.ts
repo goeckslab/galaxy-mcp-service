@@ -39,19 +39,22 @@ export function authenticatedGalaxies(authInfo: AuthInfo): GalaxyConnection[] {
  * The sites in each identity's latest verified access token, so work that outlives the request
  * that started it uses the access the user has now, not the access they had then.
  */
-const latestSignIns = new Map<string, { connections: GalaxyConnection[]; expiresAt: number }>();
+const latestSignIns = new Map<string, { connections: GalaxyConnection[]; expiresAt: number; timer: ReturnType<typeof setTimeout> }>();
 const signInOf = new WeakMap<GalaxyConnection, string>();
 
 function rememberSignIn(authInfo: AuthInfo, connections: GalaxyConnection[]): void {
   const subject = authInfo.extra?.subject;
   if (typeof subject !== "string" || authInfo.expiresAt === undefined) return;
-  const now = Date.now();
-  for (const [key, value] of latestSignIns) if (value.expiresAt <= now) latestSignIns.delete(key);
   const key = `${authInfo.clientId}\n${subject}`;
+  const previous = latestSignIns.get(key);
   // The broker hands out the current credentials on every check, whichever token is checked, so
   // the latest check wins; access lasts while any checked token does.
-  const expiresAt = Math.max(authInfo.expiresAt * 1000, latestSignIns.get(key)?.expiresAt ?? 0);
-  latestSignIns.set(key, { connections, expiresAt });
+  const expiresAt = Math.max(authInfo.expiresAt * 1000, previous?.expiresAt ?? 0);
+  clearTimeout(previous?.timer);
+  // Credentials are not kept past their expiry for a user who has gone quiet.
+  const timer = setTimeout(() => latestSignIns.delete(key), Math.max(0, expiresAt - Date.now()));
+  timer.unref?.();
+  latestSignIns.set(key, { connections, expiresAt, timer });
   for (const connection of connections) signInOf.set(connection, key);
 }
 
@@ -65,9 +68,7 @@ export function currentConnection(connection: GalaxyConnection): GalaxyConnectio
   const key = signInOf.get(connection);
   if (key === undefined) return connection;
   const latest = latestSignIns.get(key);
-  if (latest === undefined) return undefined;
-  // Expired credentials are not kept for a user who has gone quiet.
-  if (latest.expiresAt <= Date.now()) { latestSignIns.delete(key); return undefined; }
+  if (latest === undefined || latest.expiresAt <= Date.now()) return undefined;
   const instance = connectionSource(connection).instance;
   return latest.connections.find(value => connectionSource(value).instance === instance);
 }
