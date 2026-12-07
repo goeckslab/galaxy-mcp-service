@@ -65,7 +65,9 @@ export function currentConnection(connection: GalaxyConnection): GalaxyConnectio
   const key = signInOf.get(connection);
   if (key === undefined) return connection;
   const latest = latestSignIns.get(key);
-  if (latest === undefined || latest.expiresAt <= Date.now()) return undefined;
+  if (latest === undefined) return undefined;
+  // Expired credentials are not kept for a user who has gone quiet.
+  if (latest.expiresAt <= Date.now()) { latestSignIns.delete(key); return undefined; }
   const instance = connectionSource(connection).instance;
   return latest.connections.find(value => connectionSource(value).instance === instance);
 }
