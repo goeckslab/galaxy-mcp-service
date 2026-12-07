@@ -135,17 +135,23 @@ async function annotate(ctx: GalaxyContext, historyId: string, type: "dataset" |
   return type === "dataset" || (updated.data as { annotation?: unknown } | undefined)?.annotation === note(text);
 }
 
+/** Galaxy answers that may pass: an overloaded or restarting server, or a rate limit. */
+const passing = (status: number) => status >= 500 || status === 429 || status === 408;
+
 /**
  * Annotate a dataset that has no note yet. The job may run for hours, and by then a person or
- * update_purpose may have written a note that must not be replaced.
+ * update_purpose may have written a note that must not be replaced. "retry" when Galaxy could not
+ * answer for now.
  */
-async function annotateUnnoted(ctx: GalaxyContext, historyId: string, id: string, text: string): Promise<boolean> {
-  const current = await ctx.client.GET("/api/histories/{history_id}/contents/{type}s/{id}", {
-    params: { path: { history_id: historyId, type: "dataset", id }, query: { keys: "annotation" } },
-  });
-  if (current.error || !current.data) return false;
+async function annotateUnnoted(ctx: GalaxyContext, historyId: string, id: string, text: string): Promise<"noted" | "left" | "retry"> {
+  const path = { history_id: historyId, type: "dataset" as const, id };
+  const current = await ctx.client.GET("/api/histories/{history_id}/contents/{type}s/{id}", { params: { path, query: { keys: "annotation" } } });
+  if (current.error || !current.data) return passing(current.response.status) ? "retry" : "left";
   const annotation = (current.data as { annotation?: unknown }).annotation;
-  return (annotation == null || annotation === "") && annotate(ctx, historyId, "dataset", id, text);
+  if (annotation != null && annotation !== "") return "left";
+  const updated = await ctx.client.PUT("/api/histories/{history_id}/contents/{type}s/{id}", { params: { path }, body: { annotation: note(text) } });
+  if (updated.error) return passing(updated.response.status) ? "retry" : "left";
+  return "noted";
 }
 
 /**
@@ -169,21 +175,35 @@ export async function recordPurposeOnPopulated(text: string, historyId: string, 
       if (Date.now() + poll > deadline) break;
       await pause(poll, ctx.signal);
       for (const id of waiting) {
-        const collection = await ctx.client.GET("/api/dataset_collections/{hdca_id}", { params: { path: { hdca_id: id } } });
-        const data = collection.data as Collection | undefined;
-        if (filling(data)) {
-          if (!jobsStopped(data) || !stopped.has(id)) {
-            if (jobsStopped(data)) stopped.add(id); else stopped.delete(id);
+        try {
+          const collection = await ctx.client.GET("/api/dataset_collections/{hdca_id}", { params: { path: { hdca_id: id } } });
+          if (collection.error || !collection.data) {
+            const status = collection.response.status;
+            // The key no longer works: nothing more can be noted with it.
+            if (status === 401 || status === 403) return annotated;
+            if (!passing(status)) waiting.delete(id);
             continue;
           }
-        }
-        waiting.delete(id);
-        if (data === undefined) continue;
-        const datasets = new Set<string>();
-        collectDatasets(data.elements, datasets);
-        for (const dataset of [...datasets].filter(dataset => !done.has(dataset)).slice(0, limit - annotated)) {
-          done.add(dataset);
-          if (await annotateUnnoted(ctx, historyId, dataset, text)) annotated += 1;
+          const data = collection.data as Collection;
+          if (filling(data)) {
+            if (!jobsStopped(data) || !stopped.has(id)) {
+              if (jobsStopped(data)) stopped.add(id); else stopped.delete(id);
+              continue;
+            }
+          }
+          const datasets = new Set<string>();
+          collectDatasets(data.elements, datasets);
+          let retry = false;
+          for (const dataset of [...datasets].filter(dataset => !done.has(dataset)).slice(0, limit - annotated)) {
+            const outcome = await annotateUnnoted(ctx, historyId, dataset, text);
+            if (outcome === "retry") { retry = true; continue; }
+            done.add(dataset);
+            if (outcome === "noted") annotated += 1;
+          }
+          if (!retry) waiting.delete(id);
+        } catch (error) {
+          // A dropped connection is tried again on the next poll; only the deadline ends the wait.
+          if (ctx.signal?.aborted) throw error;
         }
       }
     }

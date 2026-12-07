@@ -10,7 +10,8 @@ afterEach(async () => { await stop(); stop = async () => undefined; });
 
 /** A Galaxy that accepts one run and reports it under the given request state. */
 function galaxy(options: { states?: string[]; jobs?: number; refuseAnnotation?: string; dropsCollectionAnnotations?: boolean; existing?: Record<string, string>;
-  split?: string[]; mappedSplit?: string[] } = {}) {
+  split?: string[]; mappedSplit?: string[]; collectionErrors?: (number | "dropped")[] } = {}) {
+  const collectionErrors = [...options.collectionErrors ?? []];
   const states = [...options.states ?? ["submitted"]];
   const split = [...options.split ?? []];
   const mappedSplit = [...options.mappedSplit ?? []];
@@ -54,6 +55,9 @@ function galaxy(options: { states?: string[]; jobs?: number; refuseAnnotation?: 
     ]);
     // Like Split file: Galaxy creates the collection empty and adds its datasets when the job finishes.
     if (path === "/api/dataset_collections/c2") {
+      const failure = collectionErrors.shift();
+      if (failure === "dropped") throw new TypeError("fetch failed");
+      if (failure !== undefined) return Response.json({ err_msg: "Unavailable" }, { status: failure });
       const populated = split.length > 1 ? split.shift() : split[0];
       return Response.json({ id: "c2", collection_type: "list", populated_state: populated, populated: populated === "ok",
         job_state_summary: { all_jobs: 1, ...populated === "new" ? { running: 1 } : populated === "ok" ? { ok: 1 } : { error: 1 } },
@@ -268,6 +272,14 @@ it("stops waiting for a collection's datasets when its job fails or at the deadl
   expect([...seen.annotations.keys()]).toEqual(["datasets/c2-part2"]);
   expect(seen.requests).not.toContain("PUT /api/histories/h1/contents/datasets/c2-part1");
 
+  // An overloaded Galaxy or a dropped connection is waited out; a key that stopped working ends the wait.
+  const flaky = galaxy({ split: ["ok"], collectionErrors: [503, "dropped", 429] });
+  expect(await recordPurposeOnPopulated("Flaky", "h1", ["c2"], contextFor(flaky), 30_000)).toBe(2);
+  expect(flaky.requests.filter(request => request === "GET /api/dataset_collections/c2")).toHaveLength(4);
+  const revoked = galaxy({ split: ["ok"], collectionErrors: [401] });
+  expect(await recordPurposeOnPopulated("Revoked", "h1", ["c2"], contextFor(revoked), 30_000)).toBe(0);
+  expect(revoked.requests.filter(request => request === "GET /api/dataset_collections/c2")).toHaveLength(1);
+
   // A note written while the job ran is kept.
   const noted = galaxy({ split: ["ok"], existing: { "datasets/c2-part1": "Checked by hand, keep" } });
   expect(await recordPurposeOnPopulated("Late", "h1", ["c2"], contextFor(noted), 5_000)).toBe(1);
@@ -277,7 +289,7 @@ it("stops waiting for a collection's datasets when its job fails or at the deadl
   const capped = galaxy({ split: ["ok"] });
   expect(await recordPurposeOnPopulated("Capped", "h1", ["c2"], contextFor(capped), 5_000, 1)).toBe(1);
   expect([...capped.annotations.keys()]).toEqual(["datasets/c2-part1"]);
-});
+}, 30_000);
 
 it("gives up on the later note at its own deadline, without failing", async () => {
   const fake = galaxy({ states: ["new"] });
