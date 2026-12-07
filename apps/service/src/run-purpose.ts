@@ -83,9 +83,14 @@ export async function recordRunPurpose(text: string, toolRequestId: string, hist
   try {
     const deadline = Date.now() + waitMs;
     for (let poll = POLL_MS; ; poll = Math.min(poll * 2, MAX_POLL_MS)) {
-      const state = await ctx.client.GET("/api/tool_requests/{id}/state", { params: { path: { id: toolRequestId } } });
-      if (state.error || state.data == null) return 0;
-      if (String(state.data) !== "new") break;
+      let state;
+      // After the reply the user may be without access for a while; such a poll is skipped.
+      try { state = await ctx.client.GET("/api/tool_requests/{id}/state", { params: { path: { id: toolRequestId } } }); }
+      catch (error) { if (!(error instanceof NoAccess)) throw error; }
+      if (state !== undefined) {
+        if (state.error || state.data == null) return 0;
+        if (String(state.data) !== "new") break;
+      }
       if (Date.now() + poll > deadline) return null;
       await pause(poll, ctx.signal);
     }
@@ -117,8 +122,13 @@ export async function recordRunPurpose(text: string, toolRequestId: string, hist
     }
     let annotated = 0;
     const noted = new Set<string>();
-    for (const id of [...datasets].slice(0, MAX_DATASETS)) if (await annotate(ctx, historyId, "dataset", id, text)) { annotated += 1; noted.add(id); }
-    for (const id of collections) if (await annotate(ctx, historyId, "dataset_collection", id, text)) annotated += 1;
+    // A note that fails to save is no reason to leave the unfilled collections unwatched.
+    const saved = async (type: "dataset" | "dataset_collection", id: string) => {
+      try { return await annotate(ctx, historyId, type, id, text); }
+      catch (error) { if (ctx.signal?.aborted) throw error; return false; }
+    };
+    for (const id of [...datasets].slice(0, MAX_DATASETS)) if (await saved("dataset", id)) { annotated += 1; noted.add(id); }
+    for (const id of collections) if (await saved("dataset_collection", id)) annotated += 1;
     if (later !== undefined && unpopulated.length) {
       void recordPurposeOnPopulated(text, historyId, unpopulated, later, POPULATE_MS, MAX_DATASETS - noted.size, noted);
     }
@@ -227,7 +237,9 @@ export async function recordPurposeOnPopulated(text: string, historyId: string, 
           const datasets = new Set<string>();
           collectDatasets(data.elements, datasets);
           let retry = false;
-          for (const dataset of [...datasets].filter(dataset => !done.has(dataset)).slice(0, limit - annotated)) {
+          for (const dataset of datasets) {
+            if (annotated >= limit) break;
+            if (done.has(dataset)) continue;
             const result = await annotateUnnoted(ctx, historyId, dataset, text);
             if (result === "denied") return annotated;
             if (result === "retry") { retry = true; continue; }

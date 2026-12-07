@@ -10,9 +10,10 @@ afterEach(async () => { await stop(); stop = async () => undefined; });
 
 /** A Galaxy that accepts one run and reports it under the given request state. */
 function galaxy(options: { states?: string[]; jobs?: number; refuseAnnotation?: string; dropsCollectionAnnotations?: boolean; existing?: Record<string, string>;
-  split?: string[]; mappedSplit?: string[]; collectionErrors?: (number | "dropped")[]; failOnce?: string[]; denied?: string } = {}) {
+  split?: string[]; mappedSplit?: string[]; collectionErrors?: (number | "dropped")[]; failOnce?: string[]; dropOnce?: string[]; denied?: string } = {}) {
   const collectionErrors = [...options.collectionErrors ?? []];
   const failOnce = new Set(options.failOnce);
+  const dropOnce = new Set(options.dropOnce);
   const states = [...options.states ?? ["submitted"]];
   const split = [...options.split ?? []];
   const mappedSplit = [...options.mappedSplit ?? []];
@@ -89,6 +90,7 @@ function galaxy(options: { states?: string[]; jobs?: number; refuseAnnotation?: 
     const item = /^\/api\/histories\/h1\/contents\/(datasets|dataset_collections)\/([^/]+)$/.exec(path);
     if (request.method === "PUT" && item) {
       if (item[2] === options.refuseAnnotation) return Response.json({ err_msg: "Item is not owned by user" }, { status: 403 });
+      if (dropOnce.delete(item[2]!)) throw new TypeError("fetch failed");
       if (failOnce.delete(item[2]!)) return Response.json({ err_msg: "Unavailable" }, { status: 503 });
       const { annotation } = await request.json() as { annotation: unknown };
       // Galaxy answers a collection update with the fields it changed; older servers drop the annotation.
@@ -260,6 +262,12 @@ it("watches a collection Galaxy could not show at first, and notes again a datas
   await runTool(unsaved, { purpose: "Saved later" });
   await expect.poll(() => unsaved.annotations.get("datasets/c3-sample2-part1"), { timeout: 10_000 }).toBe("AI assistant: Saved later");
   expect(unsaved.annotations.get("datasets/c3-sample1-part1")).toBe("AI assistant: Saved later");
+  await stop();
+
+  // A dropped connection while noting the outputs at submission still leaves the collection watched.
+  const dropped = galaxy({ split: ["new", "ok"], dropOnce: ["j0-html"] });
+  await runTool(dropped, { purpose: "Watched anyway" });
+  await expect.poll(() => dropped.annotations.get("datasets/c2-part2"), { timeout: 10_000 }).toBe("AI assistant: Watched anyway");
 }, 30_000);
 
 it("notes what a mapped run's collection holds once its jobs stop, though one failed and left it unfilled", async () => {
@@ -316,6 +324,11 @@ it("stops waiting for a collection's datasets when its job fails or at the deadl
   expect(await recordPurposeOnPopulated("Midway", "h1", ["c2"], signal => (++requests <= 4 ? contextFor(midway)(signal) : undefined), 1_000)).toBe(1);
   expect([...midway.annotations.keys()]).toEqual(["datasets/c2-part1"]);
 
+  // A dataset left alone does not use up the limit.
+  const spare = galaxy({ split: ["ok"], existing: { "datasets/c2-part1": "Checked by hand, keep" } });
+  expect(await recordPurposeOnPopulated("Spare", "h1", ["c2"], contextFor(spare), 5_000, 1)).toBe(1);
+  expect(spare.annotations.get("datasets/c2-part2")).toBe("AI assistant: Spare");
+
   // A note written while the job ran is kept.
   const noted = galaxy({ split: ["ok"], existing: { "datasets/c2-part1": "Checked by hand, keep" } });
   expect(await recordPurposeOnPopulated("Late", "h1", ["c2"], contextFor(noted), 5_000)).toBe(1);
@@ -332,6 +345,15 @@ it("gives up on the later note at its own deadline, without failing", async () =
   const contextFor = (signal: AbortSignal) => createRequestGalaxyContext({ baseUrl, apiKey: "purpose-test-key", fetchImpl: fake.fetchImpl }, signal);
   expect(await recordRunPurposeLater("Never created", "r1", "h1", contextFor, 1_000)).toBeNull();
   expect(fake.annotations.size).toBe(0);
+});
+
+it("goes on waiting for the jobs after the reply through a moment without access", async () => {
+  const fake = galaxy();
+  let calls = 0;
+  const contextFor = (signal: AbortSignal) => (++calls === 2 ? undefined
+    : createRequestGalaxyContext({ baseUrl, apiKey: "purpose-test-key", fetchImpl: fake.fetchImpl }, signal));
+  expect(await recordRunPurposeLater("Access came back", "r1", "h1", contextFor, 5_000)).toBe(5);
+  expect(fake.requests.filter(request => request.endsWith("/state"))).toHaveLength(1);
 });
 
 it("rewrites the assistant's own notes as the analysis moves on, and leaves a person's notes alone", async () => {
