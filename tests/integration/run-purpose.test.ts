@@ -264,6 +264,12 @@ it("watches a collection Galaxy could not show at first, and notes again a datas
   expect(unsaved.annotations.get("datasets/c3-sample1-part1")).toBe("AI assistant: Saved later");
   await stop();
 
+  // A collection the key was refused on at submission is watched too, as a sign-in renews the key.
+  const refused = galaxy({ split: ["ok"], collectionErrors: [401] });
+  await runTool(refused, { purpose: "Renewed later" });
+  await expect.poll(() => refused.annotations.get("datasets/c2-part2"), { timeout: 10_000 }).toBe("AI assistant: Renewed later");
+  await stop();
+
   // A dropped connection while noting the outputs at submission still leaves the collection watched.
   const dropped = galaxy({ split: ["new", "ok"], dropOnce: ["j0-html"] });
   await runTool(dropped, { purpose: "Watched anyway" });
@@ -301,18 +307,20 @@ it("stops waiting for a collection's datasets when its job fails or at the deadl
   const flaky = galaxy({ split: ["ok"], collectionErrors: [503, "dropped", 429] });
   expect(await recordPurposeOnPopulated("Flaky", "h1", ["c2"], contextFor(flaky), 30_000)).toBe(2);
   expect(flaky.requests.filter(request => request === "GET /api/dataset_collections/c2")).toHaveLength(4);
-  const renewed = galaxy({ split: ["ok"], collectionErrors: [401, 403] });
+  const renewed = galaxy({ split: ["ok"], collectionErrors: [401] });
   expect(await recordPurposeOnPopulated("Renewed", "h1", ["c2"], contextFor(renewed), 30_000)).toBe(2);
-  expect(renewed.requests.filter(request => request === "GET /api/dataset_collections/c2")).toHaveLength(3);
+  expect(renewed.requests.filter(request => request === "GET /api/dataset_collections/c2")).toHaveLength(2);
+  // A 403 refuses the collection itself, which no retry changes.
+  const forbidden = galaxy({ split: ["ok"], collectionErrors: [403] });
+  expect(await recordPurposeOnPopulated("Forbidden", "h1", ["c2"], contextFor(forbidden), 30_000)).toBe(0);
+  expect(forbidden.requests.filter(request => request === "GET /api/dataset_collections/c2")).toHaveLength(1);
 
   // Without access on a poll, Galaxy is not asked; the next poll with access goes on.
   const paused = galaxy({ split: ["ok"] });
   let access = 0;
   expect(await recordPurposeOnPopulated("Access back", "h1", ["c2"], signal => (access++ ? contextFor(paused)(signal) : undefined), 30_000)).toBe(2);
   expect(paused.requests.filter(request => request === "GET /api/dataset_collections/c2")).toHaveLength(1);
-  const removed = galaxy({ split: ["ok"] });
   expect(await recordPurposeOnPopulated("Removed", "h1", ["c2"], () => undefined, 1_000)).toBe(0);
-  expect(removed.requests).toEqual([]);
 
   // A dataset the key is refused on is tried again; the others are noted meanwhile.
   const refused = galaxy({ split: ["ok"], denied: "c2-part1" });
@@ -356,6 +364,16 @@ it("hands the note to after the reply when Galaxy cannot show the run for now", 
   const ctx = createRequestGalaxyContext({ baseUrl, apiKey: "purpose-test-key", fetchImpl }, new AbortController().signal);
   expect(await recordRunPurpose("Busy", "r1", "h1", ctx, 1_000)).toBeNull();
   expect(overloaded.annotations.size).toBe(0);
+
+  // The reply is not held up asking again: one refused state poll hands the note on at once.
+  const down = galaxy();
+  const downFetch: typeof fetch = async (input, init) => {
+    const request = input instanceof Request ? input : new Request(input, init);
+    return new URL(request.url).pathname.endsWith("/state") ? Response.json({ err_msg: "Unavailable" }, { status: 503 }) : down.fetchImpl(input, init);
+  };
+  const started = Date.now();
+  expect(await recordRunPurpose("Down", "r1", "h1", createRequestGalaxyContext({ baseUrl, apiKey: "purpose-test-key", fetchImpl: downFetch }, new AbortController().signal))).toBeNull();
+  expect(Date.now() - started).toBeLessThan(1_000);
 });
 
 it("after the reply, tries again without access or through Galaxy errors, and keeps notes written meanwhile", async () => {
@@ -373,6 +391,12 @@ it("after the reply, tries again without access or through Galaxy errors, and ke
   expect(fake.annotations.get("datasets/j0-html")).toBe("Checked by hand, keep");
   expect(fake.annotations.get("datasets/j0-text")).toBe("AI assistant: Later");
   expect(fake.requests).not.toContain("PUT /api/histories/h1/contents/datasets/j0-html");
+
+  // A note Galaxy could not save on a job's own output is tried again.
+  const unsaved = galaxy({ failOnce: ["j0-text"] });
+  const contextOf = (signal: AbortSignal) => createRequestGalaxyContext({ baseUrl, apiKey: "purpose-test-key", fetchImpl: unsaved.fetchImpl }, signal);
+  expect(await recordRunPurposeLater("Again", "r1", "h1", contextOf, 10_000)).toBe(5);
+  expect(unsaved.annotations.get("datasets/j0-text")).toBe("AI assistant: Again");
 }, 20_000);
 
 it("gives up on the later note at its own deadline, without failing", async () => {

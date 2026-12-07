@@ -69,49 +69,60 @@ function liveContext(contextFor: (signal: AbortSignal) => GalaxyContext | undefi
 /** Galaxy could not be asked or could not answer for now, so the note is tried again later. */
 class TryLater extends Error {}
 
-/** Whether a refused request may pass: Galaxy overloaded, or a key a sign-in renews. */
-const retryable = (status: number) => status === 401 || status === 403 || passing(status);
+/**
+ * Whether a refused request may pass: Galaxy overloaded, or a key a sign-in renews (Galaxy answers
+ * a bad key with 401). A 403 refuses the item itself, and stays.
+ */
+const retryable = (status: number) => status === 401 || passing(status);
+
+/** Ask Galaxy. A request that could not be sent, or was refused for now, throws TryLater. */
+async function ask<T extends { error?: unknown; response: Response }>(ctx: GalaxyContext, request: () => Promise<T>): Promise<T> {
+  let result: T;
+  try { result = await request(); }
+  catch (error) { if (ctx.signal?.aborted) throw error; throw new TryLater(); }
+  if (result.error && retryable(result.response.status)) throw new TryLater();
+  return result;
+}
 
 /**
- * Wait for Galaxy to turn a tool request into jobs. "gone" when Galaxy reports the request
- * missing or unusable; "late" at the deadline. A poll Galaxy could not answer, or one without
- * access, is tried again.
+ * Wait for Galaxy to turn a tool request into jobs: "gone" when Galaxy reports the request missing
+ * or unusable, "late" at the deadline. A `patient` wait asks again when Galaxy could not answer;
+ * otherwise that throws TryLater, so the reply is not held up.
  */
-async function jobsCreated(ctx: GalaxyContext, toolRequestId: string, deadline: number, maxPollMs: number): Promise<"ready" | "gone" | "late"> {
-  for (let poll = POLL_MS; ; poll = Math.min(poll * 2, maxPollMs)) {
+async function jobsCreated(ctx: GalaxyContext, toolRequestId: string, deadline: number, patient: boolean): Promise<"ready" | "gone" | "late"> {
+  for (let poll = POLL_MS; ; poll = Math.min(poll * 2, patient ? MAX_POPULATE_POLL_MS : MAX_POLL_MS)) {
     let state;
-    try { state = await ctx.client.GET("/api/tool_requests/{id}/state", { params: { path: { id: toolRequestId } } }); }
-    catch (error) { if (ctx.signal?.aborted) throw error; }
+    try { state = await ask(ctx, () => ctx.client.GET("/api/tool_requests/{id}/state", { params: { path: { id: toolRequestId } } })); }
+    catch (error) { if (!patient || !(error instanceof TryLater)) throw error; }
     if (state !== undefined) {
-      if (state.error && !retryable(state.response.status)) return "gone";
-      if (!state.error && state.data == null) return "gone";
-      if (!state.error && String(state.data) !== "new") return "ready";
+      if (state.error || state.data == null) return "gone";
+      if (String(state.data) !== "new") return "ready";
     }
     if (Date.now() + poll > deadline) return "late";
     await pause(poll, ctx.signal);
   }
 }
 
+/** What a run's note has reached so far, kept across the passes made after the reply. */
+type Noted = { datasets: Set<string>; collections: Set<string> };
+
 /**
- * Annotate what Galaxy has created for a request whose jobs exist. With `careful`, as after the
- * reply, a note already on an item is left: a person or update_purpose may have written it.
- * Throws TryLater when Galaxy could not show the request or its jobs for now.
+ * Annotate what Galaxy has created for a request whose jobs exist, skipping what `noted` holds.
+ * With `careful`, as after the reply, a note already on an item is left, since a person or
+ * update_purpose may have written it, and a note Galaxy could not save throws TryLater for another
+ * pass. Throws TryLater too when Galaxy could not show the request or its jobs for now.
  */
-async function noteOutputs(text: string, toolRequestId: string, history: string | undefined, ctx: GalaxyContext, careful: boolean) {
-  const answered = <T extends { error?: unknown; response: Response }>(result: T) => {
-    if (result.error && retryable(result.response.status)) throw new TryLater();
-    return result;
-  };
-  const detail = answered(await ctx.client.GET("/api/tool_requests/{id}", { params: { path: { id: toolRequestId } } }));
+async function noteOutputs(text: string, toolRequestId: string, history: string | undefined, ctx: GalaxyContext, careful: boolean, noted: Noted) {
+  const detail = await ask(ctx, () => ctx.client.GET("/api/tool_requests/{id}", { params: { path: { id: toolRequestId } } }));
   if (detail.error || !detail.data) return undefined;
   const firstJob = detail.data.jobs[0]?.id;
   const historyId = history ?? (firstJob === undefined ? undefined
-    : answered(await ctx.client.GET("/api/jobs/{job_id}", { params: { path: { job_id: firstJob } } })).data?.history_id);
+    : (await ask(ctx, () => ctx.client.GET("/api/jobs/{job_id}", { params: { path: { job_id: firstJob } } }))).data?.history_id);
   if (typeof historyId !== "string") return undefined;
   const datasets = new Set<string>();
   const collections = new Set(detail.data.implicit_collections.map(collection => collection.id));
   for (const { id } of detail.data.jobs.slice(0, MAX_JOBS)) {
-    const outputs = answered(await ctx.client.GET("/api/jobs/{job_id}/outputs", { params: { path: { job_id: id } } }));
+    const outputs = await ask(ctx, () => ctx.client.GET("/api/jobs/{job_id}/outputs", { params: { path: { job_id: id } } }));
     for (const output of outputs.data ?? []) {
       if ("dataset" in output && output.dataset.src === "hda") datasets.add(output.dataset.id);
       if ("dataset_collection_instance" in output) collections.add(output.dataset_collection_instance.id);
@@ -122,22 +133,32 @@ async function noteOutputs(text: string, toolRequestId: string, history: string 
   for (const id of collections) {
     if (datasets.size >= MAX_DATASETS) break;
     let collection;
-    try { collection = await ctx.client.GET("/api/dataset_collections/{hdca_id}", { params: { path: { hdca_id: id } } }); }
-    catch (error) { if (ctx.signal?.aborted || error instanceof NoAccess) throw error; unpopulated.push(id); continue; }
+    try { collection = await ask(ctx, () => ctx.client.GET("/api/dataset_collections/{hdca_id}", { params: { path: { hdca_id: id } } })); }
+    catch (error) { if (!(error instanceof TryLater)) throw error; unpopulated.push(id); continue; }
     const data = collection.data as Collection | undefined;
-    if (filling(data) || (collection.error && passing(collection.response.status))) unpopulated.push(id);
+    if (filling(data)) unpopulated.push(id);
     collectDatasets(data?.elements, datasets);
   }
-  let annotated = 0;
-  const noted = new Set<string>();
+  let again = false;
   // A note that fails to save is no reason to leave the unfilled collections unwatched.
   const saved = async (type: "dataset" | "dataset_collection", id: string) => {
-    try { return careful ? await annotateUnnoted(ctx, historyId, type, id, text) === "noted" : await annotate(ctx, historyId, type, id, text); }
-    catch (error) { if (ctx.signal?.aborted || error instanceof NoAccess) throw error; return false; }
+    try {
+      if (!careful) return await annotate(ctx, historyId, type, id, text);
+      const result = await annotateUnnoted(ctx, historyId, type, id, text);
+      if (result === "retry") again = true;
+      return result === "noted";
+    } catch (error) {
+      if (ctx.signal?.aborted) throw error;
+      again ||= careful;
+      return false;
+    }
   };
-  for (const id of [...datasets].slice(0, MAX_DATASETS)) if (await saved("dataset", id)) { annotated += 1; noted.add(id); }
-  for (const id of collections) if (await saved("dataset_collection", id)) annotated += 1;
-  return { annotated, noted, historyId, unpopulated };
+  let annotated = 0;
+  const room = MAX_DATASETS - noted.datasets.size;
+  for (const id of [...datasets].filter(id => !noted.datasets.has(id)).slice(0, room)) if (await saved("dataset", id)) { annotated += 1; noted.datasets.add(id); }
+  for (const id of collections) if (!noted.collections.has(id) && await saved("dataset_collection", id)) { annotated += 1; noted.collections.add(id); }
+  if (again) throw new TryLater();
+  return { annotated, historyId, unpopulated };
 }
 
 /**
@@ -156,21 +177,28 @@ async function noteOutputs(text: string, toolRequestId: string, history: string 
  * caller, or from the first job when the caller has none.
  */
 export async function recordRunPurpose(text: string, toolRequestId: string, history: string | undefined, ctx: GalaxyContext, waitMs = WAIT_MS,
-  later?: (signal: AbortSignal) => GalaxyContext | undefined, careful = false): Promise<number | null> {
+  later?: (signal: AbortSignal) => GalaxyContext | undefined): Promise<number | null> {
+  try { return await runPass(text, toolRequestId, history, ctx, Date.now() + waitMs, later, false, { datasets: new Set(), collections: new Set() }); }
+  catch { return null; }
+}
+
+/** One pass at a run's note. Throws TryLater when Galaxy could not answer for now. */
+async function runPass(text: string, toolRequestId: string, history: string | undefined, ctx: GalaxyContext, deadline: number,
+  later: ((signal: AbortSignal) => GalaxyContext | undefined) | undefined, careful: boolean, noted: Noted): Promise<number | null> {
   try {
-    const created = await jobsCreated(ctx, toolRequestId, Date.now() + waitMs, careful ? MAX_POPULATE_POLL_MS : MAX_POLL_MS);
+    const created = await jobsCreated(ctx, toolRequestId, deadline, careful);
     if (created !== "ready") return created === "late" ? null : 0;
-    const noted = await noteOutputs(text, toolRequestId, history, ctx, careful);
-    if (noted === undefined) return 0;
-    if (later !== undefined && noted.unpopulated.length) {
-      void recordPurposeOnPopulated(text, noted.historyId, noted.unpopulated, later, POPULATE_MS, MAX_DATASETS - noted.noted.size, noted.noted);
+    const result = await noteOutputs(text, toolRequestId, history, ctx, careful, noted);
+    if (result === undefined) return 0;
+    if (later !== undefined && result.unpopulated.length) {
+      // After the reply the watch shares the run's deadline; at submission it gets its own.
+      const waitMs = careful ? Math.max(0, deadline - Date.now()) : POPULATE_MS;
+      void recordPurposeOnPopulated(text, result.historyId, result.unpopulated, later, waitMs, MAX_DATASETS - noted.datasets.size, noted.datasets);
     }
-    return noted.annotated;
-  } catch {
-    // Galaxy could not show the request for now, or the access lapsed: tried again after the reply.
-    if (ctx.signal?.aborted) return 0;
-    if (careful) throw new TryLater();
-    return null;
+    return result.annotated;
+  } catch (error) {
+    if (error instanceof TryLater && !ctx.signal?.aborted) throw error;
+    return 0;
   }
 }
 
@@ -231,7 +259,7 @@ async function annotateUnnoted(ctx: GalaxyContext, historyId: string, type: "dat
  * later too: a sign-in's Galaxy token can run out minutes before the user's access does, and is
  * renewed with their next request. Removing the site or the access is what ends the watch.
  */
-const outcome = (status: number) => status === 401 || status === 403 || passing(status) ? "retry" as const : "left" as const;
+const outcome = (status: number) => retryable(status) ? "retry" as const : "left" as const;
 
 /**
  * Annotate the datasets of output collections Galaxy fills only when their job finishes, as each
@@ -320,10 +348,13 @@ export async function recordRunPurposeLater(text: string, toolRequestId: string,
   const signal = AbortSignal.timeout(waitMs + 60_000);
   const ctx = liveContext(contextFor, signal);
   const deadline = Date.now() + waitMs;
+  const noted: Noted = { datasets: new Set(), collections: new Set() };
   try {
     for (let poll = POLL_MS; ; poll = Math.min(poll * 2, MAX_POPULATE_POLL_MS)) {
-      try { return await recordRunPurpose(text, toolRequestId, history, ctx, deadline - Date.now(), contextFor, true); }
-      catch (error) { if (!(error instanceof TryLater)) return 0; }
+      try {
+        const result = await runPass(text, toolRequestId, history, ctx, deadline, contextFor, true, noted);
+        return result === null ? null : noted.datasets.size + noted.collections.size;
+      } catch (error) { if (!(error instanceof TryLater)) return 0; }
       if (Date.now() + poll > deadline) return null;
       await pause(poll, signal);
     }
