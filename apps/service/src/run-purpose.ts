@@ -33,8 +33,12 @@ const WAIT_MS = 10_000;
 export const LATER_MS = 15 * 60_000;
 const POLL_MS = 500;
 const MAX_POLL_MS = 15_000;
-/** How long the datasets a finished job adds to an output collection are waited for. */
-export const POPULATE_MS = 6 * 60 * 60_000;
+/**
+ * How long the datasets a finished job adds to an output collection are waited for. Long enough
+ * for a long job, and for a user who left to come back the next day: the wait pauses while the
+ * user has no current access and resumes with their next request.
+ */
+export const POPULATE_MS = 24 * 60 * 60_000;
 const MAX_POPULATE_POLL_MS = 60_000;
 
 const pause = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, reject) => {
