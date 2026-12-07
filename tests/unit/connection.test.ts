@@ -103,9 +103,9 @@ describe("access for work after the reply", () => {
     expect(currentConnection(us!)?.apiKey).toBe("key-1");
     authenticatedGalaxies(signIn("ana", 700, { "usegalaxy.org": "key-2" }));
     expect(currentConnection(us!)?.apiKey).toBe("key-2");
-    // An older token verified late does not bring back what it held.
-    authenticatedGalaxies(signIn("ana", 650, { "usegalaxy.org": "key-1" }));
-    expect(currentConnection(us!)?.apiKey).toBe("key-2");
+    // The broker hands out the current credentials whichever token is checked, so the latest check wins.
+    authenticatedGalaxies(signIn("ana", 650, { "usegalaxy.org": "key-3" }));
+    expect(currentConnection(us!)?.apiKey).toBe("key-3");
     authenticatedGalaxies(signIn("ana", 800, { "usegalaxy.eu": "key-eu" }));
     expect(currentConnection(us!)).toBeUndefined();
 

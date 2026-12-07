@@ -36,7 +36,7 @@ export function authenticatedGalaxies(authInfo: AuthInfo): GalaxyConnection[] {
 }
 
 /**
- * The sites of each identity's latest verified access token, so work that outlives the request
+ * The sites in each identity's latest verified access token, so work that outlives the request
  * that started it uses the access the user has now, not the access they had then.
  */
 const latestSignIns = new Map<string, { connections: GalaxyConnection[]; expiresAt: number }>();
@@ -48,8 +48,10 @@ function rememberSignIn(authInfo: AuthInfo, connections: GalaxyConnection[]): vo
   const now = Date.now();
   for (const [key, value] of latestSignIns) if (value.expiresAt <= now) latestSignIns.delete(key);
   const key = `${authInfo.clientId}\n${subject}`;
-  const expiresAt = authInfo.expiresAt * 1000;
-  if ((latestSignIns.get(key)?.expiresAt ?? 0) <= expiresAt) latestSignIns.set(key, { connections, expiresAt });
+  // The broker hands out the current credentials on every check, whichever token is checked, so
+  // the latest check wins; access lasts while any checked token does.
+  const expiresAt = Math.max(authInfo.expiresAt * 1000, latestSignIns.get(key)?.expiresAt ?? 0);
+  latestSignIns.set(key, { connections, expiresAt });
   for (const connection of connections) signInOf.set(connection, key);
 }
 
