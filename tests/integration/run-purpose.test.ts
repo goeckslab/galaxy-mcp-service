@@ -356,11 +356,15 @@ it("stops waiting for a collection's datasets when its job fails or at the deadl
   expect(await recordPurposeOnPopulated("Capped", "h1", ["c2"], contextFor(capped), 5_000, undefined, 1)).toBe(1);
   expect([...capped.annotations.keys()]).toEqual(["datasets/c2-part1"]);
 
-  // A note another pass of the run is writing holds its place under the cap.
+  // A note another pass of the run is writing holds its place under the cap, and frees it if left.
   const shared = galaxy({ split: ["ok"] });
   const elsewhere = { noted: new Set<string>(), left: new Set<string>(), writing: new Set(["j0-html"]) };
-  expect(await recordPurposeOnPopulated("Shared", "h1", ["c2"], contextFor(shared), 5_000, elsewhere, 2)).toBe(1);
-  expect([...shared.annotations.keys()]).toEqual(["datasets/c2-part1"]);
+  const watched = recordPurposeOnPopulated("Shared", "h1", ["c2"], contextFor(shared), 10_000, elsewhere, 2);
+  await expect.poll(() => shared.annotations.has("datasets/c2-part1")).toBe(true);
+  expect(shared.annotations.has("datasets/c2-part2")).toBe(false);
+  elsewhere.writing.delete("j0-html");
+  elsewhere.left.add("j0-html");
+  expect(await watched).toBe(2);
 }, 30_000);
 
 it("hands the note to after the reply when Galaxy cannot show the run for now", async () => {

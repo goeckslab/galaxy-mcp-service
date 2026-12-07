@@ -171,7 +171,8 @@ async function noteOutputs(text: string, toolRequestId: string, history: string 
   };
   // The collection watch may be noting datasets meanwhile, so the cap is checked before each one.
   for (const id of datasets) {
-    if (full(progress.datasets, MAX_DATASETS)) break;
+    // A place held by a write that may yet fail is tried again on the next pass.
+    if (full(progress.datasets, MAX_DATASETS)) { again ||= progress.datasets.noted.size < MAX_DATASETS; break; }
     if (!settled(progress.datasets, id)) await save("dataset", id);
   }
   for (const id of collections) if (!settled(progress.collections, id)) await save("dataset_collection", id);
@@ -310,7 +311,7 @@ export async function recordPurposeOnPopulated(text: string, historyId: string, 
     // Galaxy may report the jobs stopped a moment before it adds their datasets, so an unfilled
     // collection is given up on only when its jobs are seen stopped twice in a row.
     const stopped = new Set<string>();
-    for (let poll = POLL_MS; waiting.size && !full(datasets, cap); poll = Math.min(poll * 2, MAX_POPULATE_POLL_MS)) {
+    for (let poll = POLL_MS; waiting.size && datasets.noted.size < cap; poll = Math.min(poll * 2, MAX_POPULATE_POLL_MS)) {
       if (Date.now() + poll > deadline) break;
       await pause(poll, signal);
       if (contextFor(signal) === undefined) continue;
@@ -332,7 +333,7 @@ export async function recordPurposeOnPopulated(text: string, historyId: string, 
           collectDatasets(data.elements, held);
           let retry = false;
           for (const dataset of held) {
-            if (full(datasets, cap)) break;
+            if (full(datasets, cap)) { retry = true; break; }
             if (settled(datasets, dataset)) continue;
             const result = await settle(datasets, dataset, () => annotateUnnoted(ctx, historyId, "dataset", dataset, text));
             if (result === "retry") retry = true;
