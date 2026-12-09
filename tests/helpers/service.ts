@@ -21,7 +21,7 @@ export function modernRequest(method: string, params: Record<string, unknown> = 
   return { body, headers };
 }
 
-export async function startTestService(options: Pick<AppOptions, "auth" | "galaxy" | "publicBaseUrl"> = {}) {
+export async function startTestService(options: Pick<AppOptions, "auth" | "galaxy" | "publicBaseUrl" | "usage"> = {}) {
   const logs: string[] = [];
   const service = createApp({ ...options, host: "127.0.0.1", log: (line) => logs.push(line) });
   const server = service.app.listen(0, "127.0.0.1");

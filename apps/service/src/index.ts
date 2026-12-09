@@ -1,5 +1,6 @@
 import { createApp } from "./app.js";
 import { loadUniversalAuth } from "./auth.js";
+import { createUsage } from "./usage.js";
 
 const host = process.env.HOST ?? "127.0.0.1";
 const port = Number(process.env.PORT ?? "8080");
@@ -35,6 +36,12 @@ if (universalCount > 0 && publicBaseUrl === undefined) {
   throw new Error("PUBLIC_BASE_URL is required in Universal OAuth mode");
 }
 
+// Usage counts are optional; both settings or neither. The key is base64, at least 32 bytes.
+const usageDir = process.env.USAGE_DIR?.trim() || undefined;
+const usageKey = process.env.USAGE_HASH_KEY?.trim() || undefined;
+if ((usageDir === undefined) !== (usageKey === undefined)) throw new Error("USAGE_DIR and USAGE_HASH_KEY must be set together");
+const usage = usageDir && usageKey ? createUsage(usageDir, Buffer.from(usageKey, "base64")) : undefined;
+
 const auth =
   universalCount > 0
     ? await loadUniversalAuth({
@@ -51,6 +58,7 @@ const service = createApp({
   ...(auth && { auth }),
   ...(galaxyUrl && galaxyApiKey && { galaxy: { baseUrl: galaxyUrl, apiKey: galaxyApiKey } }),
   ...(publicBaseUrl && { publicBaseUrl }),
+  ...(usage && { usage }),
 });
 
 const httpServer = service.app.listen(port, host, () => {

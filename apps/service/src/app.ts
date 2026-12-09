@@ -18,6 +18,7 @@ import {
 
 import type { UniversalAuth } from "./auth.js";
 import { createGalaxyMcpHandler, type GalaxyConnection } from "./mcp.js";
+import type { Usage } from "./usage.js";
 import { publicPage, publicPageCsp, publicPagePaths } from "./public-pages.js";
 import { startRunEvents } from "./events.js";
 import { galaxyIconPng } from "./brand-icon.js";
@@ -28,6 +29,8 @@ export interface AppOptions {
   host?: string;
   log?: (line: string) => void;
   publicBaseUrl?: string;
+  /** Tool-call and user counts; see usage.ts. */
+  usage?: Usage;
 }
 
 function allowedHostnames(publicBaseUrl?: string): string[] {
@@ -83,6 +86,7 @@ export function createApp(options: AppOptions = {}) {
     options.auth?.createManagementLink,
     options.auth?.eventRequest,
     options.auth && new URL(options.auth.oauthMetadata.issuer).origin,
+    options.usage,
   );
   const nodeHandler = toNodeHandler({
     async fetch(request, handlerOptions) {
@@ -236,6 +240,7 @@ export function createApp(options: AppOptions = {}) {
     mcpHandler,
     async close(): Promise<void> {
       await stopEvents?.();
+      options.usage?.stop();
       await mcpHandler.close();
     },
   };

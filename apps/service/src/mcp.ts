@@ -26,6 +26,7 @@ import { registerRunEvents } from "./events.js";
 import type { EventRequest } from "@galaxy-mcp-service/protocol";
 import { toolTitles } from "./tool-titles.js";
 import { toolRequestOperations } from "./tool-requests.js";
+import type { Usage } from "./usage.js";
 
 export type { GalaxyConnection } from "./galaxy-connection.js";
 
@@ -643,6 +644,24 @@ function acceptSnakeCaseNames(server: McpServer): void {
   }) as McpServer["registerTool"];
 }
 
+/** Counts every tool call, after it ends, by whether it succeeded. See usage.ts for what is kept. */
+function countToolCalls(server: McpServer, count: (tool: string, args: Record<string, unknown> | undefined, ok: boolean) => void): void {
+  const register = server.registerTool.bind(server) as (name: string, config: { inputSchema?: unknown }, handler: ToolHandler) => unknown;
+  server.registerTool = ((name: string, config: { inputSchema?: unknown }, handler: ToolHandler) =>
+    register(name, config, async (args, ctx) => {
+      // A tool without an input schema is handed only the request context.
+      const input = config.inputSchema === undefined ? undefined : args;
+      try {
+        const result = await handler(args, ctx);
+        count(name, input, result.isError !== true);
+        return result;
+      } catch (error) {
+        count(name, input, false);
+        throw error;
+      }
+    })) as McpServer["registerTool"];
+}
+
 function registerGalaxyOperation(server: McpServer, operation: AnyOperation, connections: GalaxyConnection[], name = operation.name): void {
   const readOnly = operation.readOnly !== false;
   const rendersHistoryContents = name === "show_history";
@@ -687,6 +706,7 @@ export function createGalaxyMcpHandler(
   createManagementLink?: (token: string, signal?: AbortSignal) => Promise<{ url: string; expiresIn: number }>,
   eventRequest?: EventRequest,
   authOrigin?: string,
+  usage?: Usage,
 ): McpHttpHandler {
   return createMcpHandler(
     ({ authInfo }) => {
@@ -700,6 +720,16 @@ export function createGalaxyMcpHandler(
       });
       acceptSnakeCaseNames(server);
       useToolTitles(server);
+      const subject = authInfo?.extra?.subject;
+      if (usage !== undefined && authInfo !== undefined && typeof subject === "string") {
+        // The site a call went to: a connected one it named, or the only one. Never free text.
+        const sites = new Set(connections.map(connection => connectionSource(connection).instance));
+        const only = connections.length === 1 ? [...sites][0]! : "";
+        countToolCalls(server, (tool, args, ok) => usage.record({
+          subject, client: authInfo.clientId, tool, ok,
+          site: args?.instance === undefined ? only : typeof args.instance === "string" && sites.has(args.instance) ? args.instance : "",
+        }));
+      }
 
       registerHistorySummaryResource(server, uiDomain, authOrigin, [...new Set(connections.map(connection => new URL(connection.baseUrl).origin))]);
       server.registerTool("get_galaxy_connections", {

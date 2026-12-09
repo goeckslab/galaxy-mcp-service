@@ -1,5 +1,9 @@
+import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, it } from "vitest";
 import { loadUniversalAuth } from "../../apps/service/src/auth.js";
+import { createUsage } from "../../apps/service/src/usage.js";
 import { modernRequest, startTestService } from "../helpers/service.js";
 
 it("routes one authorization concurrently across sites with identical handles and no fallback or credential disclosure", async () => {
@@ -45,7 +49,9 @@ it("routes one authorization concurrently across sites with identical handles an
       throw new Error(`Unexpected fixture route: ${url.pathname}`);
     },
   });
-  const service = await startTestService({ auth });
+  const usageDir = mkdtempSync(join(tmpdir(), "usage-"));
+  const usage = createUsage(usageDir, Buffer.alloc(32, 1));
+  const service = await startTestService({ auth, usage });
   const call = async (name: string, args: Record<string, unknown> = {}) => {
     const request = modernRequest("tools/call", { name, arguments: args });
     request.headers.set("authorization", "Bearer fixture-bundle-token");
@@ -100,5 +106,18 @@ it("routes one authorization concurrently across sites with identical handles an
       if (name === "get_dataset_text") expect(pair.map(value => value.text)).toEqual(["us numerical evidence", "eu numerical evidence"]);
     }
     expect(service.logs.join("\n")).not.toMatch(/fixture-(us|eu)-key|fixture-bundle-token/);
-  } finally { await service.stop(); }
+    // Every call is counted under the site it reached; a site the model made up is not recorded.
+    const [day] = readdirSync(join(usageDir, "calls"));
+    const counted = readFileSync(join(usageDir, "calls", day!), "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line));
+    const bySite = (entries: { site: string }[]) => entries.map(entry => JSON.stringify(entry)).sort();
+    expect(bySite(counted.filter(entry => entry.tool === "get_histories"))).toEqual(bySite([
+      ...Array(3).fill({ tool: "get_histories", client: "client", site: "", ok: false }),
+      { tool: "get_histories", client: "client", site: "us", ok: true },
+      { tool: "get_histories", client: "client", site: "eu", ok: true },
+    ]));
+    expect(new Set(counted.map(entry => entry.site))).toEqual(new Set(["", "us", "eu"]));
+    expect(readdirSync(join(usageDir, "active")).sort()).toEqual([`day-${day!.slice(0, 10)}.txt`, `month-${day!.slice(0, 7)}.txt`]);
+    expect(readFileSync(join(usageDir, "active", `day-${day!.slice(0, 10)}.txt`), "utf8").trim().split("\n")).toHaveLength(1);
+    expect(JSON.stringify(readdirSync(usageDir, { recursive: true })) + readFileSync(join(usageDir, "active", `day-${day!.slice(0, 10)}.txt`), "utf8")).not.toContain("bundle-owner");
+  } finally { usage.stop(); await service.stop(); }
 });
