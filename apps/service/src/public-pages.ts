@@ -41,7 +41,9 @@ h1,h2{font-family:var(--display);text-wrap:balance}
 .ui li{display:flex;align-items:center;gap:12px;padding:7px 4px;border-bottom:1px solid var(--line)}
 .kind{display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:8px;background:var(--row);color:var(--secondary);font:600 .58rem/1 var(--mono);text-transform:uppercase}
 .ui .name{flex:1;min-width:0;overflow:hidden;font-size:.84rem;font-weight:550;text-overflow:ellipsis;white-space:nowrap}.ui .meta{flex:none;color:var(--secondary);font-size:.7rem;line-height:1.3;text-align:right}
-.ok{color:var(--success);font-weight:600}.busy{color:var(--busy);font-weight:600}.wait{color:var(--secondary);font-weight:600}
+.ok{color:var(--success);font-weight:600}.busy{color:var(--busy);font-weight:600}
+.busy::before{content:"";display:inline-block;width:6px;height:6px;margin-right:5px;border-radius:50%;background:currentColor;vertical-align:.1em;animation:pulse 1.6s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.25}}@media(prefers-reduced-motion:reduce){.busy::before{animation:none}}.wait{color:var(--secondary);font-weight:600}
 section{padding-block:72px 0}
 .section-head{max-width:34em;margin:0 auto 36px;text-align:center}
 h2{margin:0;font-size:clamp(1.8rem,3.6vw,2.5rem);font-weight:700;letter-spacing:-.035em;line-height:1.1}
@@ -50,8 +52,9 @@ h2{margin:0;font-size:clamp(1.8rem,3.6vw,2.5rem);font-weight:700;letter-spacing:
 .tile{display:flex;flex-direction:column;gap:18px;min-width:0;padding:24px;border-radius:22px;background:var(--surface);border:1px solid var(--line)}
 .tile h3{margin:0;font-size:1.06rem;font-weight:600;letter-spacing:-.02em}.tile p{margin:4px 0 0;color:var(--secondary);font-size:.9rem}
 .tile .ui{margin-top:auto;padding:0;border:0;box-shadow:none;background:none}.tile .ui ul{margin:0}
-.scores{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:auto}
-.score{padding:12px 6px;border-radius:12px;background:color-mix(in srgb,currentColor 8%,transparent);text-align:center}
+.scores{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.report header{padding:0 4px}
+.score{padding:16px 6px;border-radius:12px;background:color-mix(in srgb,currentColor 8%,transparent);text-align:center}
 .score strong{display:block;font-size:1.35rem;letter-spacing:-.02em}.score span{font-size:.64rem;font-weight:650;letter-spacing:.06em;text-transform:uppercase}
 .pass{color:var(--success)}.warn{color:var(--orange)}.fail{color:var(--danger)}
 .setup{padding:8px;border-radius:24px}
@@ -100,7 +103,7 @@ const pages = {
 <article class="tile"><div><h3>Run tools and workflows</h3><p>On Galaxy, with your account.</p></div>
 <div class="card ui"><ul><li><span class="kind">job</span><span class="name">STAR</span><span class="meta"><span class="ok">ok</span></span></li><li><span class="kind">job</span><span class="name">featureCounts</span><span class="meta"><span class="busy">running</span></span></li><li><span class="kind">job</span><span class="name">DESeq2</span><span class="meta"><span class="wait">queued</span></span></li></ul></div></article>
 <article class="tile"><div><h3>Read the results</h3><p>Reports as interactive cards.</p></div>
-<div class="scores"><div class="score pass"><strong>12</strong><span>Pass</span></div><div class="score warn"><strong>2</strong><span>Warn</span></div><div class="score fail"><strong>0</strong><span>Fail</span></div></div></article></div></section>
+<div class="card ui report"><header><div class="who"><span class="kind">qc</span><div><h3>FastQC report</h3><div class="site">reads_R1.fastq.gz</div></div></div></header><div class="scores"><div class="score pass"><strong>9</strong><span>Pass</span></div><div class="score warn"><strong>2</strong><span>Warn</span></div><div class="score fail"><strong>0</strong><span>Fail</span></div></div></div></article></div></section>
 <section id="install" aria-labelledby="install-title"><div class="section-head"><h2 id="install-title">Set up in a minute.</h2><p>Install the plugin, sign in, ask.</p></div>
 <div class="card setup"><div class="seg" role="radiogroup" aria-label="Your app"><input type="radio" name="client" id="c-claude" checked><label for="c-claude">Claude</label><input type="radio" name="client" id="c-code"><label for="c-code">Claude Code</label><input type="radio" name="client" id="c-codex"><label for="c-codex">Codex</label><input type="radio" name="client" id="c-chatgpt"><label for="c-chatgpt">ChatGPT</label><input type="radio" name="client" id="c-grok"><label for="c-grok">Grok</label><input type="radio" name="client" id="c-other"><label for="c-other">Other</label></div>
 <div class="panel p-claude"><ol><li>Click <strong>Customize</strong>, then <strong>Plugins → Add → Add marketplace</strong>.</li><li>Enter <code>galaxyproject/galaxy-hosted-plugin</code>, click <strong>Sync</strong>, then <strong>Add</strong> next to Galaxy.</li><li>Connect Galaxy in the plugin's <strong>Connectors</strong> tab.</li></ol></div>
