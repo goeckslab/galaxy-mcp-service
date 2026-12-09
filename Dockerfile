@@ -37,6 +37,8 @@ COPY --chown=node:node --from=build /app/apps/service/src/report-reader.py apps/
 COPY --chown=node:node --from=build /app/apps/service/src/conversation-demo.webp /app/apps/service/src/conversation-still.webp apps/service/dist/
 COPY --chown=node:node --from=build /app/apps/broker/dist apps/broker/dist
 COPY --chown=node:node --from=build /app/packages/protocol/dist packages/protocol/dist
+# Where the service keeps its usage counts (USAGE_DIR); a mounted volume takes this owner.
+RUN mkdir usage
 
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \

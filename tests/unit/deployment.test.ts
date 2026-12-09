@@ -51,6 +51,12 @@ describe("AWS deployment boundary", () => {
     for (const key of ["BROKER_PREVIOUS_ENCRYPTION_KEYS", "BROKER_LOOKUP_KEY"]) expect(broker.environment[key]).toBe(`\${${key}:-}`);
     for (const sidecar of [proxy, postgres]) expect(sidecar.image).toMatch(/@sha256:[a-f0-9]{64}$/);
     expect(postgres.volumes).toEqual(["postgres-data:/var/lib/postgresql/data"]);
+    // Usage counts live on their own volume, shared by both MCP hostnames through extends, with a
+    // key that must persist: a new key would count every returning user as new.
+    expect(mcp.volumes).toEqual(["usage-data:/app/usage"]);
+    expect(mcp.environment.USAGE_DIR).toBe("/app/usage");
+    expect(mcp.environment.USAGE_HASH_KEY).toBe("${USAGE_HASH_KEY:?Set the persistent usage hash key}");
+    expect(broker).not.toHaveProperty("volumes");
     const proxyConfig = readFileSync(new URL("../../deploy/Caddyfile", import.meta.url), "utf8");
     expect(proxyConfig).toContain("admin off");
     expect(proxyConfig).toContain("exclude http.log.error");

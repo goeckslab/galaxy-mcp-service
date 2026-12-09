@@ -17,6 +17,7 @@ Create an owner-only `data/lightsail.env` using the deployment's secret-custody 
 - `GALAXY_MCP_IMAGE`: a unique local release tag built from the repository's Dockerfile on the target architecture, or an already-loaded digest-pinned image. Both application containers use that exact image; Compose will not pull a replacement.
 - `POSTGRES_PASSWORD`: a persistent cryptographically random password of at least 32 characters using only URL-safe letters, digits, `_` and `-` because it is also part of the broker database URL.
 - `BROKER_ENCRYPTION_KEY`, `BROKER_COOKIE_KEYS_JSON`, `BROKER_JWKS_JSON`, `BROKER_RESOURCE_CLIENT_SECRET`, `BROKER_CLIENTS_JSON` and `GALAXY_INSTANCES_JSON`: the persistent secrets, actual provider registrations and approved instance map described in the [broker guide](broker.md). Single-quote JSON values in the env file. There is no shared Galaxy key and no example callback registered automatically.
+- `USAGE_HASH_KEY`: a persistent random key of at least 32 bytes, base64-encoded, for example from `openssl rand -base64 48`. The MCP containers use it to count users without storing who they are (see the privacy notice). Keep and back it up like the broker keys: with a new key, every returning user counts as new. Counts live in the `usage-data` volume; read them with `sudo python3 -B deploy/usage-report.py /var/lib/docker/volumes/galaxy-mcp_usage-data/_data`, which prints numbers only.
 
 From the repository root, after these inputs and approvals are in place:
 
