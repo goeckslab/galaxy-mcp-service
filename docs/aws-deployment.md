@@ -1,6 +1,6 @@
 # AWS deployment
 
-For operators deploying or updating the service on AWS. End users install the [Galaxy plugin](https://github.com/goeckslab/galaxy-plugin) instead. Choose one hosting topology below; for an existing Lightsail installation, go directly to [Routine MCP updates](#routine-mcp-updates). Configure persistent secrets and OAuth clients using the [broker guide](broker.md).
+For operators deploying or updating the service on AWS. End users install the [Galaxy plugin](https://github.com/galaxyproject/galaxy-hosted-plugin) instead. Choose one hosting topology below; for an existing Lightsail installation, go directly to [Routine MCP updates](#routine-mcp-updates). Configure persistent secrets and OAuth clients using the [broker guide](broker.md).
 
 ## Low-cost single-server option
 

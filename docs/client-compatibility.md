@@ -27,7 +27,7 @@ The service suites cover schemas, annotations, redaction, paging, report extract
 
 ## Live acceptance
 
-Client-specific results and the acceptance procedure have one owner: `docs/client-validation.md` in the Galaxy plugin source repository. Refer to that dated matrix before describing a provider as supported. The [public Galaxy plugin repository](https://github.com/goeckslab/galaxy-plugin) supplies user installation instructions, not the private test evidence.
+Client-specific results and the acceptance procedure have one owner: `docs/client-validation.md` in the Galaxy plugin source repository. Refer to that dated matrix before describing a provider as supported. The [public Galaxy plugin repository](https://github.com/galaxyproject/galaxy-hosted-plugin) supplies user installation instructions, not the private test evidence.
 
 For service releases, additionally follow the [AWS post-deployment checks](aws-deployment.md): HTTPS, anonymous-access rejection, registered OAuth callbacks, independent-user/site isolation, revocation and restart recovery. A healthy container or passing local suite does not establish those outcomes.
 

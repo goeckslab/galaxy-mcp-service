@@ -2,7 +2,7 @@
 
 The broker is a separate OAuth authorization server for the Galaxy MCP service. It lets a user authorize one or more approved Galaxy servers with their own server-specific API keys. The AI client receives opaque OAuth tokens, not Galaxy keys. The MCP resource server retrieves the authorized credentials through authenticated token introspection.
 
-This guide is for operators configuring or maintaining the authorization service. It owns the credential, consent and token contracts; use the [AWS guide](aws-deployment.md) for infrastructure and release commands. Users connecting an account should use the [Galaxy plugin installation guide](https://github.com/goeckslab/galaxy-plugin).
+This guide is for operators configuring or maintaining the authorization service. It owns the credential, consent and token contracts; use the [AWS guide](aws-deployment.md) for infrastructure and release commands. Users connecting an account should use the [Galaxy plugin installation guide](https://github.com/galaxyproject/galaxy-hosted-plugin).
 
 The implementation uses pinned `oidc-provider` for OAuth and PostgreSQL for durable state. The Lightsail stack runs the broker alongside MCP; the alternative ECS resource-server template does not deploy it. A new deployment needs HTTPS, a durable database, protected persistent secrets, registered clients and published operator/privacy information.
 
@@ -112,7 +112,7 @@ Then authenticate Galaxy in Claude Code's `/mcp` menu. The earlier `galaxy-claud
 
 **Google Antigravity** (App, IDE and CLI) uses its published identity automatically: add the server with only its URL, for example `{"mcpServers":{"galaxy":{"serverUrl":"https://mcp.galaxyproject.org/mcp"}}}` in `mcp_config.json`, then choose **Authenticate** for it. After Galaxy consent, Antigravity's callback page shows an authorization code to paste back into Antigravity. See [Antigravity MCP authentication](https://antigravity.google/docs/mcp).
 
-**Grok Build** uses the plugin's native HTTP connection with the separate `galaxy-grok-build` public native registration. No local connection adapter is required. Its consent page identifies Grok Build, not Claude Code. The CLI and Grok.com have separate client IDs and grants. See the [Grok Build installation guide](https://github.com/goeckslab/galaxy-plugin/blob/main/docs/grok.md).
+**Grok Build** uses the plugin's native HTTP connection with the separate `galaxy-grok-build` public native registration. No local connection adapter is required. Its consent page identifies Grok Build, not Claude Code. The CLI and Grok.com have separate client IDs and grants. See the [Grok Build installation guide](https://github.com/galaxyproject/galaxy-hosted-plugin/blob/main/docs/grok.md).
 
 Gemini CLI support is not a claim that the Gemini consumer chat can use this configuration. Similarly, local clients may use different model providers without needing a separate registration for each model. Interactive cards additionally require an MCP Apps renderer; native tool connectivity alone does not guarantee cards or a ChatGPT-style Workspace.
 
