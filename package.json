@@ -10,7 +10,7 @@
   },
   "scripts": {
     "check": "pnpm lint && pnpm typecheck && pnpm test",
-    "build": "tsc -b && cp apps/service/src/report-reader.py apps/service/dist/report-reader.py",
+    "build": "tsc -b && cp apps/service/src/report-reader.py apps/service/src/conversation-demo.webp apps/service/src/conversation-still.webp apps/service/dist/",
     "predev": "pnpm build",
     "dev": "pnpm --filter @galaxy-mcp-service/service dev",
     "lint": "eslint .",

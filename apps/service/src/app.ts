@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import express, { type ErrorRequestHandler, type Request, type RequestHandler } from "express";
 import {
   createMcpExpressApp,
@@ -131,6 +132,13 @@ export function createApp(options: AppOptions = {}) {
   app.get(["/favicon.ico", "/favicon.png"], (_req, res) => {
     res.set({ "Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff" }).type("png").send(galaxyIconPng);
   });
+
+  for (const name of ["conversation-demo.webp", "conversation-still.webp"]) {
+    const image = readFileSync(new URL(`./${name}`, import.meta.url));
+    app.get(`/${name}`, (_req, res) => {
+      res.set({ "Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff" }).type("webp").send(image);
+    });
+  }
 
   app.get(publicPagePaths, (req, res) => {
     const page = publicPage(req.path);

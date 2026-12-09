@@ -50,7 +50,15 @@ describe("HTTP MCP service", () => {
     const [ico, png] = await Promise.all(icons.map(async icon => Buffer.from(await icon.arrayBuffer())));
     expect(ico!.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
     expect(ico).toEqual(png);
+    for (const image of ["/conversation-demo.webp", "/conversation-still.webp"]) {
+      const response = await fetch(`${baseUrl}${image}`);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toBe("image/webp");
+      expect(Buffer.from(await response.arrayBuffer()).subarray(8, 12).toString()).toBe("WEBP");
+    }
     const home = await (await fetch(`${baseUrl}/`)).text();
+    expect(home).toContain('<img src="/conversation-demo.webp"');
+    expect(home).toContain('srcset="/conversation-still.webp" media="(prefers-reduced-motion: reduce)"');
     expect(home).toContain('href="https://usegalaxy.org.au"');
     expect(home).toContain('href="https://usegalaxy.fr"');
     expect(home).toContain('href="https://usegalaxy.ca"');

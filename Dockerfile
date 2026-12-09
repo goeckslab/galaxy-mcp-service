@@ -34,6 +34,7 @@ RUN pnpm install --prod --frozen-lockfile
 
 COPY --chown=node:node --from=build /app/apps/service/dist apps/service/dist
 COPY --chown=node:node --from=build /app/apps/service/src/report-reader.py apps/service/dist/report-reader.py
+COPY --chown=node:node --from=build /app/apps/service/src/conversation-demo.webp /app/apps/service/src/conversation-still.webp apps/service/dist/
 COPY --chown=node:node --from=build /app/apps/broker/dist apps/broker/dist
 COPY --chown=node:node --from=build /app/packages/protocol/dist packages/protocol/dist
 

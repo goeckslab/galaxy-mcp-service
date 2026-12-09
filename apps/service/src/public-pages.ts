@@ -14,7 +14,7 @@ const styles = `
 body{margin:0;color:var(--text);background:radial-gradient(1100px 520px at 50% -140px,var(--glow),transparent 70%) no-repeat,var(--page);line-height:1.5;-webkit-font-smoothing:antialiased;font-size:17px}
 a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:3px}
 :focus-visible{outline:2px solid var(--link);outline-offset:3px;border-radius:8px}
-.wrap{max-width:1040px;margin:0 auto;padding-inline:max(22px,env(safe-area-inset-left)) max(22px,env(safe-area-inset-right))}
+.wrap{max-width:920px;margin:0 auto;padding-inline:max(22px,env(safe-area-inset-left)) max(22px,env(safe-area-inset-right))}
 .skip{position:absolute;left:12px;top:-80px;padding:10px 14px;border-radius:10px;background:var(--surface);color:var(--text)}.skip:focus{top:12px}
 .bar{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding-block:16px}
 .brand{display:flex;align-items:center;gap:10px;color:var(--text);font-size:.94rem;font-weight:600;letter-spacing:-.01em}.brand:hover{text-decoration:none}
@@ -31,6 +31,7 @@ h1,h2{font-family:var(--display);text-wrap:balance}
 .button.plain:hover{text-decoration:underline}
 .clients-line{margin:22px 0 0;color:var(--tertiary);font-size:.8rem;letter-spacing:.01em}
 .stage{max-width:640px;margin:56px auto 0;padding:22px;border:1px solid var(--line);border-radius:24px;background:color-mix(in srgb,var(--surface) 70%,transparent);box-shadow:var(--shadow);text-align:left}
+.demo{max-width:none;padding:10px;border-radius:22px}.demo picture,.demo img{display:block;width:100%;height:auto;border-radius:14px}
 .ask{width:fit-content;max-width:80%;margin:0 0 14px auto;padding:9px 15px;border-radius:18px;background:var(--raised);font-size:.92rem}
 .reply{margin:0 0 12px;color:var(--secondary);font-size:.9rem}
 .card{border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:0 1px 2px light-dark(rgba(0,0,0,.04),rgba(0,0,0,.3))}
@@ -92,11 +93,7 @@ const pages = {
 <p class="lead">Browse histories, run tools and read results from your AI chat. Jobs run on your Galaxy site.</p>
 <div class="actions"><a class="button primary" href="#install">Get started</a><a class="button plain" href="https://github.com/galaxyproject/galaxy-hosted-plugin">View on GitHub ›</a></div>
 <p class="clients-line">Claude · ChatGPT · Codex · Grok</p>
-<div class="stage" aria-label="Example conversation"><p class="ask">Show my recent Galaxy histories</p><p class="reply">Here are your latest histories on usegalaxy.org.</p>
-<div class="card ui"><header><div class="who"><span class="mark"><img src="/favicon.png" alt=""></span><div><h3>Recent histories</h3><div class="site">usegalaxy.org</div></div></div><span class="site">3 of 12</span></header>
-<ul><li><span class="kind">his</span><span class="name">RNA-seq: STAR, featureCounts, DESeq2</span><span class="meta"><span class="ok">ok</span><br>24 datasets</span></li>
-<li><span class="kind">his</span><span class="name">Skin lesion classifier</span><span class="meta"><span class="busy">running</span><br>9 datasets</span></li>
-<li><span class="kind">his</span><span class="name">Variant calling, sample A</span><span class="meta"><span class="ok">ok</span><br>17 datasets</span></li></ul></div></div></section>
+<figure class="stage demo"><picture><source srcset="/conversation-still.webp" media="(prefers-reduced-motion: reduce)"><img src="/conversation-demo.webp" width="1365" height="1230" alt="One conversation in Claude: a request to compare two yeast RNA-seq conditions, then the DESeq2 run status, the Galaxy history, a volcano plot, a heatmap, the annotated results table and a short answer."></picture></figure></section>
 <section aria-labelledby="what"><div class="section-head"><h2 id="what">Everything stays in Galaxy.</h2><p>Your data, tools and jobs. The assistant just does the clicking.</p></div>
 <div class="bento"><article class="tile"><div><h3>Find your work</h3><p>Histories and datasets, by name.</p></div>
 <div class="card ui"><ul><li><span class="kind">fq</span><span class="name">reads_R1.fastq.gz</span><span class="meta"><span class="ok">ok</span></span></li><li><span class="kind">bam</span><span class="name">aligned.bam</span><span class="meta"><span class="ok">ok</span></span></li><li><span class="kind">tsv</span><span class="name">counts.tsv</span><span class="meta"><span class="ok">ok</span></span></li></ul></div></article>
