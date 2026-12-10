@@ -1,6 +1,6 @@
 import { getInvocations, getToolDetails, type GalaxyContext } from "@galaxyproject/galaxy-ops";
 
-import { getToolRequestStatus } from "./tool-requests.js";
+import { getToolRequestStatus, readToolRequest } from "./tool-requests.js";
 
 export type RunKind = "tool" | "workflow";
 export type RunState = "accepted" | "queued" | "running" | "completed" | "failed" | "cancelled" | "empty" | "unknown";
@@ -101,7 +101,7 @@ async function readTool(run: RunStatus, ctx: GalaxyContext): Promise<void> {
   // A new or empty tool request has no job metadata yet. These lookups only improve its label/link.
   try {
     if (!toolId || !run.history_id) {
-      const detail = await ctx.client.GET("/api/tool_requests/{id}", { params: { path: { id: run.id } } });
+      const detail = await readToolRequest(ctx, run.id);
       if (!detail.error && detail.data) {
         toolId ??= text(detail.data.request?.tool_id);
         const requestedHistory = text(detail.data.request?.history_id);

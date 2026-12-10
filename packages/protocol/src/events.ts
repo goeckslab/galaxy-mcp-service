@@ -4,7 +4,7 @@ export const RUN_OUTCOME_EVENT = "galaxy.run.outcome";
 export const eventArguments = z.object({
   instance: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/).describe("An authorized Galaxy routing alias from get_galaxy_connections. Handles belong to this site."),
   kind: z.enum(["tool", "workflow"]),
-  runId: z.string().trim().min(1).max(512).describe("An already submitted tool-request or workflow-invocation handle, not a job or history id."),
+  runId: z.string().trim().min(1).max(4096).describe("An already submitted tool-request or workflow-invocation handle, not a job or history id."),
 }).strict();
 
 export function webhookKey(secret: string): Buffer {
@@ -32,7 +32,7 @@ export const unsubscribeParams = subscribeParams.pick({ name: true, arguments: t
 });
 export const outcomeData = z.object({
   galaxy: z.object({ instance: z.string().max(64), url: z.string().url().max(4096) }).strict(),
-  kind: z.enum(["tool", "workflow"]), run_id: z.string().min(1).max(512), name: z.string().max(512),
+  kind: z.enum(["tool", "workflow"]), run_id: z.string().min(1).max(4096), name: z.string().max(512),
   state: z.enum(["completed", "failed", "cancelled", "empty"]), checked_at: z.string().datetime(),
   history_id: z.string().min(1).max(512).optional(), history_url: z.string().url().max(4096).optional(),
   execution_only: z.literal(true).describe("Execution status only; no scientific-result validation. A detected failure may coexist with running jobs."),

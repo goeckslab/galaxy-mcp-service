@@ -163,7 +163,7 @@ const historyContentsOutput = operationOutput.extend({
 });
 const runStatusInput = z.object({
   kind: z.enum(["tool", "workflow"]).describe("The kind of previously submitted analysis"),
-  runId: z.string().trim().min(1).max(512).describe("The existing tool-request or workflow-invocation handle; never a history or job id"),
+  runId: z.string().trim().min(1).max(4096).describe("The existing tool-request or workflow-invocation handle; never a history or job id"),
 }).strict();
 const runStatusOutput = z.object({
   success: z.boolean(),

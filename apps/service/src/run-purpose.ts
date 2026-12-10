@@ -3,6 +3,7 @@ import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
 import { createRequestGalaxyContext, instanceInput, sourceOutput, withGalaxy, type GalaxyConnection } from "./galaxy-connection.js";
+import { readToolRequest, readToolRequestState } from "./tool-requests.js";
 
 // Galaxy accepts no note when a run is submitted or a history is created. So the reason is
 // written afterwards as an annotation, where it stays visible in Galaxy next to the result:
@@ -92,7 +93,7 @@ async function ask<T extends { error?: unknown; response: Response }>(ctx: Galax
 async function jobsCreated(ctx: GalaxyContext, toolRequestId: string, deadline: number, patient: boolean): Promise<"ready" | "gone" | "late"> {
   for (let poll = POLL_MS; ; poll = Math.min(poll * 2, patient ? MAX_POPULATE_POLL_MS : MAX_POLL_MS)) {
     let state;
-    try { state = await ask(ctx, () => ctx.client.GET("/api/tool_requests/{id}/state", { params: { path: { id: toolRequestId } } })); }
+    try { state = await ask(ctx, () => readToolRequestState(ctx, toolRequestId)); }
     catch (error) { if (!patient || !(error instanceof TryLater)) throw error; }
     if (state !== undefined) {
       if (state.error || state.data == null) return "gone";
@@ -131,7 +132,7 @@ async function settle(items: Settled, id: string, write: () => Promise<"noted" |
  * TryLater when Galaxy could not show the request or its jobs for now.
  */
 async function noteOutputs(text: string, toolRequestId: string, history: string | undefined, ctx: GalaxyContext, careful: boolean, progress: Progress) {
-  const detail = await ask(ctx, () => ctx.client.GET("/api/tool_requests/{id}", { params: { path: { id: toolRequestId } } }));
+  const detail = await ask(ctx, () => readToolRequest(ctx, toolRequestId));
   if (detail.error || !detail.data) return undefined;
   const firstJob = detail.data.jobs[0]?.id;
   const historyId = history ?? (firstJob === undefined ? undefined
