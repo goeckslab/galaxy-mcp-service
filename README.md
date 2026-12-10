@@ -68,11 +68,12 @@ Use the [AWS guide](docs/aws-deployment.md) for first deployment, routine update
 | Histories and datasets | List and inspect histories, datasets, collections and provenance; create histories and upload from HTTP(S) URLs |
 | Tools and workflows | Search installed tools, inspect live input templates, run tools, find/import curated IWC workflows and invoke stored workflows |
 | Existing runs | Observe accepted tool requests and workflow invocations; cancellation requires destructive-action confirmation |
+| User-defined tools | Where the Galaxy allows them for the account, list, read, create, deactivate and run the user's own container tools |
 | Reports | Read bounded text, table, HTML/PDF and image evidence; preview datasets in the same viewer, with Galaxy summaries for unsupported files |
 | Galaxy panel | Browse authorized sites, histories and reports in one manually openable view; optionally open a specific existing run |
 | Run notifications | Opt in to one execution-outcome event for an existing tool request or workflow invocation |
 
-The remote interface does not expose local-path upload/download, collection creation, direct history deletion, unrestricted account management or arbitrary user scripts. Tool availability and Galaxy permissions still depend on the selected instance.
+The remote interface does not expose local-path upload/download, collection creation, direct history deletion or unrestricted account management. User-defined tools run only in containers the Galaxy allows. Tool availability and Galaxy permissions still depend on the selected instance.
 
 ### Site selection and pagination
 

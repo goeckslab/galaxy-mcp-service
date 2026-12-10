@@ -37,6 +37,7 @@ describe("Galaxy tool contract", () => {
       result: {
         tools: Array<{
           name: string;
+          description?: string;
           inputSchema: Record<string, unknown>;
           outputSchema?: Record<string, unknown>;
           annotations: Record<string, boolean>;
@@ -83,7 +84,7 @@ describe("Galaxy tool contract", () => {
       "get_server_info", "search_tools_by_name", "get_tool_details", "get_tool_citations",
       "get_tool_run_examples", "get_tool_input_template", "upload_file_from_url", "run_tool",
       "invoke_workflow", "search_iwc_workflows", "recommend_iwc_workflows",
-      "get_iwc_workflow_details", "import_workflow_from_iwc",
+      "get_iwc_workflow_details", "import_workflow_from_iwc", "run_user_tool",
     ].sort());
     for (const name of ["get_user", "get_histories", "get_history_contents", "show_dataset", "get_dataset_text", "get_dataset_html", "read_dataset_report", "get_run_status", "create_history", "create_collection", "update_purpose", "cancel_workflow_invocation"]) {
       expect(tools.find((tool) => tool.name === name)?.annotations.openWorldHint).toBe(false);
@@ -199,13 +200,22 @@ describe("Galaxy tool contract", () => {
       destructiveHint: true,
       idempotentHint: false,
     });
+    const names = tools.map(({ name }) => name);
+    expect(names.slice(names.indexOf("list_user_tools"), names.indexOf("list_user_tools") + 2)).toEqual(["list_user_tools", "get_user_tool"]);
+    for (const [name, readOnlyHint, destructiveHint] of [
+      ["list_user_tools", true, false], ["get_user_tool", true, false], ["create_user_tool", false, false],
+      ["delete_user_tool", false, true], ["run_user_tool", false, false],
+    ] as const) {
+      expect(tools.find(tool => tool.name === name)?.annotations, name).toMatchObject({ readOnlyHint, destructiveHint });
+    }
+    expect(tools.find(({ name }) => name === "create_user_tool")?.description).toMatch(/confirm with the user/);
   });
 
-  it("does not expose server-filesystem or unrestricted account-management operations", async () => {
+  it("does not expose server-filesystem or direct history-update operations", async () => {
     const response = await postModern(baseUrl, "tools/list");
     const payload = (await response.json()) as { result: { tools: Array<{ name: string }> } };
     const names = payload.result.tools.map(({ name }) => name);
-    for (const forbidden of ["upload_file", "download_dataset", "update_history", "create_user_tool", "delete_user_tool"]) {
+    for (const forbidden of ["upload_file", "download_dataset", "update_history"]) {
       expect(names).not.toContain(forbidden);
     }
   });

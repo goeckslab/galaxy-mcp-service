@@ -46,4 +46,9 @@ export const toolTitles: Readonly<Record<string, string>> = {
   update_purpose: "Update purpose note",
   start_file_upload: "Start file upload",
   finish_file_upload: "Finish file upload",
+  list_user_tools: "List user-defined tools",
+  get_user_tool: "Read user-defined tool",
+  create_user_tool: "Create user-defined tool",
+  delete_user_tool: "Deactivate user-defined tool",
+  run_user_tool: "Run user-defined tool",
 };

@@ -26,6 +26,7 @@ import { registerRunEvents } from "./events.js";
 import type { EventRequest } from "@galaxy-mcp-service/protocol";
 import { toolTitles } from "./tool-titles.js";
 import { toolRequestOperations } from "./tool-requests.js";
+import { getUserToolOp } from "./user-tools.js";
 import type { Usage } from "./usage.js";
 
 export type { GalaxyConnection } from "./galaxy-connection.js";
@@ -57,14 +58,21 @@ const productOperationNames = new Set<string>([
   "recommend_iwc_workflows",
   "get_iwc_workflow_details",
   "import_workflow_from_iwc",
+  "list_user_tools",
+  "get_user_tool",
+  "create_user_tool",
+  "delete_user_tool",
+  "run_user_tool",
 ]);
 
 // run_tool, get_tool_request_status and get_tool_input_template use the tool request API (tool-requests.ts),
-// listed where they always were: the status read right after run_tool.
+// listed where they always were: the status read right after run_tool. get_user_tool, which
+// galaxy-ops 0.1.0 lacks, follows list_user_tools.
 const ownOperations = new Map(toolRequestOperations.map(operation => [operation.name, operation]));
 export const productOperations = allOperations
   .filter(({ name }) => productOperationNames.has(name))
   .flatMap(operation => operation.name === "run_tool" ? [ownOperations.get("run_tool")!, ownOperations.get("get_tool_request_status")!]
+    : operation.name === "list_user_tools" ? [operation, getUserToolOp as unknown as AnyOperation]
     : [ownOperations.get(operation.name) ?? operation]);
 if (productOperations.length !== productOperationNames.size) throw new Error("A configured Galaxy operation is unavailable");
 
@@ -74,8 +82,18 @@ const openWorldOperations = new Set([
   "get_server_info", "search_tools_by_name", "get_tool_details", "get_tool_citations",
   "get_tool_run_examples", "get_tool_input_template", "upload_file_from_url", "run_tool",
   "invoke_workflow", "search_iwc_workflows", "recommend_iwc_workflows",
-  "get_iwc_workflow_details", "import_workflow_from_iwc",
+  "get_iwc_workflow_details", "import_workflow_from_iwc", "run_user_tool",
 ]);
+
+// User-defined tools: what the model needs that the operation summaries leave out.
+const USER_TOOLS_NOTE = " User-defined tools work only where the Galaxy allows them for this account (on usegalaxy.org, a beta users sign up for); if Galaxy refuses, say so and offer an installed tool instead.";
+const userToolDescriptions: Record<string, string> = {
+  list_user_tools: `List the user's own user-defined tools: their uuid, tool id and whether active.${USER_TOOLS_NOTE}`,
+  get_user_tool: "Read one user-defined tool by uuid, with its full representation, for example to fix and recreate it.",
+  create_user_tool: "Create a user-defined tool from a GalaxyUserTool representation: class 'GalaxyUserTool', id, version, name, container (an image the server allows) and shell_command, with its inputs and outputs. Prefer an installed tool when one does the job, and confirm with the user before creating one. Returns the uuid run_user_tool takes." + USER_TOOLS_NOTE,
+  delete_user_tool: "Deactivate one of the user's user-defined tools by uuid. Galaxy keeps it, inactive.",
+  run_user_tool: "Run a user-defined tool by uuid in a history. Inputs are flat, named as in its representation, with datasets as {src:'hda',id}. Returns the started job and outputs; follow them with get_job_details or wait_for_datasets." + USER_TOOLS_NOTE,
+};
 
 const historySummaryInput = z.object({
   limit: z.number().int().min(1).max(20).default(5).describe("At most 20 per call; read more with pagination.next_offset"),
@@ -674,7 +692,7 @@ function registerGalaxyOperation(server: McpServer, operation: AnyOperation, con
           ? "Read a known dataset's metadata and Galaxy-generated peek summary when available. Useful for binary, oversized or specialized datatypes. This is not full-file evidence; use read_dataset_report for supported content or open the original in Galaxy."
           : name === "run_tool" ? `${operation.summary} Give purpose, why, as briefly as makes it clear; it is saved on the outputs.`
             : name === "create_history" ? `${operation.summary} Give purpose, what the history is for, as briefly as makes it clear; it is saved as its annotation.`
-            : operation.summary,
+            : userToolDescriptions[name] ?? operation.summary,
       inputSchema: operationInputSchema(operation, name).extend(instanceInput),
       outputSchema: (operation.name === "get_history_details" ? historyDetailsOutput
         : operation.name === "get_history_contents" ? historyContentsOutput : operationOutput).extend(sourceOutput),
