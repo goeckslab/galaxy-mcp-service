@@ -46,7 +46,6 @@ const productOperationNames = new Set<string>([
   "get_tool_run_examples",
   "get_tool_input_template",
   "run_tool",
-  "get_tool_request_status",
   "get_job_details",
   "list_workflows",
   "get_workflow_details",
@@ -65,14 +64,13 @@ const productOperationNames = new Set<string>([
   "run_user_tool",
 ]);
 
-// run_tool, get_tool_request_status and get_tool_input_template use the tool request API (tool-requests.ts),
-// listed where they always were: the status read right after run_tool. get_user_tool, which
+// run_tool and get_tool_input_template use the tool request API (tool-requests.ts); get_run_status
+// reads what run_tool submits. get_user_tool, which
 // galaxy-ops 0.1.0 lacks, follows list_user_tools.
 const ownOperations = new Map(toolRequestOperations.map(operation => [operation.name, operation]));
 export const productOperations = allOperations
   .filter(({ name }) => productOperationNames.has(name))
-  .flatMap(operation => operation.name === "run_tool" ? [ownOperations.get("run_tool")!, ownOperations.get("get_tool_request_status")!]
-    : operation.name === "list_user_tools" ? [operation, getUserToolOp as unknown as AnyOperation]
+  .flatMap(operation => operation.name === "list_user_tools" ? [operation, getUserToolOp as unknown as AnyOperation]
     : [ownOperations.get(operation.name) ?? operation]);
 if (productOperations.length !== productOperationNames.size) throw new Error("A configured Galaxy operation is unavailable");
 
@@ -185,6 +183,9 @@ const runStatusOutput = z.object({
       other: z.number().int().min(0),
       total: z.number().int().min(0),
     }).optional(),
+    outputs: z.array(z.object({ name: z.string(), id: z.string(), src: z.enum(["hda", "hdca"]) })).max(50).optional()
+      .describe("The datasets (hda) and collections (hdca) the run makes, by output name, at most 50: wait for and read these"),
+    job_ids: z.array(z.string()).max(20).optional().describe("A tool run's jobs, at most 20, for get_job_details"),
   }),
 });
 const datasetTextInput = z

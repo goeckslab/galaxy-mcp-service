@@ -191,4 +191,32 @@ describe("read-only run status", () => {
     expect(result).toMatchObject({ success: false, message: expect.stringContaining("history item number (hid)") });
     expect(reads).toEqual([]);
   });
+
+  it("lists a tool run's outputs and jobs, each once", async () => {
+    const { galaxy } = context({
+      "/api/tool_requests/r1": {
+        id: "r1", state: "submitted", jobs: [{ id: "j1" }, { id: "j2" }],
+        implicit_collections: [{ src: "hdca", id: "c1", output_name: "report" }],
+      },
+      "/api/jobs/j1": { id: "j1", state: "ok", tool_id: "fastqc", history_id: "h1", outputs: { report: { id: "d1", src: "hda" } } },
+      "/api/jobs/j2": { id: "j2", state: "ok", tool_id: "fastqc", history_id: "h1", outputs: { report: { id: "d2", src: "hda" }, again: { id: "d1", src: "hda" } } },
+    });
+    expect((await readRunStatus("tool", "r1", galaxy)).run).toMatchObject({
+      job_ids: ["j1", "j2"],
+      outputs: [{ name: "report", id: "c1", src: "hdca" }, { name: "report", id: "d1", src: "hda" }, { name: "report", id: "d2", src: "hda" }],
+    });
+  });
+
+  it("lists a workflow invocation's outputs", async () => {
+    const { galaxy } = context({
+      "/api/invocations/i1": {
+        id: "i1", state: "scheduled", history_id: "h1",
+        outputs: { "Counts table": { id: "d5", src: "hda" } }, output_collections: { "Trimmed reads": { id: "c2", src: "hdca" } },
+      },
+      "/api/invocations/i1/jobs_summary": { populated_state: "ok", states: { ok: 3 } },
+    });
+    expect((await readRunStatus("workflow", "i1", galaxy)).run).toMatchObject({
+      outputs: [{ name: "Counts table", id: "d5", src: "hda" }, { name: "Trimmed reads", id: "c2", src: "hdca" }],
+    });
+  });
 });

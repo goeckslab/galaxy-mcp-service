@@ -30,8 +30,9 @@ it("submits once and resumes status checks after a temporary failure", async () 
           return Response.json({ state: "submitted", jobs: [{ id: "j1" }], implicit_collections: [] });
         }
         if (path === "/api/jobs/j1") return Response.json({
-          id: "j1", state: statusReads === 2 ? "running" : "ok", outputs: { result: { id: "d2" } },
+          id: "j1", state: statusReads === 2 ? "running" : "ok", tool_id: "example-tool", history_id: "h1", outputs: { result: { id: "d2", src: "hda" } },
         });
+        if (path === "/api/tools/example-tool") return Response.json({ name: "Example tool" });
         throw new Error(`Unexpected request: ${request.method} ${path}`);
       },
     },
@@ -47,12 +48,14 @@ it("submits once and resumes status checks after a temporary failure", async () 
       success: true, data: { state: "accepted", toolRequestId: "r1", historyId: "h1", toolId: "example-tool" },
     });
     expect(statusReads).toBe(0);
-    const failed = await client.callTool({ name: "get_tool_request_status", arguments: { toolRequestId: "r1" } });
-    expect(failed).toMatchObject({ isError: true, structuredContent: { success: false, recovery: { toolRequestId: "r1" } } });
-    const pending = await client.callTool({ name: "get_tool_request_status", arguments: { toolRequestId: "r1" } });
-    expect(pending.structuredContent).toMatchObject({ success: true, data: { state: "pending", jobs: [{ id: "j1", state: "running" }] } });
-    const complete = await client.callTool({ name: "get_tool_request_status", arguments: { toolRequestId: "r1" } });
-    expect(complete.structuredContent).toMatchObject({ success: true, data: { state: "ok", jobs: [{ id: "j1", state: "ok" }] } });
+    const failed = await client.callTool({ name: "get_run_status", arguments: { runId: "r1" } });
+    expect(failed.structuredContent).toMatchObject({ success: false, run: { id: "r1", state: "unknown", message: expect.stringContaining("do not submit it again") } });
+    const pending = await client.callTool({ name: "get_run_status", arguments: { runId: "r1" } });
+    expect(pending.structuredContent).toMatchObject({
+      success: true, run: { kind: "tool", state: "running", job_ids: ["j1"], outputs: [{ name: "result", id: "d2", src: "hda" }] },
+    });
+    const complete = await client.callTool({ name: "get_run_status", arguments: { runId: "r1" } });
+    expect(complete.structuredContent).toMatchObject({ success: true, run: { state: "completed", name: "Example tool", outputs: [{ id: "d2" }] } });
     expect(submissions).toBe(1);
     expect(statusReads).toBe(3);
     const unknown = await client.callTool({ name: "run_tool", arguments: {

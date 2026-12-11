@@ -20,7 +20,6 @@ export const toolTitles: Readonly<Record<string, string>> = {
   get_tool_citations: "Get tool citations",
   get_tool_details: "Read tool details",
   get_tool_input_template: "Get tool input template",
-  get_tool_request_status: "Check tool request status",
   get_tool_run_examples: "Get tool run examples",
   get_user: "Read current Galaxy user",
   get_workflow_details: "Read workflow details",

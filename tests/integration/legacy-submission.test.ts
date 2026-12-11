@@ -62,8 +62,6 @@ it("runs tools on usegalaxy.eu through /api/tools and follows the run by its job
     expect(requests).not.toContain("POST /api/jobs");
     expect(requests.some(request => request.includes("/api/tool_requests/"))).toBe(false);
 
-    const status = await client.callTool({ name: "get_tool_request_status", arguments: { toolRequestId: "jobs:j1" } });
-    expect(status.structuredContent).toMatchObject({ success: true, data: { state: "ok", jobs: [{ id: "j1", state: "ok" }] } });
     const run = await client.callTool({ name: "get_run_status", arguments: { kind: "tool", runId: "jobs:j1" } });
     expect(run.structuredContent).toMatchObject({
       success: true, run: { id: "jobs:j1", name: "Example tool", state: "completed", history_id: "h1", jobs: { completed: 1, total: 1 } },

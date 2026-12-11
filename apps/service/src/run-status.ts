@@ -13,6 +13,29 @@ export interface RunStatus {
   history_id?: string;
   message?: string;
   jobs?: { completed: number; failed: number; running: number; queued: number; other: number; total: number };
+  /** The datasets and collections the run makes, by output name: what to wait for and read next. */
+  outputs?: RunOutput[];
+  /** The tool run's jobs, for get_job_details. */
+  job_ids?: string[];
+}
+export interface RunOutput { name: string; id: string; src: "hda" | "hdca" }
+
+const MAX_OUTPUTS = 50;
+const MAX_JOB_IDS = 20;
+
+/** Output name to {id, src} maps, as Galaxy gives them on a job and on an invocation. */
+function outputsOf(value: unknown, src: RunOutput["src"]): RunOutput[] {
+  return Object.entries(object(value)).flatMap(([name, ref]) => {
+    const id = text(object(ref).id);
+    return id ? [{ name, id, src }] : [];
+  });
+}
+
+/** The first outputs, each once. */
+function listOutputs(outputs: RunOutput[]): RunOutput[] | undefined {
+  const seen = new Set<string>();
+  const listed = outputs.filter(({ id, src }) => !seen.has(`${src}:${id}`) && seen.add(`${src}:${id}`)).slice(0, MAX_OUTPUTS);
+  return listed.length ? listed : undefined;
 }
 
 const messages: Record<RunState, string> = {
@@ -102,6 +125,13 @@ async function readTool(run: RunStatus, ctx: GalaxyContext): Promise<void> {
     if (["error", "failed"].includes(state)) failureReason ??= jobFailureMessage(job);
   }
   run.jobs = countJobs(states);
+  const jobIds = status.jobs.flatMap((job) => text(job.id) ?? []);
+  if (jobIds.length) run.job_ids = jobIds.slice(0, MAX_JOB_IDS);
+  const outputs = listOutputs([
+    ...status.implicitCollections.map(({ output_name, id }) => ({ name: output_name, id, src: "hdca" as const })),
+    ...status.jobs.flatMap((job) => [...outputsOf(job.outputs, "hda"), ...outputsOf(job.output_collections, "hdca")]),
+  ]);
+  if (outputs) run.outputs = outputs;
   run.state = status.requestState === "failed" ? "failed"
     : ["new", "submitted"].includes(status.requestState) ? jobState(states, run.jobs, status.requestState === "submitted")
       : "unknown";
@@ -139,6 +169,8 @@ async function readWorkflow(run: RunStatus, ctx: GalaxyContext): Promise<void> {
   }
   const historyId = text(invocation.history_id);
   if (historyId) run.history_id = historyId;
+  const outputs = listOutputs([...outputsOf(invocation.outputs, "hda"), ...outputsOf(invocation.output_collections, "hdca")]);
+  if (outputs) run.outputs = outputs;
   try {
     if (text(invocation.workflow_id)) {
       // Invocation workflow_id is the Workflow instance, not its StoredWorkflow id.
@@ -207,6 +239,8 @@ export async function readRunStatus(kind: RunKind | undefined, id: string, ctx: 
       run.message = messages.unknown;
       run.checked_at = new Date().toISOString();
       delete run.jobs;
+      delete run.outputs;
+      delete run.job_ids;
       return { success: false, run, message: messages.unknown };
     }
   }

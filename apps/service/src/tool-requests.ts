@@ -163,7 +163,7 @@ async function submitToolRequest(args: z.infer<z.ZodObject<typeof runInput>>, ct
 export const submitToolOp: Operation<typeof runInput, ToolSubmission> = {
   name: "run_tool",
   domain: "tools",
-  summary: "Submit nested tool inputs and return an accepted request handle immediately. Check get_tool_request_status for progress; do not submit again while that request is pending.",
+  summary: "Submit nested tool inputs and return an accepted request handle immediately. Pass the returned toolRequestId as runId to get_run_status for progress and outputs; do not submit again while that run is pending.",
   input: runInput,
   readOnly: false,
   run: submitToolRequest,
@@ -204,17 +204,6 @@ export async function getToolRequestStatus({ toolRequestId: id }: { toolRequestI
     throw tracked(error, recovery);
   }
 }
-
-const statusInput = { toolRequestId: z.string().describe("Previously accepted tool request id") };
-
-export const getToolRequestStatusOp: Operation<typeof statusInput, ToolRequestStatus> = {
-  name: "get_tool_request_status",
-  domain: "jobs",
-  summary: "Read an accepted tool request and its jobs once, without resubmitting or waiting. Only state 'ok' means all spawned jobs completed successfully. State 'empty' is terminal: no jobs were created and no analysis ran.",
-  input: statusInput,
-  run: getToolRequestStatus,
-  project: (o) => ({ message: o.state === "empty" ? `Tool request ${o.toolRequestId}: no jobs were created; no analysis ran.` : `Tool request ${o.toolRequestId}: ${o.state} (${o.jobs.length} job(s))` }),
-};
 
 // The template in the tool request API's nested shape: a section is an object, a conditional an
 // object holding its test parameter, a repeat an array, with each parameter's declared default.
@@ -336,4 +325,4 @@ export const getToolInputTemplateOp: Operation<typeof templateInput, { tool_id: 
 };
 
 /** The operations above, standing in for galaxy-ops' own run_tool and get_tool_input_template. */
-export const toolRequestOperations: AnyOperation[] = [submitToolOp, getToolRequestStatusOp, getToolInputTemplateOp] as unknown as AnyOperation[];
+export const toolRequestOperations: AnyOperation[] = [submitToolOp, getToolInputTemplateOp] as unknown as AnyOperation[];

@@ -298,7 +298,7 @@ describe("HTTP MCP service", () => {
       // Expiry/revocation are checked on every request, not cached per MCP connection.
       const readExistingRun = async (token: string) => {
         const request = modernRequest("tools/call", {
-          name: "get_tool_request_status", arguments: { toolRequestId: "r1" },
+          name: "get_run_status", arguments: { runId: "r1" },
         });
         request.headers.set("authorization", `Bearer ${token}`);
         return fetch(`${configured.baseUrl}/mcp`, {
@@ -317,7 +317,7 @@ describe("HTTP MCP service", () => {
       const resumed = await readExistingRun("renewed-us");
       expect(resumed.status).toBe(200);
       expect(await resumed.json()).toMatchObject({ result: { structuredContent: {
-        success: true, data: { state: "ok", jobs: [{ id: "j1", state: "ok" }] },
+        success: true, run: { kind: "tool", id: "r1", state: "completed", job_ids: ["j1"] },
       } } });
 
       brokerUnavailable = true;

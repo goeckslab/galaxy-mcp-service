@@ -137,7 +137,7 @@ describe("Galaxy tool contract", () => {
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
       _meta: { ui: { resourceUri: HISTORY_SUMMARY_URI } },
     });
-    for (const name of ["get_histories", "get_history_contents", "get_run_status", "run_tool", "invoke_workflow", "get_tool_request_status", "get_invocations"]) {
+    for (const name of ["get_histories", "get_history_contents", "get_run_status", "run_tool", "invoke_workflow", "get_invocations"]) {
       expect(tools.find((tool) => tool.name === name)?._meta ?? {}).not.toHaveProperty("ui.resourceUri");
     }
     expect(tools.find(({ name }) => name === "get_history_details")?.outputSchema).toMatchObject({

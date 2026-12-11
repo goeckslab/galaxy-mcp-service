@@ -83,7 +83,7 @@ History lists default to five histories, up to 20 per request. Contents of a sin
 
 ### Submit once, then observe
 
-`run_tool` returns an accepted request handle, not a completed analysis. Keep it and use `get_tool_request_status` for subsequent checks. An `empty` result means no jobs ran and needs input inspection. A submission timeout can have an unknown outcome; inspect existing state before considering a retry. Workflow scheduling alone is not completion: check the jobs and actual outputs.
+`run_tool` returns an accepted request handle, not a completed analysis. Keep it and pass it to `get_run_status`, which reports the run's state, its jobs and the outputs it makes. An `empty` result means no jobs ran and needs input inspection. A submission timeout can have an unknown outcome; inspect existing state before considering a retry. Workflow scheduling alone is not completion: check the jobs and actual outputs.
 
 Use `get_run_status` for a data-only status check and `show_run_status` for a visible status card. The card refreshes pending work every 15 seconds after the previous query finishes, only while the card/document are visible. Navigating away, terminal/unknown states and failures stop polling. Failed checks retain the last known snapshot until a successful manual retry. Refresh never submits work or updates the model's analysis automatically. For an older job without a tool-request or invocation handle, use `get_job_details` instead.
 
@@ -127,7 +127,7 @@ The protocol and callback behavior follow [MCP Events in ChatGPT](https://develo
 
 Run `pnpm check` for lint, type and service checks; see [validation prerequisites and commands](docs/client-compatibility.md#run-the-automated-checks) for broker and deployment tests. CI builds the container for `linux/amd64` without Galaxy credentials; it does not deploy infrastructure.
 
-The ops dependency is pinned to npm `0.1.0` and used unmodified. `run_tool`, `get_tool_request_status` and `get_tool_input_template` come from [tool-requests.ts](apps/service/src/tool-requests.ts) instead: they submit through Galaxy's tool request API and return at once, read a request's progress, and give the nested input template that API takes, which galaxy-ops does not offer (its `run_tool` still posts to the legacy `/api/tools`). Replace them with galaxy-ops' own once a release does; do not copy the upstream library into this repository.
+The ops dependency is pinned to npm `0.1.0` and used unmodified. `run_tool` and `get_tool_input_template` come from [tool-requests.ts](apps/service/src/tool-requests.ts) instead: they submit through Galaxy's tool request API and return at once, and give the nested input template that API takes, which galaxy-ops does not offer (its `run_tool` still posts to the legacy `/api/tools`). Replace them with galaxy-ops' own once a release does; do not copy the upstream library into this repository.
 
 `POST /mcp` is the stateless tool endpoint; `GET /healthz` checks process health and `GET /readyz` checks readiness. Neither health route proves a successful client login or Galaxy analysis. Logs must contain protocol metadata only, never credentials, authorization headers, user/report content or credential-bearing URLs.
 
