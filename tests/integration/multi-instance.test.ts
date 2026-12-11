@@ -76,7 +76,7 @@ it("routes one authorization concurrently across sites with identical handles an
       galaxy: { instance: "us", url: instances.us }, run: { kind: "tool", id: "r1", state: "completed" },
     });
     const beforeInvalid = calls.length;
-    expect((await call("show_galaxy", { instance: "us", runId: "r1" })).isError).toBe(true);
+    expect((await call("show_galaxy", { instance: "us", kind: "tool" })).isError).toBe(true);
     expect(calls).toHaveLength(beforeInvalid);
     const routes: [string, Record<string, unknown>][] = [
       ["get_histories", {}], ["get_history_contents", { historyId: "h1" }], ["show_dataset", { datasetId: "d1" }],

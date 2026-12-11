@@ -151,4 +151,44 @@ describe("read-only run status", () => {
     const { galaxy } = context({ "/api/invocations/i1": {} });
     expect(await readRunStatus("workflow", "i1", galaxy)).toMatchObject({ success: false, run: { id: "i1", state: "unknown" } });
   });
+
+  it.each([new Response(JSON.stringify({ err_msg: "No such id" }), { status: 404 }), new Response(JSON.stringify({ err_msg: "Malformed id" }), { status: 400 })])(
+    "says an id Galaxy holds no run under is the wrong id, after asking for both kinds",
+    async (answer) => {
+      const { galaxy, reads } = context({ "/api/tool_requests/h1": answer, "/api/invocations/h1": answer });
+      const result = await readRunStatus("tool", "h1", galaxy);
+      expect(result).toMatchObject({ success: false, run: { id: "h1", state: "unknown" } });
+      expect(result.message).toContain("not a history, dataset or job id");
+      expect(result.message).not.toContain("Refresh");
+      expect(reads).toEqual(["/api/tool_requests/h1", "/api/invocations/h1"]);
+    },
+  );
+
+  it.each([undefined, "tool"] as const)("finds a workflow invocation passed with kind %s, and says which kind it is", async (kind) => {
+    const { galaxy, reads } = context({
+      "/api/invocations/i1": { id: "i1", state: "scheduled", history_id: "h1", messages: [] },
+      "/api/invocations/i1/jobs_summary": { populated_state: "ok", states: { ok: 1 } },
+    });
+    expect(await readRunStatus(kind, "i1", galaxy)).toMatchObject({ success: true, run: { kind: "workflow", id: "i1", state: "completed" } });
+    expect(reads).toEqual(["/api/tool_requests/i1", "/api/invocations/i1", "/api/invocations/i1/jobs_summary"]);
+  });
+
+  it("finds a tool run passed as a workflow", async () => {
+    const { galaxy } = context({ "/api/tool_requests/r1": { id: "r1", state: "new", jobs: [] } });
+    expect(await readRunStatus("workflow", "r1", galaxy)).toMatchObject({ success: true, run: { kind: "tool", state: "accepted" } });
+  });
+
+  it("keeps a run whose job cannot be read unknown, not missing", async () => {
+    const { galaxy, reads } = context({ "/api/tool_requests/r1": { id: "r1", state: "submitted", jobs: [{ id: "j1" }] } });
+    const result = await readRunStatus("tool", "r1", galaxy);
+    expect(result).toMatchObject({ success: false, run: { state: "unknown" }, message: expect.stringContaining("do not submit it again") });
+    expect(reads).toEqual(["/api/tool_requests/r1", "/api/jobs/j1"]);
+  });
+
+  it.each(["5", "#12"])("refuses a history item number (%s) without asking Galaxy", async (id) => {
+    const { galaxy, reads } = context({});
+    const result = await readRunStatus(undefined, id, galaxy);
+    expect(result).toMatchObject({ success: false, message: expect.stringContaining("history item number (hid)") });
+    expect(reads).toEqual([]);
+  });
 });

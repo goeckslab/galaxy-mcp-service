@@ -162,8 +162,8 @@ const historyContentsOutput = operationOutput.extend({
   pagination: pageOutput.optional(),
 });
 const runStatusInput = z.object({
-  kind: z.enum(["tool", "workflow"]).describe("The kind of previously submitted analysis"),
-  runId: z.string().trim().min(1).max(4096).describe("The existing tool-request or workflow-invocation handle; never a history or job id"),
+  kind: z.enum(["tool", "workflow"]).optional().describe("The kind of previously submitted analysis. Optional: Galaxy is asked for both kinds when it is omitted or wrong"),
+  runId: z.string().trim().min(1).max(4096).describe("The run handle that run_tool or invoke_workflow returned; never a history, dataset or job id"),
 }).strict();
 const runStatusOutput = z.object({
   success: z.boolean(),
@@ -760,18 +760,18 @@ export function createGalaxyMcpHandler(
         return structured({ connections: connections.map(connectionSource), ...(needed.length && { needs_sign_in: needed }) });
       });
       server.registerTool("show_galaxy", {
-        description: "Open the Galaxy panel to browse authorized sites, histories and reports without adding a card for each lookup. Can also open an existing analysis using kind and runId together. Never submits an analysis. Clients without Plugin Extensions can use the same MCP Apps view or the read-only tools.",
+        description: "Open the Galaxy panel to browse authorized sites, histories and reports without adding a card for each lookup. Can also open an existing analysis by its runId. Never submits an analysis. Clients without Plugin Extensions can use the same MCP Apps view or the read-only tools.",
         inputSchema: z.object({ ...instanceInput, kind: runStatusInput.shape.kind.optional(), runId: runStatusInput.shape.runId.optional() }).strict(),
         outputSchema: z.object({ view: z.literal("workspace"), connections: z.array(galaxySource), initial: z.unknown().optional(), management_available: z.boolean(), presentation: presentationOutput.optional() }),
         annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         _meta: { ui: { resourceUri: HISTORY_SUMMARY_URI }, "openai/ui": { entrypoints: [{ type: "global" }, { type: "thread" }] } },
       }, async ({ instance, kind, runId }, ctx) => {
-        if ((kind === undefined) !== (runId === undefined)) return toolError("Supply both kind and runId for an existing analysis, or neither to browse histories.");
+        if (kind !== undefined && runId === undefined) return toolError("Supply runId for an existing analysis, or neither kind nor runId to browse histories.");
         let initial: unknown;
-        if (instance !== undefined || connections.length === 1 || kind !== undefined) {
+        if (instance !== undefined || connections.length === 1 || runId !== undefined) {
           const result = await withGalaxy(instance, connections, async connection => {
             if (!connection) return toolError("Connect Galaxy before opening an analysis.");
-            return kind !== undefined && runId !== undefined
+            return runId !== undefined
               ? structured(await readRunStatus(kind, runId, context(connection, AbortSignal.any([ctx.mcpReq.signal, AbortSignal.timeout(30000)]))))
               : runHistorySummary(5, 0, connection, ctx.mcpReq.signal);
           });
@@ -860,7 +860,7 @@ export function createGalaxyMcpHandler(
           if (connection === undefined) return structured({
             success: false,
             run: {
-              kind, id: runId, name: kind === "tool" ? "Galaxy tool run" : "Galaxy workflow",
+              kind: kind ?? "tool", id: runId, name: kind === "workflow" ? "Galaxy workflow" : "Galaxy tool run",
               state: "unknown", checked_at: new Date().toISOString(),
               message: "Connect a Galaxy account to check this analysis. No new analysis was submitted.",
             },

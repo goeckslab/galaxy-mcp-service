@@ -1,6 +1,6 @@
-import { getInvocations, getToolDetails, type GalaxyContext } from "@galaxyproject/galaxy-ops";
+import { GalaxyConnectionError, GalaxyNotFoundError, getInvocations, getToolDetails, type GalaxyContext } from "@galaxyproject/galaxy-ops";
 
-import { getToolRequestStatus, readToolRequest } from "./tool-requests.js";
+import { getToolRequestStatus, legacyRunJobs, readToolRequest, type ToolRequestRecovery } from "./tool-requests.js";
 
 export type RunKind = "tool" | "workflow";
 export type RunState = "accepted" | "queued" | "running" | "completed" | "failed" | "cancelled" | "empty" | "unknown";
@@ -25,6 +25,17 @@ const messages: Record<RunState, string> = {
   empty: "No analysis jobs ran. This is not evidence of a successful analysis.",
   unknown: "The run state could not be confirmed. Refresh this existing run; do not submit it again.",
 };
+
+/** Said when the id names no run, so a model looks for the right id instead of asking again with this one. */
+const wrongId = {
+  missing: "Galaxy has no tool run or workflow invocation with this id. Pass the run handle that run_tool or invoke_workflow returned, "
+    + "not a history, dataset or job id, and check that instance names the Galaxy it ran on.",
+  hid: "This looks like a history item number (hid), not a run handle. Pass the run handle that run_tool or invoke_workflow returned.",
+};
+
+/** Galaxy holds no run of one kind under an id: it answered 404, or 400 for an id it could not decode. */
+class NoSuchRun extends Error {}
+const notFound = (error: unknown) => error instanceof GalaxyNotFoundError || (error instanceof GalaxyConnectionError && error.status === 400);
 
 function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
@@ -78,7 +89,11 @@ function jobFailureMessage(value: unknown): string | undefined {
 }
 
 async function readTool(run: RunStatus, ctx: GalaxyContext): Promise<void> {
-  const status = await getToolRequestStatus({ toolRequestId: run.id }, ctx);
+  const status = await getToolRequestStatus({ toolRequestId: run.id }, ctx).catch((error: unknown) => {
+    // A request that was read has named its jobs, so a failure with none named is the request's own read.
+    const recovery = (error as { recovery?: ToolRequestRecovery }).recovery;
+    throw notFound(error) && !recovery?.jobIds?.length ? new NoSuchRun() : error;
+  });
   const states: Record<string, number> = {};
   let failureReason: string | undefined;
   for (const job of status.jobs) {
@@ -116,7 +131,9 @@ async function readTool(run: RunStatus, ctx: GalaxyContext): Promise<void> {
 }
 
 async function readWorkflow(run: RunStatus, ctx: GalaxyContext): Promise<void> {
-  const invocation = await getInvocations({ invocationId: run.id }, ctx);
+  const invocation = await getInvocations({ invocationId: run.id }, ctx).catch((error: unknown) => {
+    throw notFound(error) ? new NoSuchRun() : error;
+  });
   if (invocation.id !== run.id || !["new", "requires_materialization", "ready", "scheduled", "cancelled", "cancelling", "failed", "completed"].includes(invocation.state)) {
     throw new Error("Galaxy did not return a valid invocation");
   }
@@ -158,24 +175,40 @@ async function readWorkflow(run: RunStatus, ctx: GalaxyContext): Promise<void> {
   }
 }
 
-/** Read one existing run; never submit, retry execution, or infer status from unrelated history jobs. */
-export async function readRunStatus(kind: RunKind, id: string, ctx: GalaxyContext): Promise<{
+const newRun = (kind: RunKind, id: string): RunStatus =>
+  ({ kind, id, name: kind === "tool" ? "Tool analysis" : "Workflow analysis", state: "unknown", checked_at: "" });
+
+function refused(kind: RunKind, id: string, message: string) {
+  return { success: false, run: { ...newRun(kind, id), message, checked_at: new Date().toISOString() }, message };
+}
+
+/**
+ * Read one existing run; never submit, retry execution, or infer status from unrelated history jobs.
+ * Without a kind, or with the wrong one, Galaxy is asked for the other kind too, and the run says which it is.
+ */
+export async function readRunStatus(kind: RunKind | undefined, id: string, ctx: GalaxyContext): Promise<{
   success: boolean;
   run: RunStatus;
   message?: string;
 }> {
-  const run: RunStatus = { kind, id, name: kind === "tool" ? "Tool analysis" : "Workflow analysis", state: "unknown", checked_at: "" };
-  try {
-    if (kind === "tool") await readTool(run, ctx);
-    else await readWorkflow(run, ctx);
-    run.message ??= messages[run.state];
-    run.checked_at = new Date().toISOString();
-    return { success: true, run };
-  } catch {
-    run.state = "unknown";
-    run.message = messages.unknown;
-    run.checked_at = new Date().toISOString();
-    delete run.jobs;
-    return { success: false, run, message: messages.unknown };
+  if (/^#?\d{1,6}$/.test(id.trim())) return refused(kind ?? "tool", id, wrongId.hid);
+  const kinds: RunKind[] = legacyRunJobs(id) ? ["tool"] : kind === "workflow" ? ["workflow", "tool"] : ["tool", "workflow"];
+  for (const tried of kinds) {
+    const run = newRun(tried, id);
+    try {
+      if (tried === "tool") await readTool(run, ctx);
+      else await readWorkflow(run, ctx);
+      run.message ??= messages[run.state];
+      run.checked_at = new Date().toISOString();
+      return { success: true, run };
+    } catch (error) {
+      if (error instanceof NoSuchRun) continue;
+      run.state = "unknown";
+      run.message = messages.unknown;
+      run.checked_at = new Date().toISOString();
+      delete run.jobs;
+      return { success: false, run, message: messages.unknown };
+    }
   }
+  return refused(kind ?? "tool", id, wrongId.missing);
 }

@@ -127,7 +127,7 @@ describe("Galaxy tool contract", () => {
       });
     }
     expect(tools.find(({ name }) => name === "show_run_status")).toMatchObject({
-      inputSchema: { type: "object", required: ["kind"], properties: { runId: { type: "string" }, run_id: { type: "string" } }, additionalProperties: false },
+      inputSchema: { type: "object", properties: { kind: { type: "string" }, runId: { type: "string" }, run_id: { type: "string" } }, additionalProperties: false },
       outputSchema: { type: "object", required: ["success", "run"] },
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
       _meta: { ui: { resourceUri: HISTORY_SUMMARY_URI } },
