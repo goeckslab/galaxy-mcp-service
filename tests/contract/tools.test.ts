@@ -57,7 +57,6 @@ describe("Galaxy tool contract", () => {
       "show_dataset",
       "get_run_status",
       "show_run_status",
-      "get_dataset_text",
       "get_dataset_html",
       "read_dataset_report",
       "create_collection",
@@ -86,7 +85,7 @@ describe("Galaxy tool contract", () => {
       "invoke_workflow", "search_iwc_workflows", "recommend_iwc_workflows",
       "get_iwc_workflow_details", "import_workflow_from_iwc", "run_user_tool",
     ].sort());
-    for (const name of ["get_user", "get_histories", "get_history_contents", "show_dataset", "get_dataset_text", "get_dataset_html", "read_dataset_report", "get_run_status", "create_history", "create_collection", "update_purpose", "cancel_workflow_invocation"]) {
+    for (const name of ["get_user", "get_histories", "get_history_contents", "show_dataset", "get_dataset_html", "read_dataset_report", "get_run_status", "create_history", "create_collection", "update_purpose", "cancel_workflow_invocation"]) {
       expect(tools.find((tool) => tool.name === name)?.annotations.openWorldHint).toBe(false);
     }
     expect(tools.find(({ name }) => name === "show_histories")).toMatchObject({
@@ -148,22 +147,6 @@ describe("Galaxy tool contract", () => {
         name: { type: "string" },
         state: { type: "string" },
         count: { type: "integer", minimum: 0 },
-      },
-    });
-    expect(tools.find(({ name }) => name === "get_dataset_text")).toMatchObject({
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
-      inputSchema: {
-        type: "object",
-        properties: {
-          datasetId: { type: "string", minLength: 1 },
-          dataset_id: { type: "string", minLength: 1 },
-          maxChars: { type: "integer", minimum: 1, maximum: 50_000, default: 20_000 },
-          max_chars: { type: "integer", minimum: 1, maximum: 50_000 },
-        },
-      },
-      outputSchema: {
-        type: "object",
-        required: ["dataset_id", "name", "extension", "text", "characters_returned", "truncated"],
       },
     });
     // The card and the assistant (sending a chat attachment from its own code) both use the upload pair.

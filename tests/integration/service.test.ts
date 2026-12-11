@@ -373,7 +373,6 @@ describe("HTTP MCP service", () => {
       "show_dataset",
       "get_run_status",
       "show_run_status",
-      "get_dataset_text",
       "get_dataset_html",
       "read_dataset_report",
       "create_collection",
@@ -390,8 +389,6 @@ describe("HTTP MCP service", () => {
     const unconfiguredHistory = await client.callTool({ name: "get_history_details", arguments: { historyId: "h1" } });
     expect(unconfiguredHistory).toMatchObject({ isError: true, content: [{ type: "text" }] });
     expect(unconfiguredHistory.structuredContent).toBeUndefined();
-    const unconfiguredText = await client.callTool({ name: "get_dataset_text", arguments: { datasetId: "d1" } });
-    expect(unconfiguredText).toMatchObject({ isError: true, content: [{ type: "text" }] });
     const unconfiguredHtml = await client.callTool({ name: "get_dataset_html", arguments: { datasetId: "d1" } });
     expect(unconfiguredHtml).toMatchObject({ isError: true, content: [{ type: "text" }] });
     await client.close();
@@ -407,7 +404,6 @@ describe("HTTP MCP service", () => {
       const instructions = client.getInstructions();
       expect(instructions).toContain("Galaxy tools work without UI.");
       expect(instructions).toContain("submit once");
-      expect(instructions).toContain("get_dataset_text");
       expect(instructions).toContain("read_dataset_report");
       expect(instructions!.length).toBeLessThanOrEqual(512);
       const result = await client.callTool({ name: "get_histories", arguments: {} });
@@ -561,7 +557,6 @@ describe("HTTP MCP service", () => {
   it("supports real Galaxy inspection, search, history creation, and URL upload", async () => {
     const apiKey = "product-galaxy-key";
     const requests: Array<{ method: string; path: string; body?: string }> = [];
-    const fastqcText = "##FastQC\t0.12.1\n>>Basic Statistics\tpass\n#Measure\tValue\nTotal Sequences\t5\n>>END_MODULE\n>>Per base sequence quality\tpass\n>>END_MODULE\n";
     const fastqcHtml = '<!doctype html><html><body><h1>FastQC</h1><script>alert(1)</script><a href="https://example.test">link</a><form></form></body></html>';
     const configured = await startTestService({
       galaxy: {
@@ -587,12 +582,6 @@ describe("HTTP MCP service", () => {
           }
           if (request.method === "GET" && url.pathname === "/api/datasets/d1") {
             return Response.json({ id: "d1", name: "reads.fastq", state: "ok", file_ext: "fastqsanger", genome_build: "?" });
-          }
-          if (request.method === "GET" && url.pathname === "/api/datasets/d3") {
-            return Response.json({ id: "d3", name: "FastQC RawData", state: "ok", file_ext: "txt", file_size: fastqcText.length });
-          }
-          if (request.method === "GET" && url.pathname === "/api/datasets/d3/get_content_as_text") {
-            return Response.json({ item_data: fastqcText, truncated: false, item_url: "/ignored" });
           }
           if (request.method === "GET" && url.pathname === "/api/datasets/d4") {
             return Response.json({ id: "d4", name: "FastQC Webpage", state: "ok", file_ext: "html", file_size: fastqcHtml.length });
@@ -643,18 +632,6 @@ describe("HTTP MCP service", () => {
       expect(JSON.stringify(historyDetails)).not.toMatch(/private-user|private-name|state_ids/);
       const dataset = await client.callTool({ name: "get_dataset_details", arguments: { datasetId: "d1" } });
       expect(dataset.structuredContent).toMatchObject({ success: true, data: { id: "d1", file_ext: "fastqsanger" } });
-      const rawInputText = await client.callTool({ name: "get_dataset_text", arguments: { datasetId: "d1" } });
-      expect(rawInputText).toMatchObject({ isError: true, content: expect.arrayContaining([{ type: "text", text: expect.stringContaining("reads only") }]) });
-      const datasetText = await client.callTool({ name: "get_dataset_text", arguments: { dataset_id: "d3", max_chars: 80 } });
-      expect(datasetText.structuredContent).toEqual({
-        galaxy: { instance: "galaxy.example.test", url: "https://galaxy.example.test" },
-        dataset_id: "d3",
-        name: "FastQC RawData",
-        extension: "txt",
-        text: fastqcText.slice(0, 80),
-        characters_returned: 80,
-        truncated: true,
-      });
       const datasetHtml = await client.callTool({ name: "get_dataset_html", arguments: { datasetId: "d4" } });
       expect(datasetHtml.structuredContent).toEqual({
         galaxy: { instance: "galaxy.example.test", url: "https://galaxy.example.test" },
@@ -717,9 +694,6 @@ describe("HTTP MCP service", () => {
         "GET /api/histories/h1/contents",
         "GET /api/histories/h1",
         "GET /api/datasets/d1",
-        "GET /api/datasets/d1",
-        "GET /api/datasets/d3",
-        "GET /api/datasets/d3/get_content_as_text",
         "GET /api/datasets/d4",
         "GET /api/datasets/d4/get_content_as_text",
         "POST /api/histories",

@@ -188,20 +188,6 @@ const runStatusOutput = z.object({
     job_ids: z.array(z.string()).max(20).optional().describe("A tool run's jobs, at most 20, for get_job_details"),
   }),
 });
-const datasetTextInput = z
-  .object({
-    datasetId: z.string().trim().min(1).describe("Encoded dataset id for a text analysis result"),
-    maxChars: z.number().int().min(1).max(50_000).default(20_000).describe("Maximum characters to return"),
-  })
-  .strict();
-const datasetTextOutput = z.object({
-  dataset_id: z.string(),
-  name: z.string(),
-  extension: z.string(),
-  text: z.string().max(50_000),
-  characters_returned: z.number().int().min(0),
-  truncated: z.boolean(),
-});
 const datasetHtmlInput = z
   .object({ datasetId: z.string().trim().min(1).describe("Encoded dataset id for a completed HTML report") })
   .strict();
@@ -213,7 +199,6 @@ const datasetHtmlOutput = z.object({
   characters_returned: z.number().int().min(0),
   truncated: z.boolean(),
 });
-const readableResultExtensions = new Set(["txt", "tabular", "csv", "tsv"]);
 const MAX_HTML_CHARACTERS = 1_000_000;
 
 function structured<T extends object>(output: T): CallToolResult {
@@ -365,7 +350,7 @@ async function showDataset(datasetId: string, connection: GalaxyConnection | und
     const url = new URL(`datasets/${encodeURIComponent(datasetId)}/display`, `${connection.baseUrl.replace(/\/$/, "")}/`).href;
     return structured({
       success: true, view: "dataset", data: [item], url,
-      message: "Report display requested; visibility unconfirmed. The Galaxy link may require sign-in. Read evidence with get_dataset_text or read_dataset_report.",
+      message: "Report display requested; visibility unconfirmed. The Galaxy link may require sign-in. Read evidence with read_dataset_report.",
     });
   } catch {
     return toolError("Galaxy returned incomplete report metadata.");
@@ -408,46 +393,6 @@ async function runHistorySummary(
       histories: [],
     });
   }
-}
-
-async function runDatasetText(
-  datasetId: string,
-  maxChars: number,
-  connection: GalaxyConnection | undefined,
-  signal: AbortSignal,
-): Promise<CallToolResult> {
-  if (connection === undefined) return toolError("Connect a Galaxy account before using this tool.");
-
-  const galaxy = context(connection, signal);
-  const metadataResult = await galaxy.client.GET("/api/datasets/{dataset_id}", {
-    params: { path: { dataset_id: datasetId } },
-  });
-  if (metadataResult.error || !metadataResult.data) return toolError("Galaxy did not return dataset metadata.");
-
-  const metadata = metadataResult.data as Record<string, unknown>;
-  const state = typeof metadata.state === "string" ? metadata.state : "unknown";
-  const extension = typeof metadata.file_ext === "string" ? metadata.file_ext.toLowerCase() : "";
-  if (state !== "ok") return toolError(`Dataset is not ready (state=${state}).`);
-  if (!readableResultExtensions.has(extension)) {
-    return toolError("This action reads only txt, tabular, csv, or tsv analysis results.");
-  }
-
-  const contentResult = await galaxy.client.GET("/api/datasets/{dataset_id}/get_content_as_text", {
-    params: { path: { dataset_id: datasetId } },
-  });
-  if (contentResult.error || !contentResult.data) return toolError("Galaxy did not return dataset text.");
-
-  const content = contentResult.data as Record<string, unknown>;
-  if (typeof content.item_data !== "string") return toolError("This dataset has no readable text content.");
-  const text = content.item_data.slice(0, maxChars);
-  return structured({
-    dataset_id: datasetId,
-    name: typeof metadata.name === "string" ? metadata.name : datasetId,
-    extension,
-    text,
-    characters_returned: text.length,
-    truncated: content.truncated === true || content.item_data.length > maxChars,
-  });
 }
 
 async function runDatasetHtml(
@@ -735,7 +680,7 @@ export function createGalaxyMcpHandler(
         // The same mark as the cards, so clients don't fall back to another site's favicon.
         ...(uiDomain && { icons: [{ src: `${uiDomain}/favicon.png`, mimeType: "image/png", sizes: ["256x256"] }] }),
       }, {
-        instructions: "Galaxy tools work without UI. Use get_galaxy_connections; keep instance with handles. No transfers without consent. Reads are card-free. show_galaxy opens a panel. Show cards where they help, never crowding or per poll. Display is unconfirmed. Read evidence: get_dataset_text or read_dataset_report. Use names, disclose gaps. Inspect inputs; submit once, monitor. Events are opt-in for an existing run, not result validation. Management links on request. Confirm destructive actions. Never expose credentials.",
+        instructions: "Galaxy tools work without UI. Use get_galaxy_connections; keep instance with handles. No transfers without consent. Reads are card-free. show_galaxy opens a panel. Show cards where they help, never crowding or per poll. Display is unconfirmed. Read evidence: read_dataset_report. Use names, disclose gaps. Inspect inputs; submit once, monitor. Events are opt-in for an existing run, not result validation. Management links on request. Confirm destructive actions. Never expose credentials.",
       });
       acceptSnakeCaseNames(server);
       useToolTitles(server);
@@ -836,7 +781,7 @@ export function createGalaxyMcpHandler(
       server.registerTool(
         "show_dataset",
         {
-          description: "Request a viewer for a known completed dataset: HTML, PDF, images, tables or text. Use it once for each figure or table the user asked for, when it is done, and for another result worth seeing when the chat is not crowded. Unsupported/binary files retain their metadata and original Galaxy link. Resolve ambiguous names first. Success means display requested, never opened/shown/visible. UI feedback must match this result's presentation.view_id and still does not prove visibility. Read evidence separately with get_dataset_text or read_dataset_report.",
+          description: "Request a viewer for a known completed dataset: HTML, PDF, images, tables or text. Use it once for each figure or table the user asked for, when it is done, and for another result worth seeing when the chat is not crowded. Unsupported/binary files retain their metadata and original Galaxy link. Resolve ambiguous names first. Success means display requested, never opened/shown/visible. UI feedback must match this result's presentation.view_id and still does not prove visibility. Read evidence separately with read_dataset_report.",
           inputSchema: z.object({ datasetId: z.string().trim().min(1).max(512), ...instanceInput }).strict(),
           outputSchema: operationOutput.extend(sourceOutput),
           annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -870,22 +815,6 @@ export function createGalaxyMcpHandler(
           const result = structured(await readRunStatus(kind, runId, context(connection, signal)));
           return name === "show_run_status" ? withPresentation(result) : result;
         }),
-      );
-      server.registerTool(
-        "get_dataset_text",
-        {
-          description:
-            "Read bounded machine-readable text from a completed analysis result. After get_history_contents, use this on FastQC RawData or another txt/tabular/csv/tsv output before judging the result; do not use it on raw sequencing inputs.",
-          inputSchema: datasetTextInput.extend(instanceInput),
-          outputSchema: datasetTextOutput.extend(sourceOutput),
-          annotations: {
-            readOnlyHint: true,
-            destructiveHint: false,
-            idempotentHint: true,
-            openWorldHint: false,
-          },
-        },
-        ({ instance, datasetId, maxChars }, ctx) => withGalaxy(instance, connections, connection => runDatasetText(datasetId, maxChars, connection, ctx.mcpReq.signal)),
       );
       server.registerTool(
         "get_dataset_html",

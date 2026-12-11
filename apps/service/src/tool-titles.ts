@@ -6,7 +6,6 @@ export const toolTitles: Readonly<Record<string, string>> = {
   get_collection_details: "Read a dataset collection",
   get_connection_management_link: "Manage Galaxy connections",
   get_dataset_details: "Read dataset details",
-  get_dataset_text: "Read dataset text",
   get_dataset_html: "Read dataset HTML",
   get_galaxy_connections: "List connected Galaxy sites",
   get_histories: "List Galaxy histories",

@@ -39,11 +39,8 @@ it("routes one authorization concurrently across sites with identical handles an
         ? { id: "h1", name: `${site} created history` } : [{ id: "h1", name: `${site} history`, state: "ok" }]);
       if (url.pathname.endsWith("/api/histories/h1/contents")) return Response.json([dataset]);
       if (url.pathname.endsWith("/api/datasets/d1/display")) return new Response(`<h1>${site} findings</h1><img src="data:image/png;base64,${png}">`);
-      if (url.pathname.endsWith("/api/datasets/t1/display")) return new Response(`${site} numerical evidence`);
       if (url.pathname.endsWith("/api/datasets/d1/get_content_as_text")) return Response.json({ item_data: `<h1>${site} findings</h1>`, truncated: false });
-      if (url.pathname.endsWith("/api/datasets/t1/get_content_as_text")) return Response.json({ item_data: `${site} numerical evidence`, truncated: false });
       if (url.pathname.endsWith("/api/datasets/d1")) return Response.json(dataset);
-      if (url.pathname.endsWith("/api/datasets/t1")) return Response.json({ ...dataset, id: "t1", file_ext: "txt", extension: "txt" });
       if (url.pathname.endsWith("/api/tool_requests/r1")) return Response.json({ state: "submitted", jobs: [{ id: "j1" }], implicit_collections: [] });
       if (url.pathname.endsWith("/api/jobs/j1")) return Response.json({ id: "j1", state: site === "us" ? "ok" : "running", history_id: "h1" });
       throw new Error(`Unexpected fixture route: ${url.pathname}`);
@@ -80,7 +77,7 @@ it("routes one authorization concurrently across sites with identical handles an
     expect(calls).toHaveLength(beforeInvalid);
     const routes: [string, Record<string, unknown>][] = [
       ["get_histories", {}], ["get_history_contents", { historyId: "h1" }], ["show_dataset", { datasetId: "d1" }],
-      ["get_dataset_html", { datasetId: "d1" }], ["get_dataset_text", { datasetId: "t1" }],
+      ["get_dataset_html", { datasetId: "d1" }],
       ["read_dataset_report", { datasetId: "d1", includeImage: true }], ["get_run_status", { kind: "tool", runId: "r1" }],
       ["create_history", { historyName: "Requested history" }],
     ];
@@ -103,7 +100,6 @@ it("routes one authorization concurrently across sites with identical handles an
       }));
       if (name === "get_histories") expect(pair.map(value => value.histories[0].name)).toEqual(["us history", "eu history"]);
       if (name === "get_run_status") expect(pair.map(value => value.run.state)).toEqual(["completed", "running"]);
-      if (name === "get_dataset_text") expect(pair.map(value => value.text)).toEqual(["us numerical evidence", "eu numerical evidence"]);
     }
     expect(service.logs.join("\n")).not.toMatch(/fixture-(us|eu)-key|fixture-bundle-token/);
     // Every call is counted under the site it reached; a site the model made up is not recorded.
