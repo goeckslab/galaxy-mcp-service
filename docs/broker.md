@@ -73,7 +73,7 @@ The five URL IDs are **pre-registered profiles**; they do not enable arbitrary m
 
 ### Connect a supported client
 
-Use the hosted URL `https://mcp.galaxyproject.org/mcp` for the Galaxy deployment; self-hosters substitute their own HTTPS MCP URL. These examples describe native HTTP connections, not a requirement to run Galaxy or the MCP service locally. A successful local protocol test does not prove acceptance in every client version.
+Use the hosted URL `https://mcp.galaxyproject.org/mcp` for the Galaxy deployment; self-hosters substitute their own HTTPS MCP URL. These examples describe native HTTP connections, not a requirement to run Galaxy or the MCP service locally.
 
 **Codex** can select its published identity from discovery:
 

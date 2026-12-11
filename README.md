@@ -12,7 +12,7 @@ This repository is for developers and service operators. **To use the hosted ser
 | Operate a service for multiple users/sites | [Credential broker](docs/broker.md), then [AWS deployment](docs/aws-deployment.md) |
 | Integrate a client or change tool behavior | [Tool and UI contracts](#tool-and-ui-contracts) and [validation](docs/client-compatibility.md) |
 
-The hosted preview uses `https://mcp.galaxyproject.org/mcp`, which also serves its authorization. The original `https://mcp.galaxymcp.org/mcp` keeps serving existing connections during the move. Hosting, directory publication and client acceptance are separate milestones. See the validation guide before treating a deployment or provider as production-ready.
+The hosted preview uses `https://mcp.galaxyproject.org/mcp`, which also serves its authorization. The original `https://mcp.galaxymcp.org/mcp` keeps serving existing connections during the move.
 
 ## Run locally
 

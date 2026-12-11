@@ -56,7 +56,7 @@ sudo python3 -B deploy/release.py galaxy-mcp-service:release-YYYYMMDD-UNIQUE --w
 
 This option permits additions only: every existing alias and canonical URL must remain unchanged. The protected configuration backup covers the site map as well as the image, and failure restores both. Existing grants do not gain access to newly configured sites; users must authorize their own account on each selected site. Directory listings and GitHub site requests never modify the map automatically.
 
-This is server-side release automation, not connected GitHub-to-AWS delivery. Source transfer still uses the existing approved access path. The script requires the existing Linux host's Python 3, Docker Compose and curl; it does not create SSH keys, open a firewall, or install a CI agent. Its mocked failure/safety tests do not establish a real production rollback drill.
+This is server-side release automation, not connected GitHub-to-AWS delivery. Source transfer still uses the existing approved access path. The script requires the existing Linux host's Python 3, Docker Compose and curl; it does not create SSH keys, open a firewall, or install a CI agent.
 
 Use it only for compatible MCP updates. Keep the published UI resource URI unchanged for compatible styling/content changes. New tool metadata, schemas, permissions, UI URIs or CSP require the separate [OpenAI review/update flow](https://developers.openai.com/plugins/deploy/app-review#how-published-mcp-metadata-versions-work). Initial setup, broker/database migrations and changes to the Compose topology remain separate operations. The current Compose file shares one image setting between MCP and broker: do not follow an MCP-only release with a full-stack `up` unless a broker update is also intended and reviewed.
 
