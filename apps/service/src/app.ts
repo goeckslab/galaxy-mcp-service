@@ -120,7 +120,7 @@ export function createApp(options: AppOptions = {}) {
   const app = express();
   app.disable("x-powered-by");
   app.use((req, res, next) => {
-    // ALB uses the target's private IP as Host. Only fixed GET health responses bypass validation.
+    // Health checks may not send the public Host. Only fixed GET health responses bypass validation.
     if (req.method === "GET" && (req.path === "/healthz" || req.path === "/readyz")) {
       res.status(200).json({ status: req.path === "/healthz" ? "ok" : "ready" });
       return;

@@ -4,7 +4,7 @@ The broker is a separate OAuth authorization server for the Galaxy MCP service. 
 
 This guide is for operators configuring or maintaining the authorization service. It owns the credential, consent and token contracts; use the [AWS guide](aws-deployment.md) for infrastructure and release commands. Users connecting an account should use the [Galaxy plugin installation guide](https://github.com/galaxyproject/galaxy-hosted-plugin).
 
-The implementation uses pinned `oidc-provider` for OAuth and PostgreSQL for durable state. The Lightsail stack runs the broker alongside MCP; the alternative ECS resource-server template does not deploy it. A new deployment needs HTTPS, a durable database, protected persistent secrets, registered clients and published operator/privacy information.
+The implementation uses pinned `oidc-provider` for OAuth and PostgreSQL for durable state. The Lightsail stack runs the broker alongside MCP. A new deployment needs HTTPS, a durable database, protected persistent secrets, registered clients and published operator/privacy information.
 
 ## Start the broker
 

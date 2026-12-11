@@ -1,9 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const template = JSON.parse(readFileSync(new URL("../../deploy/ecs-express.json", import.meta.url), "utf8"));
-const service = template.Resources.GalaxyService.Properties;
-const container = service.PrimaryContainer;
 const lightsail = JSON.parse(readFileSync(new URL("../../deploy/lightsail.compose.json", import.meta.url), "utf8"));
 
 describe("AWS deployment boundary", () => {
@@ -71,43 +68,4 @@ describe("AWS deployment boundary", () => {
     expect(proxyConfig).not.toContain("/review/");
   });
 
-  it("requires explicit production inputs and injects only the introspection secret", () => {
-    expect(Object.keys(template.Resources)).toEqual(["GalaxyService"]);
-    expect(template.Resources.GalaxyService.Type).toBe("AWS::ECS::ExpressGatewayService");
-    for (const parameter of Object.values(template.Parameters)) expect(parameter).not.toHaveProperty("Default");
-
-    expect(Object.fromEntries(container.Environment.map((entry: { Name: string; Value: unknown }) => [entry.Name, entry.Value]))).toEqual({
-      NODE_ENV: "production",
-      HOST: "0.0.0.0",
-      PORT: "8080",
-      PUBLIC_BASE_URL: { Ref: "PublicBaseUrl" },
-      OAUTH_METADATA_URL: { Ref: "OAuthMetadataUrl" },
-      OAUTH_INTROSPECTION_CLIENT_ID: { Ref: "IntrospectionClientId" },
-      GALAXY_INSTANCES_JSON: { Ref: "GalaxyInstancesJson" },
-    });
-    expect(container.Secrets).toEqual([{
-      Name: "OAUTH_INTROSPECTION_CLIENT_SECRET",
-      ValueFrom: { Ref: "IntrospectionSecretArn" },
-    }]);
-    expect(service.NetworkConfiguration).toEqual({ Subnets: [{ Ref: "PublicSubnetA" }, { Ref: "PublicSubnetB" }] });
-    expect(template.Rules.DistinctSubnets.Assertions[0].Assert).toEqual({
-      "Fn::Not": [{ "Fn::Equals": [{ Ref: "PublicSubnetA" }, { Ref: "PublicSubnetB" }] }],
-    });
-    expect(service).toMatchObject({ Cpu: "256", Memory: "512", HealthCheckPath: "/readyz" });
-    expect(container.ContainerPort).toBe(8080);
-    expect(service.ScalingTarget).toEqual({ AutoScalingMetric: "AVERAGE_CPU", AutoScalingTargetValue: 60, MinTaskCount: 1, MaxTaskCount: 2 });
-    expect(template.Outputs.PublicMcpUrl.Value).toEqual({ "Fn::Sub": "${PublicBaseUrl}/mcp" });
-  });
-
-  it.each([
-    ["ImageUri", `123456789012.dkr.ecr.us-east-1.amazonaws.com/galaxy-mcp@sha256:${"a".repeat(64)}`, ["galaxy-mcp:latest", "galaxy-mcp@sha256:abc"]],
-    ["PublicBaseUrl", "https://mcp.example.org", ["", "http://mcp.example.org", "https://mcp.example.org/", "https://mcp.example.org/mcp", "https://user:secret@mcp.example.org", "https://127.0.0.1"]],
-    ["OAuthMetadataUrl", "https://auth.example.org/.well-known/oauth-authorization-server", ["", "http://auth.example.org/metadata", "https://auth.example.org/metadata?secret=bad", "https://user:secret@auth.example.org/metadata"]],
-    ["IntrospectionClientId", "galaxy-mcp-resource-server", ["", " "]],
-    ["IntrospectionSecretArn", "arn:aws:secretsmanager:us-east-1:123456789012:secret:galaxy/introspection-aBcDeF", ["", "raw-client-secret", "arn:aws:secretsmanager:us-east-1:123456789012:secret:"]],
-  ])("constrains %s without embedding a working endpoint or secret", (name, valid, invalid) => {
-    const pattern = new RegExp(`^(?:${template.Parameters[name].AllowedPattern})$`);
-    expect(valid).toMatch(pattern);
-    for (const value of invalid) expect(value).not.toMatch(pattern);
-  });
 });

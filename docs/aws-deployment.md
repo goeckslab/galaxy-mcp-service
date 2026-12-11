@@ -4,7 +4,7 @@ For operators deploying or updating the service on AWS. End users install the [G
 
 ## Low-cost single-server option
 
-[Lightsail Compose](../deploy/lightsail.compose.json) cohosts the existing MCP service, OAuth broker, PostgreSQL and Caddy on one Linux server. It creates no AWS resources by itself. This is the low-cost starting topology; the ECS template below is an alternative, not another required service. A 2 GB machine needs real capacity checks before release and is not highly available.
+[Lightsail Compose](../deploy/lightsail.compose.json) cohosts the existing MCP service, OAuth broker, PostgreSQL and Caddy on one Linux server. It creates no AWS resources by itself. This is the low-cost starting topology. A 2 GB machine needs real capacity checks before release and is not highly available.
 
 Only Caddy publishes ports 80/443. MCP and broker ports are unpublished; PostgreSQL is on an internal Docker network shared only with the broker. The database connection stays on that one host's private bridge, without TLS; a remote database requires verified TLS. Applications retain the image's non-root user and readiness checks, read-only root filesystems, and per-container memory/log limits. Named volumes preserve the database and certificate state across container replacements; **volumes are not backups**.
 
@@ -60,51 +60,9 @@ This is server-side release automation, not connected GitHub-to-AWS delivery. So
 
 Use it only for compatible MCP updates. Keep the published UI resource URI unchanged for compatible styling/content changes. New tool metadata, schemas, permissions, UI URIs or CSP require the separate [OpenAI review/update flow](https://developers.openai.com/plugins/deploy/app-review#how-published-mcp-metadata-versions-work). Initial setup, broker/database migrations and changes to the Compose topology remain separate operations. The current Compose file shares one image setting between MCP and broker: do not follow an MCP-only release with a full-stack `up` unless a broker update is also intended and reviewed.
 
-## ECS Express alternative
+## Broker
 
-[The CloudFormation template](../deploy/ecs-express.json) runs the Galaxy MCP **resource server**, including its UI resources, on ECS Express Mode. It does not provide an OAuth broker, purchase a domain, configure DNS, or deploy anything automatically. Local validation is not evidence of a running AWS deployment.
-
-The template uses the native [ExpressGatewayService resource](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-ecs-expressgatewayservice.html), with a digest-pinned image, `/readyz` health checks, and required Universal OAuth configuration. Its initial capacity is 0.25 vCPU / 512 MiB per task, scaling from one to two tasks. This is a small starting configuration, not a high-availability guarantee or a spending cap; deployment overlap and the load balancer, logs, secrets, public IPs, and data transfer can add costs.
-
-## Before creating a stack
-
-Supply these inputs to CloudFormation; none has a default:
-
-- `ServiceName` and `ImageUri`: an approved service name and an ECR image digest. Build the repository's Dockerfile for `linux/amd64`; Express Mode's native task architecture is x86_64.
-- `ExecutionRoleArn` and `InfrastructureRoleArn`: existing roles with the [AWS-documented trust and permissions](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/express-service-getting-started.html). The execution role additionally needs narrowly scoped secret access and, for a customer-managed encryption key, `kms:Decrypt`. The application itself does not need an AWS task role.
-- `PublicSubnetA` and `PublicSubnetB`: two public subnets in the same VPC, different availability zones, with Internet Gateway routes and at least eight free IPs each. Verify these in the selected account and Region; the template only checks that the IDs differ. Existing Express services in that VPC can constrain the available zones. Private subnets produce an **internal** load balancer. No additional security group is supplied, so Express creates its minimal ingress rules. See [Express networking and runtime defaults](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/express-service-work.html).
-- `PublicBaseUrl`: the owned HTTPS origin clients will use, with no trailing slash or `/mcp`. Arrange an ACM certificate in the load balancer's Region and DNS control for that hostname.
-- `OAuthMetadataUrl`, `IntrospectionClientId`, and `IntrospectionSecretArn`: an already-operational broker, a dedicated confidential introspection client, and the ARN of its secret in Secrets Manager in the deployment Region. The entire nonempty `SecretString` must contain the client secret, **not a JSON object**. Do not paste credentials into template parameters, files, or logs. Secret rotation requires new tasks; existing containers do not reload injected values. See [ECS secret injection](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/secrets-envvar-secrets-manager.html).
-- `GalaxyInstancesJson`: a nonempty JSON map of approved instance names to HTTPS Galaxy URLs. No Galaxy API keys belong here; the broker supplies each user's instance-bound credentials through authenticated introspection.
-
-The broker must satisfy the [OAuth client and introspection contract](broker.md#register-an-ai-client), including exact resource audience and user/site isolation. The service validates discovery and configuration before listening; `/readyz` is not an ongoing broker or Galaxy availability probe.
-
-## Validate, then deploy deliberately
-
-From the repository root, these checks do not call AWS:
-
-```sh
-pnpm exec vitest run tests/unit/deployment.test.ts
-cfn-lint deploy/ecs-express.json
-```
-
-Use a current [cfn-lint release](https://github.com/aws-cloudformation/cfn-lint) that recognizes `AWS::ECS::ExpressGatewayService`. After account, Region, IAM, image, networking, broker, and cost review, upload the template in CloudFormation and create a change set. Review its inputs and resource impact before executing it. This template uses the default ECS cluster; Express Mode manages the accompanying load balancer, logs, security groups, and scaling resources.
-
-## Connect the public hostname
-
-A successful stack alone does **not** make the custom hostname usable. Follow [AWS's custom-domain procedure](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/express-service-advanced-customization.html):
-
-1. In the existing Express-managed listener rule, add the custom hostname as another **OR value** of the host-header condition. Preserve the AWS-assigned hostname and existing forward actions; do not create a separate rule pinned to a transient target group.
-2. Attach the hostname's ACM certificate to the HTTPS listener.
-3. Point a Route 53 alias at the load balancer, or use a CNAME from an external DNS provider for a subdomain.
-
-The stack outputs identify the listener and rule. These customizations are outside this template: record them operationally and recheck them after service updates. Do not loosen the application's Host validation to work around missing routing. With a custom `PublicBaseUrl`, the AWS-assigned endpoint can answer health checks but `/mcp` rejects that different hostname.
-
-Before release, verify HTTPS and `/readyz` through the **custom hostname**; unauthenticated `/mcp` must return 401 with OAuth discovery. Then test authorization, read-only Galaxy access for two users and two instances, revoked tokens, task restart, and credential rotation. Recheck the public hostname after an image update. Inspect metadata-only service logs without printing request tokens, environment variables, or introspection bodies.
-
-## Deploy the broker separately
-
-The repository includes a [credential-linking broker](broker.md), implemented with `oidc-provider` and PostgreSQL. The ECS template above deploys only the MCP resource server; it does not provision the broker, its database, client registrations, or persistent encryption/signing secrets. The same container image can run the broker with a command override. Follow the broker guide for configuration, key custody, trusted-proxy requirements, and local validation.
+The repository includes a [credential-linking broker](broker.md), implemented with `oidc-provider` and PostgreSQL. Follow the broker guide for configuration, key custody, trusted-proxy requirements, and local validation.
 
 The broker currently supports pre-registered OAuth clients. Before public release, deploy it behind its own HTTPS origin, provision a private durable PostgreSQL database with encrypted backups and verified TLS, register the exact client callbacks, and complete real two-account/two-instance authorization tests. Keep its Galaxy instance map aligned with the resource server's map. Account/domain choices do not block local development, but operating this infrastructure and supplying the inputs above block public release.
 
