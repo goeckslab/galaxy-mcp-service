@@ -49,7 +49,10 @@ function sleep(ms: number, signal: AbortSignal) {
   });
 }
 
-async function readDatasets(historyId: string, connection: GalaxyConnection, signal: AbortSignal): Promise<Item[] | undefined> {
+/** Galaxy holds no history under the id: 404, or 400 for an id it could not decode. */
+const NO_HISTORY = "no history";
+
+async function readDatasets(historyId: string, connection: GalaxyConnection, signal: AbortSignal): Promise<Item[] | typeof NO_HISTORY | undefined> {
   const galaxy = createRequestGalaxyContext(connection, AbortSignal.any([signal, AbortSignal.timeout(15_000)]));
   const response = await galaxy.client.GET("/api/histories/{history_id}/contents", {
     params: {
@@ -58,6 +61,7 @@ async function readDatasets(historyId: string, connection: GalaxyConnection, sig
         q: ["deleted", "history_content_type"], qv: ["false", "dataset"] },
     },
   }).catch(() => undefined);
+  if (response && [400, 404].includes(response.response.status)) return NO_HISTORY;
   if (!response || response.error || !Array.isArray(response.data)) return undefined;
   return (response.data as Record<string, unknown>[]).flatMap((value) => typeof value.id === "string" ? [{
     id: value.id, state: typeof value.state === "string" ? value.state : "unknown",
@@ -81,8 +85,12 @@ function summarize(datasets: Item[], wanted: string[] | undefined, waited: numbe
   };
 }
 
+/** A history item number (hid) where a dataset id belongs, the usual mistake. */
+const looksLikeHid = (id: string) => /^#?\d{1,6}$/.test(id);
+
 function message(summary: Summary, everything: boolean): string {
-  const missing = summary.missing.length ? ` ${summary.missing.length} requested id(s) were not found in this history.` : "";
+  const hids = summary.missing.some(looksLikeHid) ? " Some look like history item numbers (hid): pass each dataset's id instead." : "";
+  const missing = summary.missing.length ? ` ${summary.missing.length} requested id(s) were not found in this history.${hids}` : "";
   if (!summary.done) {
     return `${summary.processing} dataset(s) still processing after ${summary.waited_seconds}s.${missing} If they come from a run you submitted and you have not shown its status card yet, call show_run_status once now so the user can follow it. Call wait_for_datasets again to keep waiting, and continue the user's request when they are ready; do not ask the user to watch them.`;
   }
@@ -100,6 +108,9 @@ async function waitForDatasets(args: z.infer<typeof input>, connection: GalaxyCo
   for (;;) {
     const datasets = await readDatasets(args.historyId, connection, signal);
     const waited = Math.round((Date.now() - started) / 1000);
+    if (datasets === NO_HISTORY) {
+      return result({ success: false, message: "Galaxy has no history with this id. Take the id from get_histories, and check that instance names the Galaxy that holds it." });
+    }
     if (datasets === undefined) {
       return result({ success: false, message: "Galaxy could not return this history's datasets. Their states are unconfirmed; retry wait_for_datasets." });
     }

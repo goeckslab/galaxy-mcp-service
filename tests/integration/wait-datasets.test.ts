@@ -63,4 +63,19 @@ describe("waiting for datasets", () => {
     });
     expect(waited.structuredContent.message).toContain("failed or are paused");
   });
+
+  it("says a history Galaxy does not hold is the wrong id, rather than asking to retry", async () => {
+    const { call } = await service([[cycle(1, "ok")]]);
+    const waited = await call({ historyId: "h2", timeoutSeconds: 5 });
+    expect(waited.isError).toBe(true);
+    expect(waited.structuredContent.message).toContain("Galaxy has no history with this id");
+    expect(waited.structuredContent.message).not.toContain("retry");
+  });
+
+  it("points out ids that look like history item numbers", async () => {
+    const { call } = await service([[cycle(1, "ok")]]);
+    const waited = await call({ historyId: "h1", datasetIds: ["d1", "3"], timeoutSeconds: 5 });
+    expect(waited.structuredContent.data).toMatchObject({ missing: ["3"] });
+    expect(waited.structuredContent.message).toContain("history item numbers (hid)");
+  });
 });
