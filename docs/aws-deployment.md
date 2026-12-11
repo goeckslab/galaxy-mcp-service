@@ -53,35 +53,3 @@ On an empty database one broker can fail its first start; run `up` again. MCP ca
 
 1. Check public TLS, `/mcp` rejecting anonymous requests, each client's real callback, isolation between two users and two Galaxy sites, token revocation, and a restart.
 2. [Set up the server](operations.md#set-up-the-server) for releases and alerts.
-
-## ECS Express (MCP service only)
-
-[`deploy/ecs-express.json`](../deploy/ecs-express.json) runs the MCP service on ECS Express Mode. It does not deploy the broker, a domain or DNS. Deploy the broker on its own HTTPS origin with a private PostgreSQL (verified TLS, encrypted backups); Cognito cannot replace it, since it lacks the credential-bearing introspection the service needs.
-
-Parameters (no defaults):
-
-| Parameter | Value |
-| --- | --- |
-| `ServiceName` | Service name. |
-| `ImageUri` | ECR image by digest, built for `linux/amd64`. |
-| `ExecutionRoleArn`, `InfrastructureRoleArn` | Roles as in [AWS's guide](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/express-service-getting-started.html). The execution role also needs access to the secret and, for a customer-managed key, `kms:Decrypt`. |
-| `PublicSubnetA`, `PublicSubnetB` | Public subnets in one VPC, different zones, Internet Gateway routes, 8+ free IPs each. Private subnets give an internal load balancer. |
-| `PublicBaseUrl` | HTTPS origin clients use, no trailing slash or `/mcp`. Needs an ACM certificate in the Region. |
-| `OAuthMetadataUrl`, `IntrospectionClientId` | The running broker's metadata URL and the resource client ID. |
-| `IntrospectionSecretArn` | Secrets Manager ARN whose whole `SecretString` is the client secret, not JSON. Rotating it needs new tasks. |
-| `GalaxyInstancesJson` | The broker's site map. No API keys. |
-
-Validate (no AWS calls), then create and review a change set in CloudFormation before executing it:
-
-```sh
-pnpm exec vitest run tests/unit/deployment.test.ts
-cfn-lint deploy/ecs-express.json   # a release that knows AWS::ECS::ExpressGatewayService
-```
-
-Connect the hostname ([AWS procedure](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/express-service-advanced-customization.html)); the stack outputs name the listener and rule:
-
-1. Add the hostname as another OR value of the Express-managed rule's host-header condition. Keep the AWS hostname and forward actions.
-2. Attach the ACM certificate to the HTTPS listener.
-3. Point a Route 53 alias, or an external CNAME, at the load balancer.
-
-Record these changes and recheck them after service updates. Never loosen the service's Host check to work around routing. Then check HTTPS and `/readyz` on the custom hostname, `/mcp` returning 401, and the checks in [After startup](#after-startup).

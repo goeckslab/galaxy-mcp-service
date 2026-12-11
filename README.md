@@ -15,7 +15,7 @@ cp .env.example .env   # set GALAXY_URL and GALAXY_API_KEY of a test account
 pnpm dev               # http://127.0.0.1:8080/mcp
 ```
 
-This shared-key mode is for one trusted user on loopback only. `docker compose up --build` runs the same in a container.
+This shared-key mode is for one trusted user on loopback only.
 
 ## Docs
 
