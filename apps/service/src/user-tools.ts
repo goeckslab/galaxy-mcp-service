@@ -1,4 +1,4 @@
-import { classifyHttp, GalaxyNotFoundError, type AnyOperation, type Operation } from "@galaxyproject/galaxy-ops";
+import { classifyHttp, GalaxyNotFoundError, type Operation } from "@galaxyproject/galaxy-ops";
 import { z } from "zod";
 
 /**
@@ -27,5 +27,3 @@ export const getUserToolOp: Operation<typeof input, Record<string, unknown>> = {
   },
   project: (out, { uuid }) => ({ message: `Retrieved user-defined tool '${typeof out.tool_id === "string" && out.tool_id ? out.tool_id : uuid}' (UUID: ${uuid})` }),
 };
-
-export const userToolOperations: AnyOperation[] = [getUserToolOp] as unknown as AnyOperation[];

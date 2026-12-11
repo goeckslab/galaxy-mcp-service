@@ -78,7 +78,6 @@ Changing `BROKER_LOOKUP_KEY` ends every connection. If the current key may have 
   ```
 
   A confidential web client: its HTTPS callback, `"application_type": "web"`, a strong `client_secret` and `"token_endpoint_auth_method": "client_secret_basic"`.
-- Mistral: its OAuth identity and callbacks are not verified, so it is not registered.
 
 ### Connect a supported client
 
