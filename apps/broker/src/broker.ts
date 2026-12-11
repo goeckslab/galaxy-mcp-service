@@ -465,7 +465,7 @@ export async function createBroker(config: BrokerConfig) {
       } catch { ctx.status = 400; ctx.body = { error: "Run subscription request could not be completed." }; }
       return;
     }
-    const interactionCsp = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+    const pageCsp = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
     type SignIn = {
       /** The consent interaction being completed, or empty when changing an existing connection from the management page. */
       uid: string;
@@ -527,7 +527,6 @@ export async function createBroker(config: BrokerConfig) {
       await signInStore.upsert(state, { ...pending, step: "authorize", verifier }, 600);
       continuePage(target, `Signing in to ${new URL(instances.get(instance)!).host}…`);
     };
-    const managementCsp = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
     const managementError = () => {
       ctx.status = 400;
       ctx.type = "html";
@@ -634,14 +633,14 @@ export async function createBroker(config: BrokerConfig) {
       return;
     }
     if (ctx.path === "/connections" && ctx.method === "GET") {
-      ctx.set("Content-Security-Policy", managementCsp);
+      ctx.set("Content-Security-Policy", pageCsp);
       ctx.type = "html";
       ctx.body = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Manage Galaxy connections</title><style>${cardStyle}</style><main><h1>Manage Galaxy connections</h1><p>Ask your connected AI assistant to “manage my Galaxy connections.” It will create a private five-minute link using the plugin's current authorization. Browser cookies are not used.</p><p><a href="${escape(new URL("/support", resource).href)}">Get help</a></p></main></html>`;
       return;
     }
     const ticketMatch = /^\/connections\/([A-Za-z0-9_-]{43})$/.exec(ctx.path);
     if (ticketMatch) {
-      ctx.set("Content-Security-Policy", managementCsp);
+      ctx.set("Content-Security-Policy", pageCsp);
       try {
         if (ctx.method !== "GET" || !await managementTicketStore.find(ticketMatch[1]!)) { managementError(); return; }
         // Its form POST needs a non-null Origin, as on the consent page.
@@ -652,7 +651,7 @@ export async function createBroker(config: BrokerConfig) {
       return;
     }
     if (ctx.path === "/connections/start" || ctx.path === "/connections/action") {
-      ctx.set("Content-Security-Policy", managementCsp);
+      ctx.set("Content-Security-Policy", pageCsp);
       try {
         if (ctx.method !== "POST" || ctx.get("origin") !== issuer.origin || !ctx.is("application/x-www-form-urlencoded")
           || !await store.rateLimit(ctx.ip || "unknown")) throw new errors.InvalidRequest("Invalid management request.");
@@ -689,7 +688,7 @@ export async function createBroker(config: BrokerConfig) {
       return;
     }
     if (ctx.path === "/connections/save") {
-      ctx.set("Content-Security-Policy", managementCsp);
+      ctx.set("Content-Security-Policy", pageCsp);
       let back: { token: string } | undefined;
       try {
         if (ctx.method !== "POST" || ctx.get("origin") !== issuer.origin || !ctx.is("application/x-www-form-urlencoded")
@@ -729,7 +728,7 @@ export async function createBroker(config: BrokerConfig) {
       return;
     }
     if (ctx.path === "/interaction/keycloak/callback") {
-      ctx.set("Content-Security-Policy", interactionCsp);
+      ctx.set("Content-Security-Policy", pageCsp);
       let back: string | undefined;
       let manage: Target | undefined;
       try {
@@ -775,7 +774,7 @@ export async function createBroker(config: BrokerConfig) {
     }
     const match = /^\/interaction\/([A-Za-z0-9_-]+)(\/galaxy-login)?$/.exec(ctx.path);
     if (match) {
-      ctx.set("Content-Security-Policy", interactionCsp);
+      ctx.set("Content-Security-Policy", pageCsp);
       let back: string | undefined;
       try {
         if (!["GET", "POST"].includes(ctx.method) || (match[2] && ctx.method !== "GET")) { ctx.status = 405; return; }

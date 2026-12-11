@@ -32,8 +32,6 @@ h1,h2{font-family:var(--display);text-wrap:balance}
 .clients-line{margin:22px 0 0;color:var(--tertiary);font-size:.8rem;letter-spacing:.01em}
 .stage{max-width:640px;margin:56px auto 0;padding:22px;border:1px solid var(--line);border-radius:24px;background:color-mix(in srgb,var(--surface) 70%,transparent);box-shadow:var(--shadow);text-align:left}
 .demo{max-width:none;padding:10px;border-radius:22px}.demo picture,.demo img{display:block;width:100%;height:auto;border-radius:14px}
-.ask{width:fit-content;max-width:80%;margin:0 0 14px auto;padding:9px 15px;border-radius:18px;background:var(--raised);font-size:.92rem}
-.reply{margin:0 0 12px;color:var(--secondary);font-size:.9rem}
 .card{border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:0 1px 2px light-dark(rgba(0,0,0,.04),rgba(0,0,0,.3))}
 .ui{padding:14px}.ui header{display:flex;align-items:center;justify-content:space-between;gap:12px}.ui .who{display:flex;align-items:center;gap:10px;min-width:0}
 .ui h3{margin:0;font-size:.98rem;font-weight:600;letter-spacing:-.02em}.ui .site{color:var(--secondary);font-size:.74rem}
@@ -80,7 +78,6 @@ pre{margin:0;padding:14px 16px;white-space:pre-wrap;overflow-wrap:anywhere;borde
 .prose h2{margin:40px 0 8px;font-size:1.3rem;letter-spacing:-.025em}.prose p,.prose li{font-size:.97rem;line-height:1.6}.prose p{margin:10px 0}.prose li{margin:6px 0}
 footer{margin-top:80px;border-top:1px solid var(--line);color:var(--tertiary);font-size:.76rem}
 footer .wrap{display:flex;justify-content:space-between;gap:12px 24px;flex-wrap:wrap;padding-block:20px 28px}footer p{margin:0}footer nav{font-size:.76rem}
-.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @media(max-width:820px){.bento{grid-template-columns:1fr}.then{grid-template-columns:1fr}.hero{padding-top:48px}section{padding-top:56px}}
 @media(max-width:560px){.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.seg label{padding-inline:6px}}
 @media(max-width:480px){.stage{padding:14px;border-radius:20px}.panel{padding:18px 8px 10px}.tile{padding:20px}}

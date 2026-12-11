@@ -116,8 +116,6 @@ Then authenticate Galaxy in Claude Code's `/mcp` menu. The earlier `galaxy-claud
 
 Gemini CLI support is not a claim that the Gemini consumer chat can use this configuration. Similarly, local clients may use different model providers without needing a separate registration for each model. Interactive cards additionally require an MCP Apps renderer; native tool connectivity alone does not guarantee cards or a ChatGPT-style Workspace.
 
-[Mistral](https://docs.mistral.ai/studio/connectors/management) documents custom MCP connections. Its production OAuth identity and callbacks have not yet been verified for this service, so it is not added to the allowlist or claimed as tested. API remote-MCP support is separate from a hosted chat's interactive OAuth connection. Do not guess callback URLs or enable unrestricted registration to bypass this gap.
-
 For each client, obtain its actual redirect URI from its connector setup or official client documentation. Register that exact URI, not a wildcard. Configure authorization-code flow with PKCE `S256`. A public native client's registration has this shape:
 
 ```json

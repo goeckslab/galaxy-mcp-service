@@ -27,10 +27,6 @@ The service suites cover schemas, annotations, redaction, paging, report extract
 
 ## Live acceptance
 
-Client-specific results and the acceptance procedure have one owner: `docs/client-validation.md` in the Galaxy plugin source repository. Refer to that dated matrix before describing a provider as supported. The [public Galaxy plugin repository](https://github.com/galaxyproject/galaxy-hosted-plugin) supplies user installation instructions, not the private test evidence.
-
-For service releases, additionally follow the [AWS post-deployment checks](aws-deployment.md): HTTPS, anonymous-access rejection, registered OAuth callbacks, independent-user/site isolation, revocation and restart recovery. A healthy container or passing local suite does not establish those outcomes.
+For service releases, follow the [AWS post-deployment checks](aws-deployment.md): HTTPS, anonymous-access rejection, registered OAuth callbacks, independent-user/site isolation, revocation and restart recovery. A healthy container or passing local suite does not establish those outcomes.
 
 For the panel and Events, rescan the client catalog after deploying both services. Verify manual global/thread opening, site switching, history/report navigation and selection context in the target host. For Events, ask the client to subscribe to a known run, confirm callback verification and delivery, then test renewal, unsubscribe and site/grant revocation. Confirm that no analysis was submitted by monitoring and that clients without these extensions still work. These features are not host-accepted merely because local tests pass.
-
-Detailed historical client runs previously kept here are retained in the local, ignored `artifacts/docs-before-20260913/client-compatibility.md` archive. Keep future raw transcripts, account identifiers and screenshots outside public documentation; add concise non-sensitive outcomes to the owning validation record instead of duplicating its chronology here.
