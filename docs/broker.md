@@ -47,7 +47,7 @@ sequenceDiagram
 
 ## Start the broker
 
-Install workspace dependencies and build with `pnpm install --frozen-lockfile` and `pnpm build`. Supply the following environment variables, then run `pnpm start:broker`. The command reads the process environment; it does not automatically load an `.env` file. For local development with an ignored `.env`, use `pnpm dev:broker`. If a required variable is unset, the broker exits and names the missing variables.
+Install workspace dependencies and build with `pnpm install --frozen-lockfile` and `pnpm build`. Supply the following environment variables, then run `pnpm start:broker`. The command reads the process environment; it does not automatically load an `.env` file. For local development with an ignored `.env`, use `pnpm dev:broker`. If a required variable is unset, the broker exits and names the missing variables. The broker and the service read the same `.env`, including `PORT`; to run both, start the broker with `PORT=8081 pnpm dev:broker` (variables already set take precedence over the file).
 
 | Variable | Required value |
 | --- | --- |
