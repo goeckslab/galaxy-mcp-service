@@ -582,10 +582,6 @@ function withSnakeCaseNames(schema: z.ZodObject) {
 
 type ToolHandler = (args: Record<string, unknown>, ctx: unknown) => CallToolResult | Promise<CallToolResult>;
 
-/**
- * Agents often call these tools with Galaxy's own snake_case names, history_id for historyId,
- * so every tool registered on this server accepts both. Handlers still see camelCase names.
- */
 /** Gives every tool its listed title, also as annotations.title, which the Claude directory reads. */
 function useToolTitles(server: McpServer): void {
   const register = server.registerTool.bind(server) as (name: string, config: { title?: string; annotations?: object }, handler: ToolHandler) => unknown;
@@ -596,6 +592,10 @@ function useToolTitles(server: McpServer): void {
   }) as McpServer["registerTool"];
 }
 
+/**
+ * Agents often call these tools with Galaxy's own snake_case names, history_id for historyId,
+ * so every tool registered on this server accepts both. Handlers still see camelCase names.
+ */
 function acceptSnakeCaseNames(server: McpServer): void {
   const register = server.registerTool.bind(server) as (name: string, config: { inputSchema?: unknown }, handler: ToolHandler) => unknown;
   server.registerTool = ((name: string, config: { inputSchema?: unknown }, handler: ToolHandler) => {
