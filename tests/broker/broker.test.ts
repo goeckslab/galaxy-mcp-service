@@ -285,9 +285,11 @@ describe("durable Galaxy credential broker", () => {
     ["galaxy-grok-build", ["http://localhost:3120/callback", "http://127.0.0.1:43118/callback"]],
     ["https://grok.com/oauth/mcp-client.json", ["https://grok.com/connectors-oauth-exchange-code/", "https://console.x.ai/connectors-oauth-exchange-code/"]],
     ["https://antigravity.google/oauth/client-metadata.json", ["https://antigravity.google/oauth-callback"]],
+    ["galaxy-claude-code", ["http://localhost:3118/callback", "http://127.0.0.1:43119/callback"]],
+    ["galaxy-chatgpt", ["https://chatgpt.com/connector_platform_oauth_redirect"]],
   ] as const)("authorizes the curated %s profile with issuer-bound callbacks, PKCE and isolated rotating refresh", async (clientId, callbacks) => {
     const client = await broker.provider.Client.find(clientId);
-    expect(client?.applicationType).toBe(clientId.startsWith("https://grok.com/") || clientId.startsWith("https://antigravity.google/") ? "web" : "native");
+    expect(client?.applicationType).toBe(clientId.startsWith("https://grok.com/") || clientId.startsWith("https://antigravity.google/") || clientId === "galaxy-chatgpt" ? "web" : "native");
     for (const redirect of ["https://attacker.example/callback", "http://localhost.attacker.example/callback",
       "http://127.0.0.2/callback", "http://localhost/callback/extra", "http://localhost/oauth/callback?next=evil",
       "https://grok.com/connectors-oauth-exchange-code", "https://grok.com:444/connectors-oauth-exchange-code/",
@@ -389,6 +391,31 @@ describe("durable Galaxy credential broker", () => {
         await expect(broker.provider.Client.find(id)).rejects.toThrow();
       }
     } finally { fetchMock.mockRestore(); }
+  });
+
+  it("starts with the plugin's client IDs also in the operator's registrations, and uses the operator's", async () => {
+    await broker.close();
+    const registered: BrokerConfig["clients"] = [
+      { client_id: "galaxy-claude-code", client_name: "Operator Claude Code", application_type: "native", redirect_uris: ["http://localhost:3118/callback"], token_endpoint_auth_method: "none" },
+      { client_id: "galaxy-chatgpt", client_name: "Operator ChatGPT", application_type: "web", redirect_uris: ["https://chatgpt.com/connector_platform_oauth_redirect", "https://chatgpt.example/callback"], token_endpoint_auth_method: "none" },
+    ];
+    broker = await createBroker({ ...config, clients: [...config.clients, ...registered] });
+    handler = broker.callback;
+    try {
+      const claudeCode = await broker.provider.Client.find("galaxy-claude-code");
+      expect(claudeCode?.clientName).toBe("Operator Claude Code");
+      expect(claudeCode?.redirectUriAllowed("http://localhost:3118/callback")).toBe(true);
+      expect(claudeCode?.redirectUriAllowed("http://127.0.0.1:3118/callback")).toBe(false);
+      const chatgpt = await broker.provider.Client.find("galaxy-chatgpt");
+      expect(chatgpt?.clientName).toBe("Operator ChatGPT");
+      expect(chatgpt?.redirectUriAllowed("https://chatgpt.example/callback")).toBe(true);
+      const issued = await codeFor("us", "galaxy-chatgpt", undefined, { redirect_uri: "https://chatgpt.com/connector_platform_oauth_redirect" });
+      expect((await exchange(issued, { redirect_uri: "https://chatgpt.com/connector_platform_oauth_redirect" })).status).toBe(200);
+    } finally {
+      await broker.close();
+      broker = await createBroker(config);
+      handler = broker.callback;
+    }
   });
 
   it("uses only the us alias for usegalaxy.org authorization", async () => {

@@ -61,13 +61,15 @@ Changing `BROKER_LOOKUP_KEY` ends every connection. If the current key may have 
   | Client | Client ID |
   | --- | --- |
   | Codex | `https://chatgpt.com/oauth/codex/client.json` |
-  | Claude Code | `https://claude.ai/oauth/claude-code-client-metadata` (existing plugin installs: `galaxy-claude-code`) |
+  | Claude Code | `https://claude.ai/oauth/claude-code-client-metadata` |
   | VS Code / GitHub Copilot | `https://vscode.dev/oauth/client-metadata.json` |
   | Cursor | `galaxy-cursor` |
   | Gemini CLI | `galaxy-gemini-cli` |
   | Grok Build | `galaxy-grok-build` |
   | Grok | `https://grok.com/oauth/mcp-client.json` |
   | Google Antigravity | `https://antigravity.google/oauth/client-metadata.json` |
+  | Claude Code with the [Galaxy plugin](https://github.com/galaxyproject/galaxy-hosted-plugin) (port 3118) | `galaxy-claude-code` |
+  | ChatGPT with the Galaxy plugin | `galaxy-chatgpt` |
 
 - When upgrading these, recheck their published identities and callbacks: [Codex](https://learn.chatgpt.com/docs/extend/mcp), [Claude](https://claude.com/docs/connectors/building/authentication), [VS Code](https://vscode.dev/oauth/client-metadata.json), [Cursor](https://cursor.com/docs/mcp), [Gemini CLI](https://geminicli.com/docs/tools/mcp-server/), [Grok](https://grok.com/oauth/mcp-client.json).
 - Any other client: add it to `BROKER_CLIENTS_JSON` with the exact redirect URI from its official docs, never a guessed one or a wildcard. A public native client:
