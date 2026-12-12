@@ -6,7 +6,7 @@ To use it from an AI assistant, follow the [Galaxy plugin guide](https://github.
 
 ## Run locally
 
-Needs Node.js 22, pnpm, Python 3 with Pillow, and Poppler (`brew install poppler`, or `apt-get install python3-pil poppler-utils fonts-dejavu-core`).
+Needs Node.js 22 with Corepack (`corepack enable`, as the package scripts call `pnpm` directly), Python 3 with Pillow, and Poppler (`brew install poppler`, or `apt-get install python3-pil poppler-utils fonts-dejavu-core`).
 
 ```sh
 corepack enable
@@ -26,6 +26,6 @@ This shared-key mode is for one trusted user on loopback only.
 
 ## Development
 
-- `pnpm check` runs lint, types and tests.
+- `pnpm check` runs lint, types and tests; `pnpm check:all` also runs the deploy and broker tests, as CI does.
 - `apps/service`: MCP tools and cards. `apps/broker`: authorization. `packages/protocol`: shared validation and logging. `deploy`: deployment files.
 - `run_tool` and `get_tool_input_template` live in [tool-requests.ts](apps/service/src/tool-requests.ts) because they use Galaxy's tool request API, which galaxy-ops does not yet offer. Switch to galaxy-ops once it does.

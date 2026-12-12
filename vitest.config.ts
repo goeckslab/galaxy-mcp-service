@@ -9,6 +9,8 @@ export default defineConfig({
     },
   },
   test: {
+    // Only the repository's own suites; local copies under artifacts/ must not run.
+    include: ["tests/**/*.test.ts"],
     fileParallelism: false,
   },
 });

@@ -1,5 +1,7 @@
 .git
-node_modules
+**/node_modules
+.pnpm-store
+.venv
 .venv-ansible
 **/dist
 **/._*
