@@ -71,7 +71,6 @@ export async function createStore(
     CREATE TABLE IF NOT EXISTS galaxy_broker_limits (
       id text PRIMARY KEY, count integer NOT NULL, expires_at bigint NOT NULL
     );
-    DROP TABLE IF EXISTS galaxy_broker_events;
   `); } catch (error) { await pool.end(); throw error; }
   const hash = (value: string) => createHmac("sha256", lookup).update(value).digest("hex");
   function encrypt(value: unknown, aad: string) {

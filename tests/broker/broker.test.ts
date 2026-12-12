@@ -894,13 +894,25 @@ describe("durable Galaxy credential broker", () => {
     expect(html).not.toMatch(/fixture-.*-key/);
   });
 
-  it("drops the retired run-subscription table on start", async () => {
+  it("starts and edits connections alongside an old run-subscription table", async () => {
     await database.query(`CREATE TABLE IF NOT EXISTS galaxy_broker_events (
       id text PRIMARY KEY, grant_id text NOT NULL REFERENCES galaxy_broker_credentials(grant_id) ON DELETE CASCADE)`);
     const store = await createStore(databaseUrl, config.encryptionKey);
     try {
-      expect((await database.query("SELECT to_regclass('galaxy_broker_events') AS name")).rows[0].name).toBeNull();
-    } finally { await store.close(); }
+      const id = randomBytes(16).toString("hex");
+      const accountId = `fixture-${id}`;
+      await store.saveCredential(id, { accountId, clientId: "client-a", instance: "eu", audience: resource, connections: [
+        { instance: "eu", apiKey: keys.eu, baseUrl: config.instances.eu! }, { instance: "us", apiKey: keys.us, baseUrl: config.instances.us! }] }, Date.now() + 60000);
+      const grantId = (await store.managedCredential(accountId, id))!.grantId;
+      await database.query("INSERT INTO galaxy_broker_events (id,grant_id) VALUES ($1,$2)", [`sub_${id}`, grantId]);
+      expect(await store.updateConnections(accountId, grantId, [{ instance: "us", apiKey: `${keys.us}-new`, baseUrl: config.instances.us! }])).toBe(true);
+      expect(await store.credential(id)).toMatchObject({ connections: [{ instance: "eu" }, { instance: "us", apiKey: `${keys.us}-new` }] });
+      expect(await store.removeConnection(accountId, grantId, "eu")).toBe(true);
+      expect(await store.credential(id)).toMatchObject({ instance: "us", connections: [{ instance: "us" }] });
+      expect(await store.revokeCredential(accountId, grantId)).toBe(true);
+      expect(await store.credential(id)).toBeUndefined();
+      expect((await database.query("SELECT 1 FROM galaxy_broker_events WHERE grant_id=$1", [grantId])).rowCount).toBe(0);
+    } finally { await store.close(); await database.query("DROP TABLE IF EXISTS galaxy_broker_events"); }
   });
 
   it("persists encrypted credentials and consumed state, with immutable and authenticated bindings", async () => {
