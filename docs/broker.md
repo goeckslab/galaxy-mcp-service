@@ -6,6 +6,45 @@ This guide is for operators configuring or maintaining the authorization service
 
 The implementation uses pinned `oidc-provider` for OAuth and PostgreSQL for durable state. The Lightsail stack runs the broker alongside MCP. A new deployment needs HTTPS, a durable database, protected persistent secrets, registered clients and published operator/privacy information.
 
+## How a connection works
+
+Every request below passes through Caddy on the one public hostname. Code: `apps/broker/src/broker.ts` for the broker steps, `apps/service/src/auth.ts` and `galaxy-connection.ts` for the MCP steps.
+
+```mermaid
+sequenceDiagram
+  actor U as User's browser
+  participant C as AI client
+  participant M as mcp
+  participant B as broker
+  participant DB as postgres
+  participant G as Galaxy site
+
+  C->>M: POST /mcp without a token
+  M-->>C: 401, with the protected-resource metadata URL
+  C->>M: GET /.well-known/oauth-protected-resource/mcp
+  C->>B: GET /.well-known/oauth-authorization-server
+  C->>U: Open /auth (authorization code, PKCE S256)
+  U->>B: GET /auth, redirected to /interaction/{uid}
+  B-->>U: Connect page: choose sites, paste API keys, consent
+  U->>B: POST /interaction/{uid}
+  B->>G: GET /api/users/current with each key
+  B->>DB: Save the grant, keys encrypted
+  B-->>U: Redirect to the client's registered callback with a code
+  U->>C: Code
+  C->>B: POST /token (code and PKCE verifier)
+  B-->>C: Opaque access and refresh tokens
+  C->>M: POST /mcp tools/call, Bearer access token
+  M->>B: POST /token/introspection (resource client credentials)
+  B->>DB: Read the grant
+  B-->>M: galaxy_connections: instance, url, api_key
+  M->>G: Galaxy API call with that site's key
+  M-->>C: Tool result
+```
+
+- A site set up for [Galaxy sign-in](#galaxy-sign-in) replaces the pasted key with a sign-in at that site's login provider; introspection then returns `access_token` instead of `api_key`.
+- The client never sees a Galaxy key. Only `mcp`, with the resource client's secret, gets keys back from introspection.
+- The token decides which sites a call may use. With more than one site, the tool's `instance` argument picks one.
+
 ## Start the broker
 
 Install workspace dependencies and build with `pnpm install --frozen-lockfile` and `pnpm build`. Supply the following environment variables, then run `pnpm start:broker`. The command reads the process environment; it does not automatically load an `.env` file. For local development with an ignored `.env`, use `pnpm dev:broker`. If a required variable is unset, the broker exits and names the missing variables.
