@@ -85,8 +85,6 @@ describe("HTTP MCP service", () => {
     expect(support).toContain("manage my Galaxy connections");
     expect(privacy).toContain("private five-minute link");
     expect(privacy).toContain("does not use a browser login cookie");
-    expect(privacy).toContain("Optional analysis notifications");
-    expect(privacy).toContain("Each subscription lasts at most 24 hours");
     const foreignHostStatus = await new Promise<number | undefined>((resolve, reject) => {
       get(`${baseUrl}/privacy`, { headers: { host: "attacker.example" } }, (response) => {
         response.resume();

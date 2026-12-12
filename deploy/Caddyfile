@@ -11,7 +11,7 @@
 
 # MCP and its OAuth broker share one hostname; the broker owns the authorization paths.
 {$MCP_HOST} {
-	@broker path /.well-known/openid-configuration /.well-known/oauth-authorization-server /auth /auth/* /token /token/* /jwks /request /session/* /interaction/* /connections /connections/* /management/* /events/*
+	@broker path /.well-known/openid-configuration /.well-known/oauth-authorization-server /auth /auth/* /token /token/* /jwks /request /session/* /interaction/* /connections /connections/* /management/*
 	handle @broker {
 		reverse_proxy broker:8080
 	}

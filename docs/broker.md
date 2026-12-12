@@ -119,7 +119,7 @@ For a site whose Galaxy accepts bearer tokens from an OpenID provider, `BROKER_G
 - Connections last at most 30 days; access tokens 10 minutes.
 - Users manage or disconnect a connection from the link the tool `get_connection_management_link` gives.
 - To disable a Galaxy key at once, revoke it in Galaxy.
-- Run events need nothing beyond the broker and its database. The `/events/*`, `/management/ticket` and `/token/introspection` endpoints accept only the resource client's credentials.
+- The `/management/ticket` and `/token/introspection` endpoints accept only the resource client's credentials.
 - Restrict access to the broker, the MCP service, their database credentials and backups. Never log HTTP headers, form bodies, tokens or introspection bodies.
 
 ## Reproduce the integration checks

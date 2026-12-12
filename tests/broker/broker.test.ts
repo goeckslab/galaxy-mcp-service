@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { createHash, createHmac, createPublicKey, generateKeyPairSync, randomBytes, verify } from "node:crypto";
+import { createHash, createPublicKey, generateKeyPairSync, randomBytes, verify } from "node:crypto";
 import { once } from "node:events";
 import { createServer, type Server, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -12,8 +12,6 @@ import { createBroker, type BrokerConfig } from "../../apps/broker/src/broker.js
 import { createStore } from "../../apps/broker/src/store.js";
 import { loadUniversalAuth } from "../../apps/service/src/auth.js";
 import { modernRequest, startTestService } from "../helpers/service.js";
-import { eventLease, type SubscribeParams } from "../../packages/protocol/src/events.js";
-import { processRunEvent } from "../../apps/service/src/events.js";
 
 const exec = promisify(execFile);
 const resource = "http://127.0.0.1/mcp";
@@ -391,75 +389,6 @@ describe("durable Galaxy credential broker", () => {
         await expect(broker.provider.Client.find(id)).rejects.toThrow();
       }
     } finally { fetchMock.mockRestore(); }
-  });
-
-  it("persists grant-bound run events, leases concurrent workers, rotates secrets, and stops on removal or revocation", async () => {
-    const issuedResponse = await exchange(await codeFor("us", "client-a", undefined, {}, { "api_key.us": keys.us, "api_key.eu": keys.eu }));
-    let issued = await issuedResponse.json() as Tokens;
-    const other = await tokens("us", "client-a"); // Same account/client, different exact grant.
-    const auth = await loadUniversalAuth({ metadataUrl: `${config.issuer}/.well-known/oauth-authorization-server`,
-      introspectionClientId: config.resourceClientId, introspectionClientSecret: config.resourceClientSecret,
-      instancesJson: JSON.stringify(config.instances), resourceServerUrl: resource });
-    const backend = auth.eventRequest!;
-    const params: SubscribeParams = { name: "galaxy.run.outcome", arguments: { instance: "us", kind: "workflow", runId: "run-1" },
-      delivery: { mode: "webhook", url: "https://callback.example.test/run-1", secret: "whsec_" + randomBytes(32).toString("base64") } };
-    const prepared = await backend("prepare", { token: issued.access_token, params }) as { id: string; verification_required: boolean };
-    expect(prepared.verification_required).toBe(true);
-    const subscribe = (token: string, value = params) => backend("subscribe", { token, params: value, verified_at: Date.now() }) as Promise<{ id: string; refreshBefore: string }>;
-    const first = await subscribe(issued.access_token);
-    expect(first.id).toBe(prepared.id);
-    expect(Date.parse(first.refreshBefore)).toBeLessThanOrEqual(Date.now() + 86400000);
-    expect(await backend("prepare", { token: issued.access_token, params })).toMatchObject({ verification_required: false });
-    expect((await subscribe(other.access_token)).id).not.toBe(first.id);
-    await backend("unsubscribe", { token: other.access_token, params: { ...params, delivery: { mode: "webhook", url: params.delivery.url } } });
-    expect((await subscribe(issued.access_token, { ...params, arguments: { runId: "run-1", kind: "workflow", instance: "us" } })).id).toBe(first.id);
-    const encrypted = await database.query<{ payload: Buffer }>("SELECT payload FROM galaxy_broker_events WHERE id=$1", [first.id]);
-    expect(encrypted.rows[0]!.payload.toString()).not.toContain(params.delivery.secret);
-    expect(encrypted.rows[0]!.payload.toString()).not.toContain("callback.example.test");
-    await broker.close(); broker = await createBroker(config); handler = broker.callback;
-    const claims = await Promise.all([backend("claim", {}), backend("claim", {})]) as { item: unknown }[];
-    expect(claims.filter(value => value.item)).toHaveLength(1);
-    const item = eventLease.parse(claims.find(value => value.item)!.item);
-    const rotated = { ...params, delivery: { ...params.delivery, secret: "whsec_" + randomBytes(32).toString("base64") } };
-    expect(await backend("prepare", { token: issued.access_token, params: rotated })).toMatchObject({ verification_required: true });
-    expect((await subscribe(issued.access_token, rotated)).id).toBe(first.id);
-    expect(await backend("save", { id: first.id, revision: item.revision, lease: item.lease, state: { phase: "delivered", attempts: 0 }, delay_ms: 0, release: true })).toEqual({ saved: null });
-    let deliveredId: string | undefined;
-    await processRunEvent(backend, new AbortController().signal, async (subscription, id) => {
-      expect(subscription.delivery.secret).toBe(rotated.delivery.secret);
-      expect(subscription.previousSecret).toBe(params.delivery.secret);
-      deliveredId = id;
-      return { status: 503, text: "" };
-    });
-    expect(deliveredId).toBeTruthy();
-    const tokenId = createHmac("sha256", config.encryptionKey).update(`AccessToken:${issued.access_token}`).digest("hex");
-    await database.query("UPDATE galaxy_broker_models SET expires_at=0 WHERE model='AccessToken' AND id=$1", [tokenId]);
-    expect(await (await introspect(issued.access_token)).json()).toEqual({ active: false });
-    await broker.close(); broker = await createBroker(config); handler = broker.callback;
-    await database.query("UPDATE galaxy_broker_events SET next_at=0 WHERE id=$1", [first.id]);
-    await processRunEvent(backend, new AbortController().signal, async (_subscription, id) => {
-      expect(id).toBe(deliveredId); return { status: 200, text: "" };
-    });
-    const refreshed = await tokenRequest({ client_id: "client-a", grant_type: "refresh_token", refresh_token: issued.refresh_token, resource });
-    expect(refreshed.status).toBe(200);
-    issued = await refreshed.json() as Tokens;
-    await subscribe(issued.access_token, rotated);
-    expect(await backend("claim", {})).toEqual({ item: null }); // Renewal does not repeat an acknowledged outcome.
-    const euParams = { ...rotated, arguments: { ...rotated.arguments, instance: "eu" } };
-    const euSub = await subscribe(issued.access_token, euParams);
-    const credential = await broker.provider.AccessToken.find(issued.access_token);
-    const store = await createStore(databaseUrl, config.encryptionKey);
-    try {
-      const managed = await store.managedCredential(credential!.accountId!, credential!.grantId!);
-      await store.removeConnection(credential!.accountId!, managed!.grantId, "eu");
-      expect((await database.query("SELECT id FROM galaxy_broker_events WHERE id=$1", [euSub.id])).rowCount).toBe(0);
-      await expect(subscribe(issued.access_token, euParams)).rejects.toThrow();
-      const pending = await subscribe(issued.access_token, { ...rotated, delivery: { ...rotated.delivery, url: "https://callback.example.test/another" } });
-      await store.revokeCredential(credential!.accountId!, managed!.grantId);
-      expect((await database.query("SELECT id FROM galaxy_broker_events WHERE id=$1", [pending.id])).rowCount).toBe(0);
-      expect(await backend("claim", {})).toEqual({ item: null });
-      expect(await (await introspect(other.access_token)).json()).toMatchObject({ active: true });
-    } finally { await store.close(); }
   });
 
   it("uses only the us alias for usegalaxy.org authorization", async () => {
@@ -964,6 +893,27 @@ describe("durable Galaxy credential broker", () => {
     expect(html).toContain("<script");
     expect(post.headers.get("content-security-policy") || "").not.toContain("default-src 'none'");
     expect(html).not.toMatch(/fixture-.*-key/);
+  });
+
+  it("starts and edits connections alongside an old run-subscription table", async () => {
+    await database.query(`CREATE TABLE IF NOT EXISTS galaxy_broker_events (
+      id text PRIMARY KEY, grant_id text NOT NULL REFERENCES galaxy_broker_credentials(grant_id) ON DELETE CASCADE)`);
+    const store = await createStore(databaseUrl, config.encryptionKey);
+    try {
+      const id = randomBytes(16).toString("hex");
+      const accountId = `fixture-${id}`;
+      await store.saveCredential(id, { accountId, clientId: "client-a", instance: "eu", audience: resource, connections: [
+        { instance: "eu", apiKey: keys.eu, baseUrl: config.instances.eu! }, { instance: "us", apiKey: keys.us, baseUrl: config.instances.us! }] }, Date.now() + 60000);
+      const grantId = (await store.managedCredential(accountId, id))!.grantId;
+      await database.query("INSERT INTO galaxy_broker_events (id,grant_id) VALUES ($1,$2)", [`sub_${id}`, grantId]);
+      expect(await store.updateConnections(accountId, grantId, [{ instance: "us", apiKey: `${keys.us}-new`, baseUrl: config.instances.us! }])).toBe(true);
+      expect(await store.credential(id)).toMatchObject({ connections: [{ instance: "eu" }, { instance: "us", apiKey: `${keys.us}-new` }] });
+      expect(await store.removeConnection(accountId, grantId, "eu")).toBe(true);
+      expect(await store.credential(id)).toMatchObject({ instance: "us", connections: [{ instance: "us" }] });
+      expect(await store.revokeCredential(accountId, grantId)).toBe(true);
+      expect(await store.credential(id)).toBeUndefined();
+      expect((await database.query("SELECT 1 FROM galaxy_broker_events WHERE grant_id=$1", [grantId])).rowCount).toBe(0);
+    } finally { await store.close(); await database.query("DROP TABLE IF EXISTS galaxy_broker_events"); }
   });
 
   it("persists encrypted credentials and consumed state, with immutable and authenticated bindings", async () => {

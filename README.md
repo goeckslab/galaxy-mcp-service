@@ -19,7 +19,7 @@ This shared-key mode is for one trusted user on loopback only.
 
 ## Docs
 
-- [Credential broker](docs/broker.md): OAuth, client registration, Galaxy sites, run events.
+- [Credential broker](docs/broker.md): OAuth, client registration, Galaxy sites.
 - [AWS deployment](docs/aws-deployment.md): first setup of the hosted stack.
 - [Operations](docs/operations.md): releases, rollback, monitoring.
 - [Client compatibility](docs/client-compatibility.md): checks and client acceptance.

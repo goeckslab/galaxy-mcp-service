@@ -61,7 +61,7 @@ describe("AWS deployment boundary", () => {
     expect(proxyConfig).toContain("dir https://acme-v02.api.letsencrypt.org/directory");
     expect(proxyConfig).not.toContain("tls_insecure_skip_verify");
     const shared = /\{\$MCP_HOST\} \{\n\t@broker path ([^\n]+)/.exec(proxyConfig)![1]!.split(" ");
-    for (const path of ["/.well-known/oauth-authorization-server", "/auth", "/token", "/jwks", "/interaction/*", "/connections/*", "/management/*", "/events/*"])
+    for (const path of ["/.well-known/oauth-authorization-server", "/auth", "/token", "/jwks", "/interaction/*", "/connections/*", "/management/*"])
       expect(shared).toContain(path);
     for (const path of ["/", "/mcp", "/readyz", "/support"]) expect(shared).not.toContain(path);
     expect(proxyConfig).not.toContain("openai-apps-challenge");
