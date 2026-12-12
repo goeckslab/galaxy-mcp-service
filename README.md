@@ -49,7 +49,7 @@ Universal mode cannot be combined with the local shared-key mode. It requires a 
 
 The hosted site list is maintained in [deploy/galaxy-instances.json](deploy/galaxy-instances.json), with its approval and consent rules in [Curated Galaxy sites](docs/broker.md#curated-galaxy-sites). Client registrations are separate from that list: a supported Galaxy site does not make every AI client eligible to connect.
 
-Use the [AWS guide](docs/aws-deployment.md) for first deployment, routine updates and rollback. Lightsail hosts the full stack. Neither local test success nor a healthy container proves independent-user isolation, backup recovery or provider acceptance.
+Use the [AWS guide](docs/aws-deployment.md) for first deployment and the [operations runbook](docs/operations.md) for releases, rollback, logs and usage. Lightsail hosts the full stack. Neither local test success nor a healthy container proves independent-user isolation, backup recovery or provider acceptance.
 
 ## Tool and UI contracts
 

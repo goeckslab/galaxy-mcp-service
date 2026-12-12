@@ -2,7 +2,7 @@
 
 The broker is a separate OAuth authorization server for the Galaxy MCP service. It lets a user authorize one or more approved Galaxy servers with their own server-specific API keys. The AI client receives opaque OAuth tokens, not Galaxy keys. The MCP resource server retrieves the authorized credentials through authenticated token introspection.
 
-This guide is for operators configuring or maintaining the authorization service. It owns the credential, consent and token contracts; use the [AWS guide](aws-deployment.md) for infrastructure and release commands. Users connecting an account should use the [Galaxy plugin installation guide](https://github.com/galaxyproject/galaxy-hosted-plugin).
+This guide is for operators configuring or maintaining the authorization service. It owns the credential, consent and token contracts; use the [AWS guide](aws-deployment.md) for setup and the [operations runbook](operations.md) for releases. Users connecting an account should use the [Galaxy plugin installation guide](https://github.com/galaxyproject/galaxy-hosted-plugin).
 
 The implementation uses pinned `oidc-provider` for OAuth and PostgreSQL for durable state. The Lightsail stack runs the broker alongside MCP. A new deployment needs HTTPS, a durable database, protected persistent secrets, registered clients and published operator/privacy information.
 
@@ -155,7 +155,7 @@ The authorization page labels `https://usegalaxy.org` as **US**. Form submission
 
 Users can [request another site through GitHub Issues](https://mcp.galaxyproject.org/support#request-site). Requests are public and should include the canonical HTTPS URL, institution, public operator contact and intended non-sensitive research use, never credentials or private data. Posting a request does not create a connection or enable a site automatically. The publisher reviews the public endpoint and API compatibility before enabling it. Private-network endpoints are outside this hosted list. Account-specific privacy and deletion requests use the separate [private contact form](https://mcp.galaxyproject.org/support#private-contact), not public Issues.
 
-Both MCP and broker must use the same approved map. The [release command](aws-deployment.md#routine-mcp-updates) supports reviewed additions with configuration rollback; existing aliases cannot be removed or remapped through that command. Adding a site does not expand saved grants. Users authorize their own account separately for each newly selected site.
+Both MCP and broker must use the same approved map. The [release command](operations.md#3-release) supports reviewed additions with configuration rollback; existing aliases cannot be removed or remapped through that command. Adding a site does not expand saved grants. Users authorize their own account separately for each newly selected site.
 
 ## Galaxy sign-in
 
@@ -197,7 +197,7 @@ Introspection at `/token/introspection` is restricted to the dedicated confident
 
 `get_galaxy_connections` lists only the requesting grant's authorized aliases and URLs, never credentials, plus `needs_sign_in` for sites whose sign-in has ended. Every other tool accepts an optional `instance` alias. Single-site calls may omit it; multi-site calls must specify it, and unknown aliases fail without contacting Galaxy. There is no shared active-site setting. Results include `galaxy: { instance, url }`, and cards retain that source for pagination, report loading and run refresh. A mismatched card response is rejected while the prior content is retained. Identifiers are site-local; this feature does not copy data or run a workflow across servers.
 
-Deploy the updated resource server before updating the broker, and refresh client tool discovery afterward. The existing release command supports `--with-broker` for this ordered update, with per-container immutable rollback images. Existing grants do not acquire additional sites automatically. A resource server that cannot read `galaxy_connections` rejects these grants; it never redirects them to a default site. Keep provider-review snapshots distinct from an operator's newer deployment.
+Deploy the updated resource server before updating the broker, and refresh client tool discovery afterward. The [release command](operations.md#3-release) supports `--with-broker` for this ordered update, with per-container immutable rollback images. Existing grants do not acquire additional sites automatically. A resource server that cannot read `galaxy_connections` rejects these grants; it never redirects them to a default site. Keep provider-review snapshots distinct from an operator's newer deployment.
 
 PostgreSQL stores encrypted model payloads and separately encrypted credentials using AES-256-GCM. Model lookup identifiers are keyed hashes; credential metadata is authenticated with its ciphertext. The broker process and authorized resource server necessarily handle plaintext keys in memory. Restrict their runtime access and database credentials, protect backups, and avoid logging HTTP headers, form bodies, tokens or introspection bodies. Encryption does not protect against a compromised running broker.
 

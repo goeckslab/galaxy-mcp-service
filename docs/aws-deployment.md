@@ -1,6 +1,6 @@
 # AWS deployment
 
-For operators deploying or updating the service on AWS. End users install the [Galaxy plugin](https://github.com/galaxyproject/galaxy-hosted-plugin) instead. For an existing Lightsail installation, go directly to [Routine MCP updates](#routine-mcp-updates). Configure persistent secrets and OAuth clients using the [broker guide](broker.md).
+How to set up the service on a new AWS Lightsail server. It is for operators; end users install the [Galaxy plugin](https://github.com/galaxyproject/galaxy-hosted-plugin) instead. To release, check, roll back or look after an existing server, use the [operations runbook](operations.md). Configure persistent secrets and OAuth clients with the [broker guide](broker.md).
 
 ## Single Lightsail server
 
@@ -13,11 +13,11 @@ Before starting, approve the server/network costs, attach a stable address, and 
 Create an owner-only `data/lightsail.env` using the deployment's secret-custody process; `data/` is excluded from Git and Docker builds. Set these variables without printing their values:
 
 - `MCP_HOST`: the DNS hostname, without a scheme or path, such as `mcp.example.org`. The MCP service and the broker share it: Caddy sends the OAuth and connection-management paths to the broker and everything else to MCP, and the broker's issuer is `https://MCP_HOST`.
-- `LEGACY_MCP_HOST` and `LEGACY_BROKER_HOST`: the original two hostnames of the hosted deployment. The `legacy-mcp` and `legacy-broker` containers keep serving them, with the same image, secrets and database, so existing connections keep working. Remove both services, their Caddy blocks and these variables once users have moved.
+- `LEGACY_MCP_HOST` and `LEGACY_BROKER_HOST`: the two hostnames of the original deployment, served by the `legacy-mcp` and `legacy-broker` containers with the same image, secrets and database. The Compose file requires them. When to remove them, and how: [Legacy hostnames](operations.md#legacy-hostnames).
 - `GALAXY_MCP_IMAGE`: a unique local release tag built from the repository's Dockerfile on the target architecture, or an already-loaded digest-pinned image. Both application containers use that exact image; Compose will not pull a replacement.
 - `POSTGRES_PASSWORD`: a persistent cryptographically random password of at least 32 characters using only URL-safe letters, digits, `_` and `-` because it is also part of the broker database URL.
 - `BROKER_ENCRYPTION_KEY`, `BROKER_COOKIE_KEYS_JSON`, `BROKER_JWKS_JSON`, `BROKER_RESOURCE_CLIENT_SECRET`, `BROKER_CLIENTS_JSON` and `GALAXY_INSTANCES_JSON`: the persistent secrets, actual provider registrations and approved instance map described in the [broker guide](broker.md). Single-quote JSON values in the env file. There is no shared Galaxy key and no example callback registered automatically.
-- `USAGE_HASH_KEY`: a persistent random key of at least 32 bytes, base64-encoded, for example from `openssl rand -base64 48`. The MCP containers use it to count users without storing who they are (see the privacy notice). Keep and back it up like the broker keys: with a new key, every returning user counts as new. Counts live in the `usage-data` volume; read them with `sudo python3 -B deploy/usage-report.py /var/lib/docker/volumes/galaxy-mcp_usage-data/_data`, which prints numbers only.
+- `USAGE_HASH_KEY`: a persistent random key of at least 32 bytes, base64-encoded, for example from `openssl rand -base64 48`. The MCP containers use it to count users without storing who they are (see the privacy notice). Keep and back it up like the broker keys: with a new key, every returning user counts as new. Counts live in the `usage-data` volume; see [Read usage](operations.md#read-usage).
 
 From the repository root, after these inputs and approvals are in place:
 
@@ -36,26 +36,6 @@ The checked-in Caddyfile is a generic deployment configuration. Directory owners
 
 After startup, verify valid public TLS, unauthenticated MCP rejection, actual provider callbacks, two-user/two-instance isolation, token revocation and a restart. Passing local configuration checks or creating a domain does not establish a running or release-ready service.
 
-### Routine MCP updates
+### Routine updates
 
-After transferring the reviewed source to the existing server, run one command from the repository root as the owner of the 0600 deployment environment:
-
-```sh
-sudo python3 -B deploy/release.py galaxy-mcp-service:release-YYYYMMDD-UNIQUE
-```
-
-Choose a new tag each time. When the legacy hostnames are set, every step below also covers `legacy-mcp` and `legacy-broker`. The script refuses reused image tags and concurrent releases, requires healthy current containers, and builds the candidate with the existing lint, type and service tests. Only after those pass does it save a protected configuration backup and replace MCP. It waits for container readiness, checks public HTTPS readiness and anonymous MCP rejection, and restores the previous configuration and immutable image on activation or post-deployment check failure. By default the broker is unchanged. For a reviewed compatible broker update, add `--with-broker`: MCP updates first, followed by the broker and its public discovery check, then MCP is recreated to discover the updated broker capabilities. Failure rolls back the broker before MCP, each to its own previous immutable image. Backups and images remain available; neither mode removes database volumes, updates the proxy, provisions AWS resources or prints the environment. An unsuccessful rollback is reported as a failure, not as a successful release. Host loss or a forced kill still requires operator recovery; configuration backups do not replace encrypted database backups.
-
-If the deployment checkout contains an operator-customized `deploy/Caddyfile`, pass `--build-context path/to/clean-source` with a reviewed source directory containing the repository's generic template. This keeps operator-specific routes out of the build and its template tests. The script still uses the existing checkout's private environment and Compose configuration; it does not replace or reload the live proxy.
-
-To add reviewed sites, update the curated JSON map and release both components together:
-
-```sh
-sudo python3 -B deploy/release.py galaxy-mcp-service:release-YYYYMMDD-UNIQUE --with-broker --instances deploy/galaxy-instances.json
-```
-
-This option permits additions only: every existing alias and canonical URL must remain unchanged. The protected configuration backup covers the site map as well as the image, and failure restores both. Existing grants do not gain access to newly configured sites; users must authorize their own account on each selected site. Directory listings and GitHub site requests never modify the map automatically.
-
-This is server-side release automation, not connected GitHub-to-AWS delivery. Source transfer still uses the existing approved access path. The script requires the existing Linux host's Python 3, Docker Compose and curl; it does not create SSH keys, open a firewall, or install a CI agent.
-
-Use it only for compatible MCP updates. Keep the published UI resource URI unchanged for compatible styling/content changes. New tool metadata, schemas, permissions, UI URIs or CSP require the separate [OpenAI review/update flow](https://developers.openai.com/plugins/deploy/app-review#how-published-mcp-metadata-versions-work). Initial setup, broker/database migrations and changes to the Compose topology remain separate operations. The current Compose file shares one image setting between MCP and broker: do not follow an MCP-only release with a full-stack `up` unless a broker update is also intended and reviewed.
+Releases, verification, manual rollback, logs, usage and new sites are in the [operations runbook](operations.md). [`deploy/release.py`](../deploy/release.py) updates the MCP and broker containers only. Initial setup, broker or database migrations and changes to the Compose topology are separate operations. The Compose file gives MCP and broker one image setting: do not follow an MCP-only release with a full-stack `up` unless a broker update is also intended and reviewed.
