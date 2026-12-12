@@ -2,6 +2,47 @@
 
 The OAuth server that holds users' Galaxy credentials; the MCP service gets them by token introspection. Users connect through the [Galaxy plugin guide](https://github.com/galaxyproject/galaxy-hosted-plugin).
 
+## How a connection works
+
+Every request below to `mcp` or the broker passes through Caddy on the one public hostname. Code: `apps/broker/src/broker.ts` for the broker steps, `apps/service/src/auth.ts` and `galaxy-connection.ts` for the MCP steps.
+
+```mermaid
+sequenceDiagram
+  actor U as User's browser
+  participant C as AI client
+  participant M as mcp
+  participant B as broker
+  participant DB as postgres
+  participant G as Galaxy site
+
+  C->>M: POST /mcp without a token
+  M-->>C: 401, with the protected-resource metadata URL
+  C->>M: GET /.well-known/oauth-protected-resource/mcp
+  C->>B: GET /.well-known/oauth-authorization-server
+  C->>U: Open /auth (authorization code, PKCE S256)
+  U->>B: GET /auth, redirected to /interaction/{uid}
+  B-->>U: Connect page: choose sites, paste API keys, consent
+  U->>B: POST /interaction/{uid}
+  B->>G: GET /api/users/current with each key
+  B->>DB: Save the grant, keys encrypted
+  B-->>U: Continuation page to /auth/{uid}
+  U->>B: GET /auth/{uid}
+  B-->>U: Redirect to the client's registered callback with a code
+  U->>C: Code
+  C->>B: POST /token (code and PKCE verifier)
+  B-->>C: Opaque access and refresh tokens
+  C->>M: POST /mcp tools/call, Bearer access token
+  M->>B: POST /token/introspection (resource client credentials)
+  B->>DB: Read the grant
+  B-->>M: galaxy_connections: instance, url, api_key
+  M->>G: Galaxy API call with that site's key
+  M-->>C: Tool result
+```
+
+- A site set up for [Galaxy sign-in](#galaxy-sign-in) also offers a sign-in at that site's login provider instead of a key; introspection then returns `access_token` instead of `api_key`.
+- Only `mcp`, with the resource client's secret, gets credentials back from introspection; the client never sees them.
+- The token decides which sites a call may use. With more than one site, the tool's `instance` argument picks one.
+
 ## Start the broker
 
 ```sh
