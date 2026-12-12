@@ -575,7 +575,7 @@ export async function createBroker(config: BrokerConfig) {
       const client = clientLabelFor(credential.clientId);
       const title = instance ? `Change ${siteName(instance)}` : "Add a Galaxy site";
       const intro = instance
-        ? `${logins.has(instance) ? "Sign in again, or paste an API key" : "Paste a new API key"}; use another account's key or sign-in to switch accounts. Runs being watched on this site stop being watched.`
+        ? `${logins.has(instance) ? "Sign in again, or paste an API key" : "Paste a new API key"}; use another account's key or sign-in to switch accounts.`
         : `Tick the sites to add. A connection holds up to ${MAX_CONNECTIONS} sites; this one has ${credential.connections.length}.`;
       ctx.set("Referrer-Policy", "same-origin");
       ctx.type = "html";
