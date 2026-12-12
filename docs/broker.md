@@ -10,7 +10,7 @@ pnpm start:broker                                   # reads the process environm
 pnpm dev:broker                                     # local development with an ignored .env
 ```
 
-In a container, run the service image with the command `node apps/broker/dist/index.js`. If a required setting is unset, the broker exits and names it.
+In a container, run the service image with the command `node apps/broker/dist/index.js`. If a required setting is unset, the broker exits and names it. The broker and the service read the same `.env`, including `PORT`; to run both, start the broker with `PORT=8081 pnpm dev:broker` (variables already set take precedence over the file).
 
 | Setting | Value |
 | --- | --- |
