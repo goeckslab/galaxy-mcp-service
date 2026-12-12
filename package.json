@@ -21,6 +21,8 @@
     "test:contract": "vitest run tests/contract",
     "test:integration": "vitest run tests/integration",
     "test:broker": "vitest run tests/broker",
+    "test:deploy": "python3 -B -m unittest discover -s tests/deploy",
+    "check:all": "pnpm check && pnpm test:deploy && pnpm test:broker",
     "start:broker": "node apps/broker/dist/index.js"
   },
   "devDependencies": {

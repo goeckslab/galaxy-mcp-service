@@ -16,9 +16,9 @@ The hosted preview uses `https://mcp.galaxyproject.org/mcp`, which also serves i
 
 ## Run locally
 
-Requirements: Node.js 22, pnpm, Python 3 with Pillow, and Poppler (`pdfinfo`, `pdftotext`, `pdftoppm`) on PATH. On macOS, use `brew install poppler` and install Pillow in your Python environment. On Debian/Ubuntu, use `sudo apt-get install python3-pil poppler-utils fonts-dejavu-core`. The container image includes these tools and fonts.
+Requirements: Node.js 22, pnpm through Corepack, Python 3 with Pillow, and Poppler (`pdfinfo`, `pdftotext`, `pdftoppm`) on PATH. On macOS, use `brew install poppler` and install Pillow in your Python environment. On Debian/Ubuntu, use `sudo apt-get install python3-pil poppler-utils fonts-dejavu-core`. The container image includes these tools and fonts.
 
-From the repository root:
+From the repository root (`corepack enable` is required: the package scripts call `pnpm` directly; it may need `sudo` when Node.js is installed system-wide):
 
 ```sh
 corepack enable
@@ -104,7 +104,7 @@ The global/thread entrypoints require host support. Other MCP Apps clients can r
 
 ## Development and operations
 
-Run `pnpm check` for lint, type and service checks; see [validation prerequisites and commands](docs/client-compatibility.md#run-the-automated-checks) for broker and deployment tests. CI builds the container for `linux/amd64` without Galaxy credentials; it does not deploy infrastructure.
+Run `pnpm check` for lint, type and service checks, or `pnpm check:all` for everything CI runs before the container build; see [validation prerequisites and commands](docs/client-compatibility.md#run-the-automated-checks) for broker and deployment tests. CI builds the container for `linux/amd64` without Galaxy credentials; it does not deploy infrastructure.
 
 The ops dependency is pinned to npm `0.1.0` and used unmodified. `run_tool` and `get_tool_input_template` come from [tool-requests.ts](apps/service/src/tool-requests.ts) instead: they submit through Galaxy's tool request API and return at once, and give the nested input template that API takes, which galaxy-ops does not offer (its `run_tool` still posts to the legacy `/api/tools`). Replace them with galaxy-ops' own once a release does; do not copy the upstream library into this repository.
 
