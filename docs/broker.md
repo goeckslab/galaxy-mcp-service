@@ -54,7 +54,7 @@ Claude's hosted clients (Web, Desktop, mobile and Cowork) can use **Use Claude's
 
 CIMD retrieval is restricted to HTTPS metadata under `https://claude.ai/oauth/`, without credentials, query strings or fragments. The library enforces bounded requests and response sizes, rejects redirects, validates the document's exact `client_id`, and caches metadata. Accepted clients must be public, use only authorization-code/refresh-token grants and code responses, and declare only the hosted callback `https://claude.ai/api/mcp/auth_callback`. PKCE `S256`, explicit consent and grant-bound Galaxy credentials still apply. The consent screen shows the trusted metadata hostname and callback hostname instead of trusting a document's display name. See [Claude's authentication requirements](https://claude.com/docs/connectors/building/authentication).
 
-Existing explicitly registered clients, including ChatGPT and the earlier native connection, continue to use `BROKER_CLIENTS_JSON`. The broker also includes eight reviewed public-client profiles. An operator's explicit registration for the same ID takes precedence. These profiles are connection support, not directory listings or user grants:
+Other clients are registered in `BROKER_CLIENTS_JSON`. The broker also includes ten reviewed public-client profiles, two of them the fixed IDs of the [Galaxy plugin](https://github.com/galaxyproject/galaxy-hosted-plugin). An operator's registration in `BROKER_CLIENTS_JSON` with the same ID takes precedence over the built-in profile. These profiles are connection support, not directory listings or user grants:
 
 | Client | Public client ID | Registered callbacks |
 | --- | --- | --- |
@@ -66,6 +66,8 @@ Existing explicitly registered clients, including ChatGPT and the earlier native
 | Grok Build | `galaxy-grok-build` | `http://localhost/callback`, `http://127.0.0.1/callback` |
 | Grok | `https://grok.com/oauth/mcp-client.json` | `https://grok.com/connectors-oauth-exchange-code/`, `https://console.x.ai/connectors-oauth-exchange-code/` |
 | Google Antigravity | `https://antigravity.google/oauth/client-metadata.json` | `https://antigravity.google/oauth-callback` |
+| Claude Code with the Galaxy plugin | `galaxy-claude-code` | `http://localhost/callback`, `http://127.0.0.1/callback` (the plugin uses port 3118) |
+| ChatGPT (Developer mode app) | `galaxy-chatgpt` | `https://chatgpt.com/connector_platform_oauth_redirect` |
 
 The pinned library applies RFC 8252 port-agnostic matching to native HTTP loopback callbacks; host and path must still match. HTTPS callbacks remain exact. The broker advertises RFC 9207 issuer identification and includes `iss` in authorization responses. This allows Codex to use its stable published identity and callback; arbitrary callback-ID-specific documents are not accepted. None of these public clients needs a client secret, and every connection still requires S256 PKCE and explicit consent for the selected Galaxy accounts.
 
@@ -88,7 +90,7 @@ codex mcp login galaxy
 claude mcp add --transport http galaxy https://mcp.galaxyproject.org/mcp
 ```
 
-Then authenticate Galaxy in Claude Code's `/mcp` menu. The earlier `galaxy-claude-code` static registration remains supported for existing plugin installations.
+Then authenticate Galaxy in Claude Code's `/mcp` menu. The Galaxy plugin for Claude Code instead uses the fixed `galaxy-claude-code` ID on port 3118; its `plugin.json` and `scripts/check_package.py` pin both.
 
 **VS Code / GitHub Copilot** can use its published identity, or this explicit client ID in its MCP configuration:
 
@@ -205,6 +207,6 @@ Run `pnpm test:broker`. By default, it starts an explicitly named disposable `po
 
 Alternatively, set `BROKER_TEST_DATABASE_URL` to a dedicated PostgreSQL database named `galaxy_broker_test` on loopback. The suite creates fixture tables and resets its rate-limit counters; never point it at production data. This explicit database mode does not require Docker.
 
-The checks exercise real authorization-code/PKCE and refresh requests against the broker, its PostgreSQL adapter, and the existing MCP resource server. They cover two users/instances, the eight curated client profiles and issuer-bound callbacks, Claude CIMD with mocked public metadata, confidential-only introspection, consent/CSRF/Host checks, single-use concurrent redemption, refresh replay, provider restart, account switching, `form_post`, session loss, expiry, revocation, rate limiting, URL remapping and encrypted-record tampering. Account switching and `form_post` use an HTTP cookie-jar harness that follows the library's forms; they are not automated visual browser tests. These checks are local integration evidence, not proof that a particular provider's hosted OAuth connection or an AWS deployment has completed validation.
+The checks exercise real authorization-code/PKCE and refresh requests against the broker, its PostgreSQL adapter, and the existing MCP resource server. They cover two users/instances, the ten curated client profiles, an operator registration overriding a built-in one and issuer-bound callbacks, Claude CIMD with mocked public metadata, confidential-only introspection, consent/CSRF/Host checks, single-use concurrent redemption, refresh replay, provider restart, account switching, `form_post`, session loss, expiry, revocation, rate limiting, URL remapping and encrypted-record tampering. Account switching and `form_post` use an HTTP cookie-jar harness that follows the library's forms; they are not automated visual browser tests. These checks are local integration evidence, not proof that a particular provider's hosted OAuth connection or an AWS deployment has completed validation.
 
 The implementation follows the [provider interaction API](https://github.com/panva/node-oidc-provider/blob/v9.12.2/docs/README.md#user-flows), [adapter contract](https://github.com/panva/node-oidc-provider/blob/v9.12.2/example/my_adapter.js), and [introspection authorization policy](https://github.com/panva/node-oidc-provider/blob/v9.12.2/docs/README.md#featuresintrospection). Review these contracts and rerun the tests when upgrading the pinned OAuth library.
