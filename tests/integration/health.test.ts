@@ -20,7 +20,7 @@ function albRequest(baseUrl: string, path: string, method = "GET") {
   });
 }
 
-it("serves only exact GET health paths to ALB target-IP Hosts while retaining MCP Host validation", async () => {
+it("serves only exact GET health paths to any Host while retaining MCP Host validation", async () => {
   const service = await startTestService();
   try {
     expect(await albRequest(service.baseUrl, "/healthz")).toEqual({ status: 200, body: '{"status":"ok"}' });
