@@ -13,6 +13,7 @@
     "build": "tsc -b && cp apps/service/src/report-reader.py apps/service/src/conversation-demo.webp apps/service/src/conversation-still.webp apps/service/dist/",
     "predev": "pnpm build",
     "dev": "pnpm --filter @galaxy-mcp-service/service dev",
+    "dev:broker": "pnpm --filter @galaxy-mcp-service/broker dev",
     "lint": "eslint .",
     "start": "node apps/service/dist/index.js",
     "typecheck": "tsc -b --pretty false && tsc -p tsconfig.tests.json --pretty false",

@@ -7,10 +7,10 @@ The OAuth server that holds users' Galaxy credentials; the MCP service gets them
 ```sh
 pnpm install --frozen-lockfile && pnpm build
 pnpm start:broker                                   # reads the process environment, not .env
-pnpm --filter @galaxy-mcp-service/broker dev        # local development with an ignored .env
+pnpm dev:broker                                     # local development with an ignored .env
 ```
 
-In a container, run the service image with the command `node apps/broker/dist/index.js`.
+In a container, run the service image with the command `node apps/broker/dist/index.js`. If a required setting is unset, the broker exits and names it.
 
 | Setting | Value |
 | --- | --- |
