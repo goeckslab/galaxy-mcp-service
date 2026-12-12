@@ -12,7 +12,7 @@ This repository is for developers and service operators. **To use the hosted ser
 | Operate a service for multiple users/sites | [Credential broker](docs/broker.md), then [AWS deployment](docs/aws-deployment.md) |
 | Integrate a client or change tool behavior | [Tool and UI contracts](#tool-and-ui-contracts) and [validation](docs/client-compatibility.md) |
 
-The hosted preview uses `https://mcp.galaxyproject.org/mcp`, which also serves its authorization. The original `https://mcp.galaxymcp.org/mcp` keeps serving existing connections during the move.
+The hosted service is `https://mcp.galaxyproject.org/mcp`, which also serves its authorization. The legacy hostname `https://mcp.galaxymcp.org/mcp` serves existing connections until it is removed.
 
 ## Run locally
 
@@ -33,7 +33,7 @@ GALAXY_URL=https://your-galaxy.example
 GALAXY_API_KEY=replace-with-a-non-production-key
 ```
 
-Both values are required together. Then run:
+Set both or neither. With neither, the service still starts and lists its tools, but Galaxy calls fail. Then run:
 
 ```sh
 pnpm dev
@@ -55,14 +55,14 @@ Use the [AWS guide](docs/aws-deployment.md) for first deployment, routine update
 
 | Area | Behavior |
 | --- | --- |
-| Histories and datasets | List and inspect histories, datasets, collections and provenance; create histories and upload from HTTP(S) URLs |
+| Histories and datasets | List and inspect histories, datasets, collections and provenance; create histories; upload from HTTP(S) URLs or, from a client that can run code, a chat attachment (`start_file_upload`, `finish_file_upload`); group datasets into a collection (`create_collection`); wait for datasets to finish (`wait_for_datasets`) |
 | Tools and workflows | Search installed tools, inspect live input templates, run tools, find/import curated IWC workflows and invoke stored workflows |
-| Existing runs | Observe accepted tool requests and workflow invocations; cancellation requires destructive-action confirmation |
+| Existing runs | Observe accepted tool requests and workflow invocations; cancellation requires destructive-action confirmation; rewrite the saved purpose note on a history or datasets (`update_purpose`) |
 | User-defined tools | Where the Galaxy allows them for the account, list, read, create, deactivate and run the user's own container tools |
 | Reports | Read bounded text, table, HTML/PDF and image evidence; preview datasets in the same viewer, with Galaxy summaries for unsupported files |
 | Galaxy panel | Browse authorized sites, histories and reports in one manually openable view; optionally open a specific existing run |
 
-The remote interface does not expose local-path upload/download, collection creation, direct history deletion or unrestricted account management. User-defined tools run only in containers the Galaxy allows. Tool availability and Galaxy permissions still depend on the selected instance.
+The remote interface does not expose server-side file paths, downloads, history deletion or unrestricted account management. User-defined tools run only in containers the Galaxy allows. Tool availability and Galaxy permissions still depend on the selected instance.
 
 ### Site selection and pagination
 
@@ -92,7 +92,7 @@ Limits are 20 MB source, 50,000 returned characters, one optional image up to 2 
 
 Previews contain no nested report frames, source scripts/styles or external assets. SVG is sanitized and displayed in native image mode. Audio/video controls never autoplay and are limited to 2 MB; codec and sandbox support depend on the host. The original-file link opens Galaxy separately and may require sign-in. A loaded summary or preview is not proof that all file content was read.
 
-Cards use the standard MCP Apps bridge; OpenAI globals are optional compatibility fallbacks. Successful presentation requests return `presentation.display_status: unconfirmed`; ordinary data reads do not request presentation. UI feedback is correlated through `presentation.view_id`, retains `display_verified: false` and does not contain the report evidence. Even when a host accepts `ui/update-model-context`, that is not proof the user saw a card. The model must read evidence separately before interpreting it. Tools-only clients receive text and structured results without needing a renderer. After deploying changes to tool names or UI metadata, refresh the developer-mode tool catalog and update the review snapshot; a client holding old definitions can still request the old rendering behavior.
+Cards use the standard MCP Apps bridge; OpenAI globals are optional compatibility fallbacks. Successful presentation requests return `presentation.display_status: unconfirmed`; ordinary data reads do not request presentation. UI feedback is correlated through `presentation.view_id`, retains `display_verified: false` and does not contain the report evidence. Even when a host accepts `ui/update-model-context`, that is not proof the user saw a card. The model must read evidence separately before interpreting it. Tools-only clients receive text and structured results without needing a renderer. After deploying changes to tool names or UI metadata, refresh the client's tool catalog; a client holding old definitions can still request the old rendering behavior.
 
 ### Manually openable Galaxy panel
 
@@ -100,7 +100,7 @@ Cards use the standard MCP Apps bridge; OpenAI globals are optional compatibilit
 
 Calling `show_galaxy` with `instance`, `kind` and `runId` opens the status of that existing analysis in the panel. Without a run, it opens history browsing. Multiple sites require an explicit choice; switching sites clears the previous selection and rejects stale or mismatched responses. This panel does not list every past tool run or automatically infer the analysis relevant to a chat.
 
-The global/thread entrypoints require host support. Other MCP Apps clients can render the same view when the tool is invoked; tools-only clients still receive structured results. No provider-specific sidebar is promised for Claude. These entrypoints need a deployment, client catalog refresh and real-client acceptance testing before being advertised as available on the hosted service.
+The global/thread entrypoints require host support. Other MCP Apps clients can render the same view when the tool is invoked; tools-only clients still receive structured results. No provider-specific sidebar is promised for Claude. Test the entrypoints in each real client before documenting them as available there.
 
 ## Development and operations
 

@@ -1,10 +1,10 @@
 # AWS deployment
 
-For operators deploying or updating the service on AWS. End users install the [Galaxy plugin](https://github.com/galaxyproject/galaxy-hosted-plugin) instead. Choose one hosting topology below; for an existing Lightsail installation, go directly to [Routine MCP updates](#routine-mcp-updates). Configure persistent secrets and OAuth clients using the [broker guide](broker.md).
+For operators deploying or updating the service on AWS. End users install the [Galaxy plugin](https://github.com/galaxyproject/galaxy-hosted-plugin) instead. For an existing Lightsail installation, go directly to [Routine MCP updates](#routine-mcp-updates). Configure persistent secrets and OAuth clients using the [broker guide](broker.md).
 
-## Low-cost single-server option
+## Single Lightsail server
 
-[Lightsail Compose](../deploy/lightsail.compose.json) cohosts the existing MCP service, OAuth broker, PostgreSQL and Caddy on one Linux server. It creates no AWS resources by itself. This is the low-cost starting topology. A 2 GB machine needs real capacity checks before release and is not highly available.
+[Lightsail Compose](../deploy/lightsail.compose.json) runs the MCP service, OAuth broker, PostgreSQL and Caddy on one Linux server. It creates no AWS resources by itself. A 2 GB machine needs real capacity checks before release and is not highly available.
 
 Only Caddy publishes ports 80/443. MCP and broker ports are unpublished; PostgreSQL is on an internal Docker network shared only with the broker. The database connection stays on that one host's private bridge, without TLS; a remote database requires verified TLS. Applications retain the image's non-root user and readiness checks, read-only root filesystems, and per-container memory/log limits. Named volumes preserve the database and certificate state across container replacements; **volumes are not backups**.
 
@@ -59,11 +59,3 @@ This option permits additions only: every existing alias and canonical URL must 
 This is server-side release automation, not connected GitHub-to-AWS delivery. Source transfer still uses the existing approved access path. The script requires the existing Linux host's Python 3, Docker Compose and curl; it does not create SSH keys, open a firewall, or install a CI agent.
 
 Use it only for compatible MCP updates. Keep the published UI resource URI unchanged for compatible styling/content changes. New tool metadata, schemas, permissions, UI URIs or CSP require the separate [OpenAI review/update flow](https://developers.openai.com/plugins/deploy/app-review#how-published-mcp-metadata-versions-work). Initial setup, broker/database migrations and changes to the Compose topology remain separate operations. The current Compose file shares one image setting between MCP and broker: do not follow an MCP-only release with a full-stack `up` unless a broker update is also intended and reviewed.
-
-## Broker
-
-The repository includes a [credential-linking broker](broker.md), implemented with `oidc-provider` and PostgreSQL. Follow the broker guide for configuration, key custody, trusted-proxy requirements, and local validation.
-
-The broker currently supports pre-registered OAuth clients. Before public release, deploy it behind its own HTTPS origin, provision a private durable PostgreSQL database with encrypted backups and verified TLS, register the exact client callbacks, and complete real two-account/two-instance authorization tests. Keep its Galaxy instance map aligned with the resource server's map. Account/domain choices do not block local development, but operating this infrastructure and supplying the inputs above block public release.
-
-Cognito alone is not a drop-in replacement: its [documented endpoints](https://docs.aws.amazon.com/cognito/latest/developerguide/federation-endpoints.html) do not provide this RFC 7662 credential-bearing introspection contract. Galaxy keys must remain outside general token claims; only the authenticated confidential MCP resource-server client may receive them. The included broker enforces this boundary separately from the library's general [introspection policy](https://github.com/panva/node-oidc-provider/blob/v9.12.2/docs/README.md#featuresintrospection).
