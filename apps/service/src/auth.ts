@@ -6,7 +6,6 @@ import {
   type OAuthTokenVerifier,
 } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { eventLease, type EventRequest } from "@galaxy-mcp-service/protocol";
 
 export const GALAXY_SCOPE = "galaxy:full";
 
@@ -16,7 +15,6 @@ export interface UniversalAuth {
   scopes: string[];
   verifier: OAuthTokenVerifier;
   createManagementLink(token: string, signal?: AbortSignal): Promise<{ url: string; expiresIn: number }>;
-  eventRequest?: EventRequest;
 }
 
 interface UniversalAuthConfig {
@@ -211,29 +209,11 @@ export async function loadUniversalAuth(config: UniversalAuthConfig): Promise<Un
     },
   };
 
-  const eventRequest: EventRequest = async (action, body, signal) => {
-    const response = await fetchImpl(new URL(`/events/${action}`, metadata.data.issuer), {
-      method: "POST", redirect: "error",
-      headers: { accept: "application/json", authorization: resourceAuthorization, "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ payload: JSON.stringify(body) }),
-      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10_000)]) : AbortSignal.timeout(10_000),
-    });
-    if (!response.ok) throw new Error("Run subscription storage is unavailable or unauthorized.");
-    const result: unknown = await response.json();
-    if (action === "claim" || action === "check") {
-      const parsed = z.object({ item: eventLease.nullable() }).strict().parse(result);
-      if (parsed.item && (parsed.item.connection.baseUrl !== instances.get(parsed.item.connection.instance)
-        || parsed.item.subscription.arguments.instance !== parsed.item.connection.instance)) throw new Error("Run subscription source is invalid.");
-      return parsed;
-    }
-    return result;
-  };
   return {
     oauthMetadata: metadata.data as OAuthMetadata,
     resourceServerUrl,
     scopes: [GALAXY_SCOPE],
     verifier,
-    ...(metadata.data.galaxy_run_events_supported === true && { eventRequest }),
     async createManagementLink(token, signal) {
       let response: Response;
       try {

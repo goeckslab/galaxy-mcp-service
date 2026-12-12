@@ -2,8 +2,6 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 
 import { Provider, errors, interactionPolicy, type ClientMetadata, type KoaContextWithOIDC, type JWKS } from "oidc-provider";
-import { subscribeParams, unsubscribeParams, eventState } from "@galaxy-mcp-service/protocol";
-import { z } from "zod";
 
 import { createGalaxyLogins, type GalaxyLoginConfig, type LoginTokens } from "./galaxy-login.js";
 import { createStore, MAX_CONNECTIONS, usableConnections, type Connection } from "./store.js";
@@ -328,7 +326,7 @@ export async function createBroker(config: BrokerConfig) {
           response_types: [], grant_types: [], token_endpoint_auth_method: "client_secret_basic" },
       ],
       jwks: config.jwks,
-      discovery: { introspection_endpoint_auth_methods_supported: ["client_secret_basic"], galaxy_run_events_supported: true },
+      discovery: { introspection_endpoint_auth_methods_supported: ["client_secret_basic"] },
       cookies: {
         keys: config.cookieKeys,
         long: { httpOnly: true, sameSite: "lax", secure: issuer.protocol === "https:" },
@@ -413,57 +411,6 @@ export async function createBroker(config: BrokerConfig) {
         params.set("scope", "galaxy:full");
         ctx.querystring = params.toString();
       }
-    }
-    const eventAction = /^\/events\/(prepare|subscribe|unsubscribe|claim|check|save)$/.exec(ctx.path)?.[1];
-    if (eventAction) {
-      try {
-        if (ctx.method !== "POST" || !ctx.is("application/x-www-form-urlencoded")) { ctx.status = 405; return; }
-        const expected = `Basic ${Buffer.from(`${basicCredential(config.resourceClientId)}:${basicCredential(config.resourceClientSecret)}`).toString("base64")}`;
-        if (!sameSecret(ctx.get("authorization"), expected)) { ctx.status = 401; return; }
-        const form = await readForm(ctx.req, new Set(["payload"]));
-        const body: unknown = JSON.parse(form.get("payload") || "");
-        if (["prepare", "subscribe", "unsubscribe"].includes(eventAction)) {
-          const input = z.object({ token: z.string().min(1), params: eventAction === "unsubscribe" ? unsubscribeParams : subscribeParams,
-            verified_at: z.number().int().optional() }).strict().parse(body);
-          const access = await provider.AccessToken.find(input.token);
-          const audiences = typeof access?.aud === "string" ? [access.aud] : access?.aud;
-          const credential = access?.grantId ? await store.credential(access.grantId) : undefined;
-          if (!access?.accountId || !access.grantId || !access.isValid || !access.scope?.split(" ").includes("galaxy:full")
-            || !audiences?.includes(resource) || !credential || credential.accountId !== access.accountId
-            || credential.clientId !== access.clientId || credential.audience !== resource) { ctx.status = 401; return; }
-          if (eventAction === "unsubscribe") {
-            await store.unsubscribeEvent(access.grantId, unsubscribeParams.parse(input.params));
-            ctx.body = {}; return;
-          }
-          const params = subscribeParams.parse(input.params);
-          const connection = credential.connections.find(value => value.instance === params.arguments.instance);
-          if (!connection || connection.baseUrl !== instances.get(connection.instance)) { ctx.status = 403; return; }
-          if (!await store.rateLimit(`events:${access.grantId}`)) { ctx.status = 429; return; }
-          if (eventAction === "prepare") ctx.body = await store.prepareEvent(access.grantId, params);
-          else {
-            if (!input.verified_at || input.verified_at > Date.now() || input.verified_at < Date.now() - 300000) { ctx.status = 400; return; }
-            ctx.body = await store.subscribeEvent(access.grantId, params, input.verified_at);
-          }
-        } else if (eventAction === "claim") {
-          z.object({}).strict().parse(body);
-          const item = await store.claimEvent(resource);
-          if (item && item.connection.baseUrl !== instances.get(item.connection.instance)) {
-            await store.saveEvent(item.subscription.id, item.revision, item.lease, { phase: "stopped", attempts: 0 }, 0, true);
-            ctx.body = { item: null };
-          } else ctx.body = { item };
-        } else {
-          const identity = z.object({ id: z.string().regex(/^sub_[a-f0-9]{64}$/), revision: z.number().int().positive(), lease: z.string().min(1).max(100) });
-          if (eventAction === "check") {
-            const input = identity.strict().parse(body);
-            const item = await store.checkEvent(input.id, input.revision, input.lease);
-            ctx.body = { item: item && item.connection.baseUrl === instances.get(item.connection.instance) ? item : null };
-          } else {
-            const input = identity.extend({ state: eventState, delay_ms: z.number().int().min(0).max(900000), release: z.boolean() }).strict().parse(body);
-            ctx.body = { saved: await store.saveEvent(input.id, input.revision, input.lease, input.state, input.delay_ms, input.release) };
-          }
-        }
-      } catch { ctx.status = 400; ctx.body = { error: "Run subscription request could not be completed." }; }
-      return;
     }
     const pageCsp = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
     type SignIn = {

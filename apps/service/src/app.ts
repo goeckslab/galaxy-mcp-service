@@ -20,7 +20,6 @@ import type { UniversalAuth } from "./auth.js";
 import { createGalaxyMcpHandler, type GalaxyConnection } from "./mcp.js";
 import type { Usage } from "./usage.js";
 import { publicPage, publicPageCsp, publicPagePaths } from "./public-pages.js";
-import { startRunEvents } from "./events.js";
 import { galaxyIconPng } from "./brand-icon.js";
 
 export interface AppOptions {
@@ -68,8 +67,6 @@ export function createApp(options: AppOptions = {}) {
   const log = options.log ?? console.log;
   const allowedHosts = allowedHostnames(options.publicBaseUrl);
   const publicOrigin = options.publicBaseUrl?.trim() ? new URL(options.publicBaseUrl) : undefined;
-  const stopEvents = options.auth?.eventRequest ? startRunEvents(options.auth.eventRequest,
-    () => metadataLog({ timestamp: new Date().toISOString(), event: "run_events_unavailable" }, log)) : undefined;
   const mcpHandler = createGalaxyMcpHandler(
     (error) =>
       metadataLog(
@@ -84,7 +81,6 @@ export function createApp(options: AppOptions = {}) {
     options.galaxy,
     publicOrigin?.protocol === "https:" ? publicOrigin.origin : undefined,
     options.auth?.createManagementLink,
-    options.auth?.eventRequest,
     options.auth && new URL(options.auth.oauthMetadata.issuer).origin,
     options.usage,
   );
@@ -239,7 +235,6 @@ export function createApp(options: AppOptions = {}) {
     app,
     mcpHandler,
     async close(): Promise<void> {
-      await stopEvents?.();
       options.usage?.stop();
       await mcpHandler.close();
     },

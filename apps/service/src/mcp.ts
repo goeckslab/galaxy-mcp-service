@@ -22,8 +22,6 @@ import { registerCollections } from "./collections.js";
 import { registerLocalUpload } from "./local-upload.js";
 import { registerWaitForDatasets } from "./wait-datasets.js";
 import { historyPurposeInput, recordHistoryPurpose, recordRunPurpose, registerUpdatePurpose, runPurposeInput } from "./run-purpose.js";
-import { registerRunEvents } from "./events.js";
-import type { EventRequest } from "@galaxy-mcp-service/protocol";
 import { toolTitles } from "./tool-titles.js";
 import { toolRequestOperations } from "./tool-requests.js";
 import { getUserToolOp } from "./user-tools.js";
@@ -668,7 +666,6 @@ export function createGalaxyMcpHandler(
   galaxy?: GalaxyConnection,
   uiDomain?: string,
   createManagementLink?: (token: string, signal?: AbortSignal) => Promise<{ url: string; expiresIn: number }>,
-  eventRequest?: EventRequest,
   authOrigin?: string,
   usage?: Usage,
 ): McpHttpHandler {
@@ -680,7 +677,7 @@ export function createGalaxyMcpHandler(
         // The same mark as the cards, so clients don't fall back to another site's favicon.
         ...(uiDomain && { icons: [{ src: `${uiDomain}/favicon.png`, mimeType: "image/png", sizes: ["256x256"] }] }),
       }, {
-        instructions: "Galaxy tools work without UI. Use get_galaxy_connections; keep instance with handles. No transfers without consent. Reads are card-free. show_galaxy opens a panel. Show cards where they help, never crowding or per poll. Display is unconfirmed. Read evidence: read_dataset_report. Use names, disclose gaps. Inspect inputs; submit once, monitor. Events are opt-in for an existing run, not result validation. Management links on request. Confirm destructive actions. Never expose credentials.",
+        instructions: "Galaxy tools work without UI. Use get_galaxy_connections; keep instance with handles. No transfers without consent. Reads are card-free. show_galaxy opens a panel. Show cards where they help, never crowding or per poll. Display is unconfirmed. Read evidence: read_dataset_report. Use names, disclose gaps. Inspect inputs; submit once, monitor. Management links on request. Confirm destructive actions. Never expose credentials.",
       });
       acceptSnakeCaseNames(server);
       useToolTitles(server);
@@ -837,7 +834,6 @@ export function createGalaxyMcpHandler(
       registerUpdatePurpose(server, connections);
       registerLocalUpload(server, connections);
       registerWaitForDatasets(server, connections);
-      if (authInfo !== undefined && eventRequest !== undefined && connections.length) registerRunEvents(server, authInfo, connections, eventRequest);
       return server;
     },
     { legacy: "stateless", onerror },

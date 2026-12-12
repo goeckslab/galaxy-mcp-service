@@ -61,7 +61,6 @@ Use the [AWS guide](docs/aws-deployment.md) for first deployment, routine update
 | User-defined tools | Where the Galaxy allows them for the account, list, read, create, deactivate and run the user's own container tools |
 | Reports | Read bounded text, table, HTML/PDF and image evidence; preview datasets in the same viewer, with Galaxy summaries for unsupported files |
 | Galaxy panel | Browse authorized sites, histories and reports in one manually openable view; optionally open a specific existing run |
-| Run notifications | Opt in to one execution-outcome event for an existing tool request or workflow invocation |
 
 The remote interface does not expose local-path upload/download, collection creation, direct history deletion or unrestricted account management. User-defined tools run only in containers the Galaxy allows. Tool availability and Galaxy permissions still depend on the selected instance.
 
@@ -102,16 +101,6 @@ Cards use the standard MCP Apps bridge; OpenAI globals are optional compatibilit
 Calling `show_galaxy` with `instance`, `kind` and `runId` opens the status of that existing analysis in the panel. Without a run, it opens history browsing. Multiple sites require an explicit choice; switching sites clears the previous selection and rejects stale or mismatched responses. This panel does not list every past tool run or automatically infer the analysis relevant to a chat.
 
 The global/thread entrypoints require host support. Other MCP Apps clients can render the same view when the tool is invoked; tools-only clients still receive structured results. No provider-specific sidebar is promised for Claude. These entrypoints need a deployment, client catalog refresh and real-client acceptance testing before being advertised as available on the hosted service.
-
-### Opt-in execution-outcome notifications
-
-In broker-authenticated mode, MCP 2.0 clients can discover `galaxy.run.outcome` through `events/list`, then subscribe with an explicit `instance`, `kind` and existing `runId`. For example, a user can ask, “Notify me when this Galaxy analysis finishes or fails.” The client supplies its verified HTTPS callback and signing secret; users do not configure a webhook or paste secrets into chat. Never subscribe automatically or monitor all future analyses.
-
-The event reports one observed execution outcome: `completed`, `failed`, `cancelled` or `empty`. It includes the source site, run name and handle, check time and available history link. Completion does not validate scientific findings; a detected failure may occur while other jobs continue. Temporary query failures are not reported as failed analyses. Subscriptions observe existing work only; they never submit, restart or cancel an analysis and do not automatically rewrite an old card.
-
-Subscriptions persist encrypted in the broker database, bound to the exact OAuth grant rather than a ten-minute access token or browser cookie. The default and maximum subscription lifetime is 24 hours, capped by the grant's remaining lifetime. The client renews before `refreshBefore`; renewal preserves pending and acknowledged outcomes. Delivery is at-least-once, with stable event IDs and up to five transient delivery attempts. Receivers must deduplicate those IDs. `events/unsubscribe`, removal of the selected site, expiry or grant revocation stops delivery; none cancels a Galaxy job. See [broker security and delivery behavior](docs/broker.md#run-event-subscriptions).
-
-The protocol and callback behavior follow [MCP Events in ChatGPT](https://developers.openai.com/plugins/build/mcp-events). Standard MCP tools and cards remain usable by clients without Events. Deploy the broker and MCP server together, rescan the catalog and test a real ChatGPT subscription before claiming hosted notification availability. Directory approval and deployment are separate.
 
 ## Development and operations
 
