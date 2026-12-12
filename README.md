@@ -109,6 +109,8 @@ To run the broker locally, see [Start the broker](docs/broker.md#start-the-broke
 | CI | [`.github/workflows/check.yml`](.github/workflows/check.yml) |
 | Tests | `tests/unit`, `tests/contract` (tool list), `tests/integration` (service over HTTP), `tests/broker` (broker with PostgreSQL), `tests/deploy` (Python scripts) |
 
+Changes that also need the plugin repository are listed in [CONTRIBUTING.md](CONTRIBUTING.md#changes-that-touch-another-repository).
+
 ## Documentation
 
 | Document | For |
@@ -117,6 +119,7 @@ To run the broker locally, see [Start the broker](docs/broker.md#start-the-broke
 | [Credential broker](docs/broker.md) | OAuth, consent, client registration, sites, tokens and broker settings |
 | [AWS deployment](docs/aws-deployment.md) | Setting up a new server |
 | [Operations runbook](docs/operations.md) | Releasing, verifying, rolling back, logs, usage, adding a site |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Checks, commit style, review, changes that touch the plugin |
 | [SECURITY.md](SECURITY.md) | Reporting a vulnerability |
 
 Logs contain protocol metadata only: never credentials, authorization headers, user or report content, or credential-bearing URLs. Keep it that way when adding log lines.
