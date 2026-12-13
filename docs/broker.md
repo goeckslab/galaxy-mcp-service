@@ -8,7 +8,7 @@ The implementation uses pinned `oidc-provider` for OAuth and PostgreSQL for dura
 
 ## How a connection works
 
-Every request from the client or the browser below passes through Caddy on the one public hostname; the broker reaches PostgreSQL and Galaxy directly. Code: `apps/broker/src/broker.ts` for the broker steps, `apps/service/src/auth.ts` and `galaxy-connection.ts` for the MCP steps.
+Every request below to `mcp` or the broker passes through Caddy on the one public hostname. The broker reaches PostgreSQL and Galaxy directly, and the browser's redirect to the client's callback goes to the client. Code: `apps/broker/src/broker.ts` for the broker steps, `apps/service/src/auth.ts` and `galaxy-connection.ts` for the MCP steps.
 
 ```mermaid
 sequenceDiagram

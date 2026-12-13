@@ -50,7 +50,7 @@ How a user connects an account, step by step: [broker guide](docs/broker.md#how-
 [galaxyproject/galaxy-mcp](https://github.com/galaxyproject/galaxy-mcp) is the upstream Galaxy MCP project. It publishes `@galaxyproject/galaxy-ops`, which this service uses unmodified, pinned to `0.1.0` in [`apps/service/package.json`](apps/service/package.json).
 
 - This service's tools are moving into galaxyproject/galaxy-mcp in small pull requests. The broker and the deployment stay here.
-- `run_tool` and `get_tool_input_template` come from [`tool-requests.ts`](apps/service/src/tool-requests.ts), not galaxy-ops. `run_tool` submits through Galaxy's tool request API, using the legacy `/api/tools` on sites listed in that file or where the tool request API fails, and returns without waiting for the jobs; `get_tool_input_template` gives the nested input that API takes. galaxy-ops' own `run_tool` still posts to the legacy `/api/tools`, up to at least `0.5`. Switch to galaxy-ops' versions once a release offers this; do not copy galaxy-ops into this repository.
+- `run_tool` and `get_tool_input_template` come from [`tool-requests.ts`](apps/service/src/tool-requests.ts), not galaxy-ops. `run_tool` submits through Galaxy's tool request API, using the legacy `/api/tools` on sites listed in that file or when the tool request API returns HTTP 500, and returns without waiting for the jobs; `get_tool_input_template` gives the nested input that API takes. galaxy-ops' own `run_tool` still posts to the legacy `/api/tools`, up to at least `0.5`. Switch to galaxy-ops' versions once a release offers this; do not copy galaxy-ops into this repository.
 
 ## Quick start
 

@@ -56,7 +56,7 @@ On your machine, in your clone:
    shasum -a 256 release.patch
    ```
 
-   Text changes only: `patch` cannot apply binary files such as images. Copy those separately, and back up the server's copies by hand first. If there is no tag yet, find the deployed commit by comparing `sha256sum` of a few changed files on the server with your clone. A failing dry run below means the base is wrong; a passing one does not prove it right.
+   Text changes only: `patch` cannot apply binary files such as images. Copy those separately, and back up the server's copies by hand first. If there is no tag yet, find the deployed commit by comparing `sha256sum` of a few changed files on the server with your clone. A dry run below that fails on any file other than `deploy/Caddyfile` means the base is wrong; a passing one does not prove it right.
 
 On the server:
 
@@ -118,7 +118,7 @@ sleep 2; sudo tail -f $R/release.log
 - Use a new tag every time: `release-` plus the date and a short name. The script refuses a tag that already exists.
 - The build runs the lint, type and service tests and takes several minutes.
 - Success ends with `MCP healthy: ... Broker updated and healthy.` and `release exit 0`. Stop `tail` with Ctrl-C.
-- If the build fails, nothing running changed. If activation or a check fails, the script restores the previous settings and images and says so; if that restore also fails, it says so too and the server needs recovery by hand. Either way the live checkout still holds the patched files: undo them as in [Roll back by hand](#5-roll-back-by-hand), step 5.
+- If a check before the build, or the build itself, fails, nothing running changed. If activation or a check fails, the script restores the previous settings and images and says so; if that restore also fails, it says so too and the server needs recovery by hand. Either way the live checkout still holds the patched files: undo them as in [Roll back by hand](#5-roll-back-by-hand), step 5.
 
 What the options do:
 
@@ -177,7 +177,7 @@ Use this when a release passed its checks but turns out to be wrong. Each `data/
    $C up -d --no-deps --wait --wait-timeout 180 --force-recreate mcp legacy-mcp
    ```
 
-   If the bad release did not use `--with-broker`, run only the second command. This assumes the release before the bad one used `--with-broker`, as the standard command does, so all four containers ran the image the backup names. If it did not, the brokers ran an older image. Find its tag with `sudo docker image ls galaxy-mcp-service` (the last release made with `--with-broker`) and run the broker command with that image instead:
+   If the bad release did not use `--with-broker`, run only the second command. This assumes the release before the bad one used `--with-broker`, as the standard command does, so all four containers ran the image the backup names. If it did not, the brokers ran an older image. Find the tag of the last release made with `--with-broker`: its `artifacts/release-*/release.log` ends with `Broker updated and healthy.` Run the broker command with that image instead:
 
    ```sh
    sudo GALAXY_MCP_IMAGE=galaxy-mcp-service:release-OLDER docker compose --project-name galaxy-mcp --env-file data/lightsail.env -f deploy/lightsail.compose.json up -d --no-deps --wait --wait-timeout 180 broker legacy-broker
@@ -248,6 +248,6 @@ $C ps legacy-mcp
 $C logs --no-log-prefix legacy-mcp > /tmp/legacy-mcp.log && grep -c '"body_method":"tools/call"' /tmp/legacy-mcp.log
 ```
 
-The `STATUS` column says how long the log covers. A count of `0` from the second line means no tool call in that time; an error from `logs` prints no count.
+The `STATUS` column says how long the log covers, unless the container has reached its 30 MB log limit. A count of `0` from the second line means no tool call in that time; an error from `logs` prints no count.
 
 To remove them, in one reviewed change: delete both services from `deploy/lightsail.compose.json`, together with the `LEGACY_*` references in the proxy service (its environment and network aliases); delete both blocks from `deploy/Caddyfile`; delete the `LEGACY_*` handling in `deploy/release.py`; and update their tests. On the server, after that release: remove the legacy blocks from the live `deploy/Caddyfile` by hand, remove the `LEGACY_*` lines from `data/lightsail.env`, then run `$C up -d --no-deps --force-recreate --remove-orphans proxy`. That recreates the proxy and removes the two legacy containers.
