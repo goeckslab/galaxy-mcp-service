@@ -8,7 +8,7 @@ The implementation uses pinned `oidc-provider` for OAuth and PostgreSQL for dura
 
 ## How a connection works
 
-Every request below passes through Caddy on the one public hostname. Code: `apps/broker/src/broker.ts` for the broker steps, `apps/service/src/auth.ts` and `galaxy-connection.ts` for the MCP steps.
+Every request from the client or the browser below passes through Caddy on the one public hostname; the broker reaches PostgreSQL and Galaxy directly. Code: `apps/broker/src/broker.ts` for the broker steps, `apps/service/src/auth.ts` and `galaxy-connection.ts` for the MCP steps.
 
 ```mermaid
 sequenceDiagram
@@ -29,6 +29,8 @@ sequenceDiagram
   U->>B: POST /interaction/{uid}
   B->>G: GET /api/users/current with each key
   B->>DB: Save the grant, keys encrypted
+  B-->>U: Continuation page to /auth/{uid}
+  U->>B: GET /auth/{uid}
   B-->>U: Redirect to the client's registered callback with a code
   U->>C: Code
   C->>B: POST /token (code and PKCE verifier)
@@ -41,7 +43,7 @@ sequenceDiagram
   M-->>C: Tool result
 ```
 
-- A site set up for [Galaxy sign-in](#galaxy-sign-in) replaces the pasted key with a sign-in at that site's login provider; introspection then returns `access_token` instead of `api_key`.
+- A site set up for [Galaxy sign-in](#galaxy-sign-in) also offers a sign-in at that site's login provider instead of a pasted key; for a signed-in site, introspection returns `access_token` instead of `api_key`.
 - The client never sees a Galaxy key. Only `mcp`, with the resource client's secret, gets keys back from introspection.
 - The token decides which sites a call may use. With more than one site, the tool's `instance` argument picks one.
 
@@ -82,10 +84,10 @@ OAuth and interaction routes reject an unexpected Host or external HTTP origin. 
 
 The broker encrypts new state with `BROKER_ENCRYPTION_KEY` and reads older state with any key in `BROKER_PREVIOUS_ENCRYPTION_KEYS`. Lookup IDs use `BROKER_LOOKUP_KEY`, which stays the same, so existing connections keep working.
 
-1. Set `BROKER_LOOKUP_KEY` and `BROKER_PREVIOUS_ENCRYPTION_KEYS` to the current key, set `BROKER_ENCRYPTION_KEY` to a new key, and restart the broker.
+1. Set `BROKER_LOOKUP_KEY` to the current key unless it is already set (never change it), set `BROKER_PREVIOUS_ENCRYPTION_KEYS` to the current key, set `BROKER_ENCRYPTION_KEY` to a new key, and restart the broker.
 2. After 30 days, every connection and token written with the old key has expired. Remove it from `BROKER_PREVIOUS_ENCRYPTION_KEYS` and restart again.
 
-The old key remains as `BROKER_LOOKUP_KEY`. On its own it cannot decrypt credentials, only compute lookup IDs. Changing the lookup key ends every connection, and people connect again. If the current key may have leaked, replace all three keys at once in this way rather than rotating.
+`BROKER_LOOKUP_KEY` stays the same across rotations and is used only to compute lookup IDs; after step 2, state that was encrypted with it has expired. Changing the lookup key ends every connection, and people connect again. If the current key may have leaked, replace all three keys at once in this way rather than rotating.
 
 ## Register an AI client
 
@@ -93,7 +95,7 @@ Claude's hosted clients (Web, Desktop, mobile and Cowork) can use **Use Claude's
 
 CIMD retrieval is restricted to HTTPS metadata under `https://claude.ai/oauth/`, without credentials, query strings or fragments. The library enforces bounded requests and response sizes, rejects redirects, validates the document's exact `client_id`, and caches metadata. Accepted clients must be public, use only authorization-code/refresh-token grants and code responses, and declare only the hosted callback `https://claude.ai/api/mcp/auth_callback`. PKCE `S256`, explicit consent and grant-bound Galaxy credentials still apply. The consent screen shows the trusted metadata hostname and callback hostname instead of trusting a document's display name. See [Claude's authentication requirements](https://claude.com/docs/connectors/building/authentication).
 
-Other clients are registered in `BROKER_CLIENTS_JSON`. The broker also includes ten reviewed public-client profiles, two of them the fixed IDs of the [Galaxy plugin](https://github.com/galaxyproject/galaxy-hosted-plugin). An operator's registration in `BROKER_CLIENTS_JSON` with the same ID takes precedence over the built-in profile. These profiles are connection support, not directory listings or user grants:
+Other clients are registered in `BROKER_CLIENTS_JSON`, which must list at least one client. The broker also includes ten reviewed public-client profiles; `galaxy-claude-code`, `galaxy-chatgpt` and `galaxy-grok-build` are the fixed IDs of the [Galaxy plugin](https://github.com/galaxyproject/galaxy-hosted-plugin). An operator's registration in `BROKER_CLIENTS_JSON` with the same ID takes precedence over the built-in profile. These profiles are connection support, not directory listings or user grants:
 
 | Client | Public client ID | Registered callbacks |
 | --- | --- | --- |
@@ -184,13 +186,13 @@ Point the client at the broker's discovery document, `/.well-known/oauth-authori
 - `PUBLIC_BASE_URL`: the public MCP origin; its `/mcp` URL must equal `BROKER_RESOURCE`.
 - `GALAXY_INSTANCES_JSON`: the same canonical allowlist used by the broker.
 
-The metadata must advertise authorization code, PKCE `S256`, `galaxy:full` and an introspection endpoint supporting `client_secret_basic`. Active introspection responses must contain `sub`, `client_id`, `scope`, `exp`, `iss` and `aud`; the audience must exactly match the MCP resource URL. Credential fields depend on whether the grant contains one site or multiple sites, as specified below. The resource server checks these fields before calling Galaxy. Workspace email/domain restrictions require additional verified-email identity support; the broker's pseudonymous `openid` subject is not an email address.
+The metadata must advertise authorization code, PKCE `S256`, `galaxy:full` and an introspection endpoint supporting `client_secret_basic`. Active introspection responses must contain `sub`, `client_id`, `scope`, `exp`, `iss` and `aud`; the audience must exactly match the MCP resource URL. Credential fields are specified below; one-site and multi-site grants use the same `galaxy_connections` list. The resource server checks these fields before calling Galaxy. Workspace email/domain restrictions require additional verified-email identity support; the broker's pseudonymous `openid` subject is not an email address.
 
 ## Curated Galaxy sites
 
 The hosted common-site list is maintained in [deploy/galaxy-instances.json](../deploy/galaxy-instances.json): US (`us`), Europe (`eu`), Australia (`au`), France (`fr`) and Canada (`ca`), plus the Galaxy test server (`test`, `https://test.galaxyproject.org`) and the CFDE Galaxy (`cfde`, `https://galaxy.cfdeworkspace.org`). CFDE Galaxy signs people in through Tapis; its API takes the API key a member creates under User → Preferences → Manage API Key. The five public servers appear in the [Galaxy account guide](https://training.galaxyproject.org/training-material/faqs/galaxy/account_create.html). The directory is a discovery source, not an automatically trusted registry.
 
-The authorization page labels `https://usegalaxy.org` as **US**. Form submissions, saved grants and MCP calls all use the `us` alias. Discover the current authorized aliases with `get_galaxy_connections` before selecting a site.
+The authorization page labels `https://usegalaxy.org` as **Galaxy US**. Form submissions, saved grants and MCP calls all use the `us` alias. Discover the current authorized aliases with `get_galaxy_connections` before selecting a site.
 
 Users can [request another site through GitHub Issues](https://mcp.galaxyproject.org/support#request-site). Requests are public and should include the canonical HTTPS URL, institution, public operator contact and intended non-sensitive research use, never credentials or private data. Posting a request does not create a connection or enable a site automatically. The publisher reviews the public endpoint and API compatibility before enabling it. Private-network endpoints are outside this hosted list. Account-specific privacy and deletion requests use the separate [private contact form](https://mcp.galaxyproject.org/support#private-contact), not public Issues.
 
@@ -228,13 +230,13 @@ The self-service flow starts with the MCP tool `get_connection_management_link`.
 
 Every remove or disconnect form contains a different random action token, stored encrypted and valid once for ten minutes. The action token binds the current pseudonymous account, original grant and exact operation on the server, so the browser never submits an account or grant identifier. Management POSTs require the exact issuer origin and form content type. Ticket and action replay fails closed. API keys and internal identifiers are never rendered.
 
-Removing a site is a monotonic reduction of the current plugin grant: issued tokens immediately introspect to the smaller set, while adding or replacing a site still requires a new authorization. Removing the final site or choosing Disconnect revokes that grant. Other grants remain isolated, including grants for the same Galaxy accounts in another client. None of these operations deletes Galaxy data or cancels jobs. Rotate a key by disconnecting the affected grant, rotating the key in Galaxy and reconnecting; rotating it in Galaxy immediately disables the old key.
+Removing a site is a monotonic reduction of the current plugin grant: issued tokens immediately introspect to the smaller set. Adding or replacing a site from the same page asks for consent again and then updates the grant. Removing the final site or choosing Disconnect revokes that grant. Other grants remain isolated, including grants for the same Galaxy accounts in another client. None of these operations deletes Galaxy data or cancels jobs. Rotate a key by disconnecting the affected grant, rotating the key in Galaxy and reconnecting; rotating it in Galaxy immediately disables the old key.
 
 Introspection at `/token/introspection` is restricted to the dedicated confidential resource client using `client_secret_basic`. It returns `galaxy_connections` for every grant, including one-site grants; each entry contains `instance`, `api_key` (or `access_token` for a sign-in) and the canonical `url`. Sites whose sign-in has ended are listed separately as `galaxy_sign_in_needed`, with `instance` and `url` only. Public clients, other confidential clients, refresh tokens and wrong audiences cannot obtain that credential-bearing response. Keys do not appear in OAuth token responses, user-facing errors or MCP results. Remapping any instance alias invalidates the whole connection set. Token revocation and refresh replay remove the whole grant; the authenticated management page can instead reduce a grant to fewer sites.
 
 ## Multi-instance tool routing
 
-`get_galaxy_connections` lists only the requesting grant's authorized aliases and URLs, never credentials, plus `needs_sign_in` for sites whose sign-in has ended. Every other tool accepts an optional `instance` alias. Single-site calls may omit it; multi-site calls must specify it, and unknown aliases fail without contacting Galaxy. There is no shared active-site setting. Results include `galaxy: { instance, url }`, and cards retain that source for pagination, report loading and run refresh. A mismatched card response is rejected while the prior content is retained. Identifiers are site-local; this feature does not copy data or run a workflow across servers.
+`get_galaxy_connections` lists only the requesting grant's authorized aliases and URLs, never credentials, plus `needs_sign_in` for sites whose sign-in has ended. Tools that call Galaxy accept an optional `instance` alias. Single-site calls may omit it; multi-site calls must specify it, and unknown aliases fail without contacting Galaxy. There is no shared active-site setting. Results include `galaxy: { instance, url }`, and cards retain that source for pagination, report loading and run refresh. A mismatched card response is rejected while the prior content is retained. Identifiers are site-local; this feature does not copy data or run a workflow across servers.
 
 Deploy the updated resource server before updating the broker, and refresh client tool discovery afterward. The [release command](operations.md#3-release) supports `--with-broker` for this ordered update, with per-container immutable rollback images. Existing grants do not acquire additional sites automatically. A resource server that cannot read `galaxy_connections` rejects these grants; it never redirects them to a default site. Keep provider-review snapshots distinct from an operator's newer deployment.
 

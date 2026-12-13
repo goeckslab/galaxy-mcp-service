@@ -26,7 +26,7 @@ flowchart LR
     proxy --> lmcp
     proxy --> lbroker
     mcp -. "token introspection, through proxy" .-> broker
-    lmcp -.-> lbroker
+    lmcp -. "token introspection, through proxy" .-> lbroker
     broker --> postgres
     lbroker --> postgres
   end
@@ -38,7 +38,7 @@ flowchart LR
 ```
 
 - **Clients** reach the service on one hostname. Caddy ([`deploy/Caddyfile`](deploy/Caddyfile)) sends the OAuth and connection-management paths to the broker and everything else to MCP.
-- **`mcp`** ([`apps/service`](apps/service)) serves the MCP tools at `POST /mcp`, the interactive cards and the public pages. Galaxy calls go through [`@galaxyproject/galaxy-ops`](https://github.com/galaxyproject/galaxy-mcp), from the upstream `galaxyproject/galaxy-mcp` repository.
+- **`mcp`** ([`apps/service`](apps/service)) serves the MCP tools at `POST /mcp`, the interactive cards and the public pages. Most Galaxy calls go through [`@galaxyproject/galaxy-ops`](https://github.com/galaxyproject/galaxy-mcp), from the upstream `galaxyproject/galaxy-mcp` repository.
 - **`broker`** ([`apps/broker`](apps/broker)) is the OAuth server. It asks the user for a Galaxy API key per site, checks it, and stores it encrypted in **`postgres`**. Clients get opaque tokens, never Galaxy keys.
 - On each tool call, `mcp` asks the broker which Galaxy sites and keys the caller's token grants (token introspection), then calls the chosen site.
 - **`legacy-mcp`** and **`legacy-broker`** run the same image for the hostnames of the original deployment. They are removed under the criterion in [Legacy hostnames](docs/operations.md#legacy-hostnames).
@@ -50,7 +50,7 @@ How a user connects an account, step by step: [broker guide](docs/broker.md#how-
 [galaxyproject/galaxy-mcp](https://github.com/galaxyproject/galaxy-mcp) is the upstream Galaxy MCP project. It publishes `@galaxyproject/galaxy-ops`, which this service uses unmodified, pinned to `0.1.0` in [`apps/service/package.json`](apps/service/package.json).
 
 - This service's tools are moving into galaxyproject/galaxy-mcp in small pull requests. The broker and the deployment stay here.
-- `run_tool` and `get_tool_input_template` come from [`tool-requests.ts`](apps/service/src/tool-requests.ts), not galaxy-ops. `run_tool` submits through Galaxy's tool request API and returns at once; `get_tool_input_template` gives the nested input that API takes. galaxy-ops' own `run_tool` still posts to the legacy `/api/tools`, up to at least `0.5`. Switch to galaxy-ops' versions once a release offers this; do not copy galaxy-ops into this repository.
+- `run_tool` and `get_tool_input_template` come from [`tool-requests.ts`](apps/service/src/tool-requests.ts), not galaxy-ops. `run_tool` submits through Galaxy's tool request API, using the legacy `/api/tools` on sites listed in that file or where the tool request API fails, and returns without waiting for the jobs; `get_tool_input_template` gives the nested input that API takes. galaxy-ops' own `run_tool` still posts to the legacy `/api/tools`, up to at least `0.5`. Switch to galaxy-ops' versions once a release offers this; do not copy galaxy-ops into this repository.
 
 ## Quick start
 

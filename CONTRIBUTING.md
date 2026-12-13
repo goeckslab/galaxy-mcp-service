@@ -11,7 +11,7 @@ env -u GALAXY_URL -u GALAXY_API_KEY pnpm check:all
 ```
 
 - `pnpm check` alone covers lint, types and the service tests; `check:all` adds the deploy-script and broker tests (Docker needed), as CI runs them.
-- The container build runs `pnpm check` too, so a release with a failing test does not build.
+- The container build runs `pnpm check` too, so a release with a failing lint, type or service test does not build. The broker and deploy tests run only here and in CI.
 - A change to a tool's name, schema or description usually needs `tests/contract` and `tests/integration` updated.
 
 ## Commits

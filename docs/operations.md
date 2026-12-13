@@ -10,7 +10,7 @@ One Lightsail instance runs six containers with Docker Compose (project `galaxy-
 
 | Container | What it does |
 | --- | --- |
-| `proxy` | Caddy. Terminates HTTPS on ports 80/443 and routes each hostname (see [`deploy/Caddyfile`](../deploy/Caddyfile)). |
+| `proxy` | Caddy. Serves HTTPS on port 443, redirects HTTP on port 80, and routes each hostname (see [`deploy/Caddyfile`](../deploy/Caddyfile)). |
 | `mcp` | The MCP service (`apps/service`) for the main hostname. |
 | `broker` | The OAuth broker (`apps/broker`), on the same hostname as `mcp`. |
 | `legacy-mcp`, `legacy-broker` | The same image for the two legacy hostnames; see [Legacy hostnames](#legacy-hostnames). |
@@ -56,7 +56,7 @@ On your machine, in your clone:
    shasum -a 256 release.patch
    ```
 
-   Text changes only: `patch` cannot apply binary files such as images. Copy those separately. If there is no tag yet, use your best guess of the deployed commit; the dry runs below fail if it is wrong.
+   Text changes only: `patch` cannot apply binary files such as images. Copy those separately, and back up the server's copies by hand first. If there is no tag yet, find the deployed commit by comparing `sha256sum` of a few changed files on the server with your clone. A failing dry run below means the base is wrong; a passing one does not prove it right.
 
 On the server:
 
@@ -68,7 +68,7 @@ On the server:
    sha256sum /tmp/release.patch
    ```
 
-5. Stage the new release directory. Pick the name now: the same `release-YYYYMMDD-NAME` is the directory, the image tag and the git tag.
+5. Stage the new release directory. Pick the name now: the same `release-YYYYMMDD-NAME` is the directory, the image tag and the git tag. `PREV` must be the release that is running: delete the directory of any release that failed or was rolled back.
 
    ```sh
    PREV=$(ls -td artifacts/release-*/ | head -1)
@@ -86,13 +86,16 @@ On the server:
    sudo patch -p1 --dry-run < /tmp/release.patch && sudo patch -p1 < /tmp/release.patch && echo PATCHED
    ```
 
+   If `artifacts/` has no release directory yet, create the first `public-source/` by hand: copy the live checkout without `data/`, `artifacts/` and `node_modules/`, and put the repository's `deploy/Caddyfile` in it.
+
    If this dry run fails only on `deploy/Caddyfile`, the live file has operator-only routes: apply the other files, then merge the Caddyfile change by hand. Routine releases never reload the proxy.
 
 ## 3. Release
 
 ```mermaid
 flowchart TD
-  A[Reviewed patch applied to public-source and the live checkout] --> B[release.py: current containers healthy, tag unused]
+  A[Reviewed patch applied to public-source and the live checkout] --> B[release.py: containers to update healthy, tag unused, public checks pass]
+  B -- fails --> X
   B --> C["Build the image from public-source (runs pnpm check)"]
   C -- fails --> X[Stop: nothing running changed]
   C --> D[Back up data/lightsail.env, write the new image tag and site map]
@@ -100,11 +103,13 @@ flowchart TD
   E --> F{Containers healthy and public checks pass?}
   F -- yes --> G[New image live]
   F -- no --> H[Restore the settings and previous images automatically]
+  H -- restore fails --> Y[Script reports it: recover by hand]
 ```
 
-Start the release detached, so a dropped browser session does not stop it:
+Start the release detached, so a dropped browser session does not stop it. In a new console session, set `C` and `R` again first:
 
 ```sh
+R=artifacts/release-YYYYMMDD-NAME
 IMAGE=galaxy-mcp-service:release-YYYYMMDD-NAME
 sudo nohup sh -c "python3 -B deploy/release.py $IMAGE --with-broker --instances deploy/galaxy-instances.json --build-context $R/public-source > $R/release.log 2>&1; echo release exit \$? >> $R/release.log" > /dev/null 2>&1 &
 sleep 2; sudo tail -f $R/release.log
@@ -113,15 +118,15 @@ sleep 2; sudo tail -f $R/release.log
 - Use a new tag every time: `release-` plus the date and a short name. The script refuses a tag that already exists.
 - The build runs the lint, type and service tests and takes several minutes.
 - Success ends with `MCP healthy: ... Broker updated and healthy.` and `release exit 0`. Stop `tail` with Ctrl-C.
-- On failure the script restores the previous settings and images, and says so. The live checkout still holds the patched files: undo them as in [Roll back by hand](#5-roll-back-by-hand), step 5.
+- If the build fails, nothing running changed. If activation or a check fails, the script restores the previous settings and images and says so; if that restore also fails, it says so too and the server needs recovery by hand. Either way the live checkout still holds the patched files: undo them as in [Roll back by hand](#5-roll-back-by-hand), step 5.
 
 What the options do:
 
-- `--with-broker` updates the brokers too: MCP first, then each broker and its discovery check, then MCP again so it reads the new broker's capabilities. Without it only `mcp` and `legacy-mcp` change.
-- `--instances deploy/galaxy-instances.json` writes the repository's site map into the settings. It only adds sites: an alias that is removed or points to a new URL is refused. If the map is unchanged, nothing changes.
+- `--with-broker` updates the brokers too: MCP first, then each broker and its discovery check, then MCP again so it reads the new broker's capabilities. Without it (and then also without `--instances`, which needs it) only `mcp` and `legacy-mcp` change.
+- `--instances deploy/galaxy-instances.json` writes the repository's site map into the settings. It only adds sites: an alias that is removed or points to a new URL is refused.
 - `--build-context $R/public-source` builds from the clean copy, so operator-only Caddy routes never reach the image or its tests.
 
-The script also refuses to run while another release runs, or when a current container is unhealthy. It never touches the proxy, PostgreSQL or volumes, and never prints settings.
+The script also refuses to run while another release runs, or when a container it would update is unhealthy. It never touches the proxy, PostgreSQL or volumes, and never prints settings.
 
 Tool names, schemas or UI metadata that change may need a client catalog refresh or the [OpenAI app review flow](https://developers.openai.com/plugins/deploy/app-review#how-published-mcp-metadata-versions-work). Topology or database changes are not routine releases; see the [AWS guide](aws-deployment.md).
 
@@ -165,17 +170,23 @@ Use this when a release passed its checks but turns out to be wrong. Each `data/
    sudo cp -p $BACKUP data/lightsail.env
    ```
 
-3. Recreate the containers, brokers first, as the release script does. Skip the broker line if the bad release did not use `--with-broker`:
+3. Recreate the containers, brokers first, as the release script does:
 
    ```sh
-   $C up -d --no-deps --wait --wait-timeout 180 broker legacy-broker
+   $C up -d --no-deps --wait --wait-timeout 180 broker legacy-broker && \
    $C up -d --no-deps --wait --wait-timeout 180 --force-recreate mcp legacy-mcp
+   ```
+
+   If the bad release did not use `--with-broker`, run only the second command. This assumes the release before the bad one used `--with-broker`, as the standard command does, so all four containers ran the image the backup names. If it did not, the brokers ran an older image. Find its tag with `sudo docker image ls galaxy-mcp-service` (the last release made with `--with-broker`) and run the broker command with that image instead:
+
+   ```sh
+   sudo GALAXY_MCP_IMAGE=galaxy-mcp-service:release-OLDER docker compose --project-name galaxy-mcp --env-file data/lightsail.env -f deploy/lightsail.compose.json up -d --no-deps --wait --wait-timeout 180 broker legacy-broker
    ```
 
 4. Run the checks in [Verify](#4-verify). The containers should show the previous tag.
 5. Put the live checkout's source back, so the next patch applies: `sudo tar -xzf artifacts/release-BAD/source-before.tar.gz`. Files the bad release added are not in that archive; delete them by hand. Delete `artifacts/release-BAD/` too, so the next release copies the right `public-source/`.
 
-Restoring a backup also restores its site map: a site added by the bad release disappears again.
+Restoring a backup also restores its site map. A site added by the bad release disappears again, and every connection that includes it stops working until the user connects again.
 
 ## 6. Tag the release
 
@@ -197,7 +208,9 @@ $C logs --since 1h --tail 200 broker
 $C logs --since 1h --tail 200 proxy
 ```
 
-- Application logs are one JSON line per request with protocol metadata only (`request_complete`, `mcp_error`, `request_error`); they never contain credentials or user content. Health checks are not logged.
+- `mcp` logs JSON lines with protocol metadata only (`request_complete`, `mcp_error`, `request_error`), never credentials or user content. Health checks and public pages are not logged.
+- The broker logs only startup and short error lines, such as `Broker request failed.`
+- Logs start when a container is created, so every release that recreates a container starts its log afresh.
 - Each container keeps at most 30 MB of logs (three 10 MB files).
 - Do not turn on Caddy request-error or debug logging: those can record OAuth callback URLs.
 - The last release's build and check output is in `artifacts/release-*/release.log`.
@@ -208,13 +221,13 @@ $C logs --since 1h --tail 200 proxy
 sudo python3 -B deploy/usage-report.py /var/lib/docker/volumes/galaxy-mcp_usage-data/_data
 ```
 
-It prints user counts by month and day, and tool calls by tool, app and site for the last 30 days (`--days N` to change). It prints numbers only. The counts depend on `USAGE_HASH_KEY`: if that key changes, every returning user counts as new.
+It prints user counts by month, user counts by day and tool calls by tool, app and site; days and tool calls cover the last 30 days (`--days N` to change). It prints counts and names of tools, apps and sites, never user identities. The counts depend on `USAGE_HASH_KEY`: if that key changes, every returning user counts as new.
 
 ## Add a Galaxy site
 
 1. Check that the site is public HTTPS Galaxy and that its API works with the service. Requests arrive as [GitHub issues](https://mcp.galaxyproject.org/support#request-site).
 2. In the repository, in one commit:
-   - `deploy/galaxy-instances.json`: add `"alias": "https://canonical.url"`. Aliases are lowercase letters, digits, `_` and `-`. Never change or remove an existing line.
+   - `deploy/galaxy-instances.json`: add `"alias": "https://canonical.url"`. Aliases are up to 64 lowercase letters, digits, `_` and `-`, starting with a letter or digit. Never change or remove an existing line.
    - `apps/broker/src/broker.ts`: add the display name to `knownSites`; otherwise the authorization page shows the alias.
    - `apps/service/src/public-pages.ts`: add the site to the home page list and the `/support` sentence.
    - `docs/broker.md`: add it to [Curated Galaxy sites](broker.md#curated-galaxy-sites).
@@ -226,12 +239,15 @@ It prints user counts by month and day, and tool calls by tool, app and site for
 
 `legacy-mcp`, `legacy-broker` and their two Caddy blocks serve the hostnames of the original deployment, with the same image, secrets and database, so connections made through them keep working.
 
-**Removal criterion:** remove them once `legacy-mcp` has served no tool call for 30 consecutive days. Connections last at most 30 days, so by then no working connection depends on them. Check with:
+**Removal criterion:** remove them once `legacy-mcp` has served no tool call for 30 consecutive days. No one has then used them for longer than a connection can last (30 days).
+
+Logs start when a container is created, and releases recreate `legacy-mcp`, so check before each release and at least weekly, and add up the periods:
 
 ```sh
-$C logs --since 720h legacy-mcp | grep -c '"body_method":"tools/call"'
+$C ps legacy-mcp
+$C logs --no-log-prefix legacy-mcp > /tmp/legacy-mcp.log && grep -c '"body_method":"tools/call"' /tmp/legacy-mcp.log
 ```
 
-`0` means no tool call in the period the logs cover. The logs may not reach back 30 days; if not, check again until they have shown none for 30 days in total.
+The `STATUS` column says how long the log covers. A count of `0` from the second line means no tool call in that time; an error from `logs` prints no count.
 
-To remove them, in one reviewed change: delete both services from `deploy/lightsail.compose.json`, both blocks from `deploy/Caddyfile`, the `LEGACY_*` handling in `deploy/release.py`, and their tests. On the server, after that release: remove the legacy blocks from the live `deploy/Caddyfile` by hand, remove the `LEGACY_*` lines from `data/lightsail.env`, then run `$C up -d --no-deps --force-recreate --remove-orphans proxy`. That recreates the proxy and removes the two legacy containers.
+To remove them, in one reviewed change: delete both services from `deploy/lightsail.compose.json`, together with the `LEGACY_*` references in the proxy service (its environment and network aliases); delete both blocks from `deploy/Caddyfile`; delete the `LEGACY_*` handling in `deploy/release.py`; and update their tests. On the server, after that release: remove the legacy blocks from the live `deploy/Caddyfile` by hand, remove the `LEGACY_*` lines from `data/lightsail.env`, then run `$C up -d --no-deps --force-recreate --remove-orphans proxy`. That recreates the proxy and removes the two legacy containers.
