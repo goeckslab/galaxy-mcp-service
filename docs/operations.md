@@ -2,7 +2,7 @@
 
 How to release, check, roll back and look after the hosted service. It is for whoever operates the server; it assumes the server is already set up as in the [AWS guide](aws-deployment.md).
 
-Every command below runs from `/opt/galaxy-mcp` on the server unless it says "on your machine". Never print `data/lightsail.env` or container environments: they hold the service's secrets.
+Every command below runs from the live checkout on the server (its path is in the operator playbook) unless it says "on your machine". Never print `data/lightsail.env` or container environments: they hold the service's secrets.
 
 ## The server at a glance
 
@@ -20,7 +20,7 @@ Files and volumes on the server:
 
 | Path | Contents |
 | --- | --- |
-| `/opt/galaxy-mcp` | The live checkout. Compose, `release.py` and the site map are read from here. Its `deploy/Caddyfile` may carry operator-only routes, so it can differ from the repository. |
+| Live checkout | The repository on the server. Compose, `release.py` and the site map are read from here. Its `deploy/Caddyfile` may carry operator-only routes, so it can differ from the repository. |
 | `data/lightsail.env` | Secrets and settings, mode 0600, owned by root. Hence `sudo` on every command. |
 | `data/lightsail.env.pre-release-*` | The settings from before each release, written by `release.py`. Used for [manual rollback](#5-roll-back-by-hand). |
 | `artifacts/release-YYYYMMDD-NAME/` | One directory per release: `public-source/` (the clean source the image was built from), `source-before.tar.gz` and `release.log`. |
@@ -29,15 +29,15 @@ Files and volumes on the server:
 Set this shorthand in each console session; later sections use it:
 
 ```sh
-cd /opt/galaxy-mcp
+cd LIVE_CHECKOUT
 C="sudo docker compose --project-name galaxy-mcp --env-file data/lightsail.env -f deploy/lightsail.compose.json"
 ```
 
 ## 1. Get access
 
-1. Ask the service owner for an AWS console login with access to the Lightsail instance.
+1. Ask the service owner for an AWS console login with access to the Lightsail instance, and for the operator playbook, which names the instance, the live checkout's path and the contacts.
 2. In the AWS console, open **Lightsail → Instances**, choose the instance, and choose **Connect using SSH**. A browser terminal opens on the server.
-3. Run `cd /opt/galaxy-mcp && sudo docker ps --format '{{.Names}} {{.Image}} {{.Status}}'`. All six containers should be `Up` and, except `proxy`, `(healthy)`.
+3. Go to the live checkout and run `sudo docker ps --format '{{.Names}} {{.Image}} {{.Status}}'`. All six containers should be `Up` and, except `proxy`, `(healthy)`.
 
 Source reaches the server as pasted text through this terminal, as in the next step.
 
@@ -52,7 +52,7 @@ On your machine, in your clone:
 
    ```sh
    git diff --no-renames release-PREVIOUS COMMIT > release.patch
-   gzip -9c release.patch | base64 > release.patch.b64
+   gzip -9c release.patch | base64 | fold -w 76 > release.patch.b64
    shasum -a 256 release.patch
    ```
 
@@ -71,7 +71,7 @@ On the server:
 5. Stage the new release directory. Pick the name now: the same `release-YYYYMMDD-NAME` is the directory, the image tag and the git tag. `PREV` must be the release that is running: delete the directory of any release that failed or was rolled back.
 
    ```sh
-   PREV=$(ls -td artifacts/release-*/ | head -1)
+   PREV=$(sudo sh -c 'ls -td artifacts/release-*/' | head -1)
    R=artifacts/release-YYYYMMDD-NAME
    sudo mkdir -m 700 $R && \
    sudo cp -a ${PREV}public-source $R/public-source && \
@@ -88,7 +88,7 @@ On the server:
 
    If `artifacts/` has no release directory yet, create the first `public-source/` by hand: copy the live checkout without `data/`, `artifacts/` and `node_modules/`, and put the repository's `deploy/Caddyfile` in it.
 
-   If this dry run fails only on `deploy/Caddyfile`, the live file has operator-only routes: apply the other files, then merge the Caddyfile change by hand. Routine releases never reload the proxy.
+   If this dry run fails only on `deploy/Caddyfile`, the live file has operator-only routes. On your machine, make a second patch without it, `git diff --no-renames release-PREVIOUS COMMIT -- . ':!deploy/Caddyfile'`, and apply that one to the live checkout the same way; then merge the Caddyfile change by hand. Routine releases never reload the proxy.
 
 ## 3. Release
 
@@ -117,7 +117,7 @@ sleep 2; sudo tail -f $R/release.log
 
 - Use a new tag every time: `release-` plus the date and a short name. The script refuses a tag that already exists.
 - The build runs the lint, type and service tests and takes several minutes.
-- Success ends with `MCP healthy: ... Broker updated and healthy.` and `release exit 0`. Stop `tail` with Ctrl-C.
+- On success the log contains `MCP healthy: ... Broker updated and healthy.` and ends with `release exit 0`. Stop `tail` with Ctrl-C.
 - If a check before the build, or the build itself, fails, nothing running changed. If activation or a check fails, the script restores the previous settings and images and says so; if that restore also fails, it says so too and the server needs recovery by hand. Either way the live checkout still holds the patched files: undo them as in [Roll back by hand](#5-roll-back-by-hand), step 5.
 
 What the options do:
@@ -157,7 +157,7 @@ Use this when a release passed its checks but turns out to be wrong. Each `data/
 1. Find the backup the bad release wrote (the newest, unless releases followed it) and the image it names:
 
    ```sh
-   sudo ls -lt data/lightsail.env.pre-release-*
+   sudo sh -c 'ls -lt data/lightsail.env.pre-release-*'
    BACKUP=data/lightsail.env.pre-release-XXXXXXXX
    sudo grep '^GALAXY_MCP_IMAGE=' $BACKUP
    sudo docker image inspect "galaxy-mcp-service:release-PREVIOUS" > /dev/null && echo image present
@@ -177,7 +177,7 @@ Use this when a release passed its checks but turns out to be wrong. Each `data/
    $C up -d --no-deps --wait --wait-timeout 180 --force-recreate mcp legacy-mcp
    ```
 
-   If the bad release did not use `--with-broker`, run only the second command. This assumes the release before the bad one used `--with-broker`, as the standard command does, so all four containers ran the image the backup names. If it did not, the brokers ran an older image. Find the tag of the last release made with `--with-broker`: its `artifacts/release-*/release.log` ends with `Broker updated and healthy.` Run the broker command with that image instead:
+   If the bad release did not use `--with-broker`, run only the second command. This assumes the release before the bad one used `--with-broker`, as the standard command does, so all four containers ran the image the backup names. If it did not, the brokers ran an older image. Find the tag of the last release made with `--with-broker`: its `artifacts/release-*/release.log` contains `Broker updated and healthy.` Run the broker command with that image instead:
 
    ```sh
    sudo GALAXY_MCP_IMAGE=galaxy-mcp-service:release-OLDER docker compose --project-name galaxy-mcp --env-file data/lightsail.env -f deploy/lightsail.compose.json up -d --no-deps --wait --wait-timeout 180 broker legacy-broker
