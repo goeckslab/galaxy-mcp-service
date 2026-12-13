@@ -12,28 +12,23 @@ flowchart LR
   clients["AI clients<br>Claude, ChatGPT, Codex, Grok, ..."]
   galaxy["Users' Galaxy servers<br>usegalaxy.org, .eu, ..."]
 
-  subgraph server["Lightsail server (Docker Compose)"]
+  subgraph server["Lightsail server, Docker Compose"]
     proxy["proxy<br>Caddy"]
     mcp["mcp<br>apps/service"]
     broker["broker<br>apps/broker"]
     postgres[("postgres")]
-    subgraph legacy["Legacy hostnames"]
-      lmcp["legacy-mcp"]
-      lbroker["legacy-broker"]
-    end
-    proxy -- "/mcp, cards, public pages" --> mcp
-    proxy -- "OAuth and connection pages" --> broker
-    proxy --> lmcp
-    proxy --> lbroker
-    mcp -. "token introspection, through proxy" .-> broker
-    lmcp -. "token introspection, through proxy" .-> lbroker
-    broker --> postgres
-    lbroker --> postgres
+    legacy["legacy-mcp + legacy-broker<br>same code, old hostnames"]
   end
 
   plugin -. "skill and connection settings" .-> clients
   clients -- HTTPS --> proxy
-  mcp -- "Galaxy API, via galaxy-ops" --> galaxy
+  proxy -- "/mcp, cards, public pages" --> mcp
+  proxy -- "OAuth and connection pages" --> broker
+  proxy -- "old hostnames" --> legacy
+  mcp -. "token introspection<br>(through proxy)" .-> broker
+  broker --> postgres
+  legacy --> postgres
+  mcp -- "Galaxy API<br>(galaxy-ops)" --> galaxy
   broker -- "checks each API key" --> galaxy
 ```
 
