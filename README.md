@@ -30,6 +30,20 @@ flowchart LR
   legacy --> postgres
   mcp -- "Galaxy API<br>(galaxy-ops)" --> galaxy
   broker -- "checks each API key" --> galaxy
+
+  classDef client fill:#E8F0FE,stroke:#4C7BD9,stroke-width:1.5px,color:#1B2A4A
+  classDef edge fill:#EFE9FB,stroke:#7E57C2,stroke-width:1.5px,color:#2A1B4A
+  classDef app fill:#E6F4EA,stroke:#2E9B4F,stroke-width:1.5px,color:#0F3D1E
+  classDef data fill:#FFF4E0,stroke:#E08E00,stroke-width:1.5px,color:#4A2C00
+  classDef legacy fill:#F1F3F4,stroke:#9AA0A6,stroke-width:1px,stroke-dasharray:4 3,color:#3C4043
+  classDef galaxy fill:#2C3143,stroke:#F7C82D,stroke-width:2px,color:#FFFFFF
+  class plugin,clients client
+  class proxy edge
+  class mcp,broker app
+  class postgres data
+  class legacy legacy
+  class galaxy galaxy
+  style server fill:none,stroke:#9AA0A6,stroke-width:1px,stroke-dasharray:6 4
 ```
 
 - **Clients** reach the service on one hostname. Caddy ([`deploy/Caddyfile`](deploy/Caddyfile)) sends the OAuth and connection-management paths to the broker and everything else to MCP.

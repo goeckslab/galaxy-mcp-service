@@ -94,16 +94,30 @@ On the server:
 
 ```mermaid
 flowchart TD
-  A[Reviewed patch applied to public-source and the live checkout] --> B[release.py: containers to update healthy, tag unused, public checks pass]
+  A["Reviewed patch applied to public-source and the live checkout"] --> B["release.py: containers to update healthy, tag unused, public checks pass"]
   B -- fails --> X
   B --> C["Build the image from public-source (runs pnpm check)"]
-  C -- fails --> X[Stop: nothing running changed]
-  C --> D[Back up data/lightsail.env, write the new image tag and site map]
-  D --> E[Replace mcp, then the brokers, then recreate mcp]
-  E --> F{Containers healthy and public checks pass?}
-  F -- yes --> G[New image live]
-  F -- no --> H[Restore the settings and previous images automatically]
-  H -- restore fails --> Y[Script reports it: recover by hand]
+  C -- fails --> X["Stop: nothing running changed"]
+  C --> D["Back up data/lightsail.env, write the new image tag and site map"]
+  D --> E["Replace mcp, then the brokers, then recreate mcp"]
+  E --> F{"Containers healthy and public checks pass?"}
+  F -- yes --> G["New image live"]
+  F -- no --> H["Restore the settings and previous images automatically"]
+  H -- restore fails --> Y["Script reports it: recover by hand"]
+
+  classDef step fill:#E8F0FE,stroke:#4C7BD9,stroke-width:1.5px,color:#1B2A4A
+  classDef check fill:#FFF4E0,stroke:#E08E00,stroke-width:1.5px,color:#4A2C00
+  classDef ok fill:#E6F4EA,stroke:#2E9B4F,stroke-width:2px,color:#0F3D1E
+  classDef stop fill:#F1F3F4,stroke:#9AA0A6,stroke-width:1.5px,color:#3C4043
+  classDef bad fill:#FCE8E6,stroke:#D93025,stroke-width:2px,color:#5C1A14
+  class A,C,D,E step
+  class B,F check
+  class G ok
+  class X stop
+  class H,Y bad
+  linkStyle 1,3 stroke:#9AA0A6
+  linkStyle 8,9 stroke:#D93025
+  linkStyle 7 stroke:#2E9B4F
 ```
 
 Start the release detached, so a dropped browser session does not stop it. In a new console session, set `C` and `R` again first:
