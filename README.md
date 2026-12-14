@@ -17,17 +17,14 @@ flowchart LR
     mcp["mcp<br>apps/service"]
     broker["broker<br>apps/broker"]
     postgres[("postgres")]
-    legacy["legacy-mcp + legacy-broker<br>same code, old hostnames"]
   end
 
   plugin -. "skill and connection settings" .-> clients
   clients -- HTTPS --> proxy
   proxy -- "/mcp, cards, public pages" --> mcp
   proxy -- "OAuth and connection pages" --> broker
-  proxy -- "old hostnames" --> legacy
   mcp -. "token introspection<br>(through proxy)" .-> broker
   broker --> postgres
-  legacy --> postgres
   mcp -- "Galaxy API<br>(galaxy-ops)" --> galaxy
   broker -- "checks each API key" --> galaxy
 
@@ -35,13 +32,11 @@ flowchart LR
   classDef edge fill:#EFE9FB,stroke:#7E57C2,stroke-width:1.5px,color:#2A1B4A
   classDef app fill:#E6F4EA,stroke:#2E9B4F,stroke-width:1.5px,color:#0F3D1E
   classDef data fill:#FFF4E0,stroke:#E08E00,stroke-width:1.5px,color:#4A2C00
-  classDef legacy fill:#F1F3F4,stroke:#9AA0A6,stroke-width:1px,stroke-dasharray:4 3,color:#3C4043
   classDef galaxy fill:#2C3143,stroke:#F7C82D,stroke-width:2px,color:#FFFFFF
   class plugin,clients client
   class proxy edge
   class mcp,broker app
   class postgres data
-  class legacy legacy
   class galaxy galaxy
   style server fill:none,stroke:#9AA0A6,stroke-width:1px,stroke-dasharray:6 4
 ```
@@ -50,7 +45,6 @@ flowchart LR
 - **`mcp`** ([`apps/service`](apps/service)) serves the MCP tools at `POST /mcp`, the interactive cards and the public pages. Most Galaxy calls go through [`@galaxyproject/galaxy-ops`](https://github.com/galaxyproject/galaxy-mcp), from the upstream `galaxyproject/galaxy-mcp` repository.
 - **`broker`** ([`apps/broker`](apps/broker)) is the OAuth server. It asks the user for a Galaxy API key per site, checks it, and stores it encrypted in **`postgres`**. Clients get opaque tokens, never Galaxy keys.
 - On each tool call, `mcp` asks the broker which Galaxy sites and keys the caller's token grants (token introspection), then calls the chosen site.
-- **`legacy-mcp`** and **`legacy-broker`** run the same image for the hostnames of the original deployment. They are removed under the criterion in [Legacy hostnames](docs/operations.md#legacy-hostnames).
 
 How a user connects an account, step by step: [broker guide](docs/broker.md#how-a-connection-works).
 

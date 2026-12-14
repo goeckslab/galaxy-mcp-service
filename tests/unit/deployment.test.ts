@@ -5,15 +5,16 @@ const lightsail = JSON.parse(readFileSync(new URL("../../deploy/lightsail.compos
 
 describe("AWS deployment boundary", () => {
   it("keeps the Lightsail database and app ports private with mandatory Universal OAuth inputs", () => {
-    const { proxy, mcp, broker, postgres, "legacy-mcp": legacyMcp, "legacy-broker": legacyBroker } = lightsail.services;
-    expect(Object.keys(lightsail.services)).toEqual(["proxy", "mcp", "broker", "legacy-mcp", "legacy-broker", "postgres"]);
+    const { proxy, mcp, broker, postgres } = lightsail.services;
+    expect(Object.keys(lightsail.services)).toEqual(["proxy", "mcp", "broker", "postgres"]);
     expect(proxy.ports).toEqual(["80:80", "443:443"]);
-    for (const backend of [mcp, broker, legacyMcp, legacyBroker, postgres]) expect(backend).not.toHaveProperty("ports");
+    for (const backend of [mcp, broker, postgres]) expect(backend).not.toHaveProperty("ports");
     expect(lightsail.networks.database.internal).toBe(true);
     expect(postgres.networks).toEqual(["database"]);
     expect(broker.networks).toEqual(["app", "database"]);
     expect(mcp.networks).toEqual(["app"]);
-    expect(proxy.networks.app.aliases).toEqual(["${MCP_HOST:?Set the owned MCP hostname}", "${LEGACY_BROKER_HOST:?Set the original broker hostname}"]);
+    expect(proxy.networks.app.aliases).toEqual(["${MCP_HOST:?Set the owned MCP hostname}"]);
+    expect(Object.keys(proxy.environment)).toEqual(["MCP_HOST"]);
     expect(proxy).not.toHaveProperty("depends_on");
     expect(broker.depends_on.postgres.condition).toBe("service_healthy");
     expect(mcp.depends_on.broker.condition).toBe("service_healthy");
@@ -31,25 +32,14 @@ describe("AWS deployment boundary", () => {
     expect(broker.environment.BROKER_RESOURCE).toBe(`${mcp.environment.PUBLIC_BASE_URL}/mcp`);
     expect(mcp.environment.OAUTH_METADATA_URL).toBe(`${broker.environment.BROKER_ISSUER}/.well-known/oauth-authorization-server`);
     expect(broker.environment.BROKER_ISSUER).toBe(mcp.environment.PUBLIC_BASE_URL);
-    // The original hostnames reuse the same image, secrets and database through extends.
-    expect(legacyMcp.extends).toEqual({ service: "mcp" });
-    expect(legacyBroker.extends).toEqual({ service: "broker" });
-    expect(Object.keys(legacyMcp.environment).sort()).toEqual(["OAUTH_METADATA_URL", "PUBLIC_BASE_URL"]);
-    expect(Object.keys(legacyBroker.environment).sort()).toEqual(["BROKER_GALAXY_LOGINS_JSON", "BROKER_ISSUER", "BROKER_RESOURCE"]);
-    // Galaxy sign-in returns only to the registered hostname, so the original hostnames never offer it.
-    expect(legacyBroker.environment.BROKER_GALAXY_LOGINS_JSON).toBe("");
     expect(broker.environment.BROKER_GALAXY_LOGINS_JSON).toBe("${BROKER_GALAXY_LOGINS_JSON:-}");
-    expect(legacyBroker.environment.BROKER_RESOURCE).toBe(`${legacyMcp.environment.PUBLIC_BASE_URL}/mcp`);
-    expect(legacyMcp.environment.OAUTH_METADATA_URL).toBe(`${legacyBroker.environment.BROKER_ISSUER}/.well-known/oauth-authorization-server`);
-    expect(legacyMcp.depends_on["legacy-broker"].condition).toBe("service_healthy");
     for (const key of ["BROKER_ENCRYPTION_KEY", "BROKER_JWKS_JSON", "BROKER_COOKIE_KEYS_JSON", "BROKER_CLIENTS_JSON"])
       expect(broker.environment[key]).toContain(":?");
     // Keys for a rotation are optional and passed through.
     for (const key of ["BROKER_PREVIOUS_ENCRYPTION_KEYS", "BROKER_LOOKUP_KEY"]) expect(broker.environment[key]).toBe(`\${${key}:-}`);
     for (const sidecar of [proxy, postgres]) expect(sidecar.image).toMatch(/@sha256:[a-f0-9]{64}$/);
     expect(postgres.volumes).toEqual(["postgres-data:/var/lib/postgresql/data"]);
-    // Usage counts live on their own volume, shared by both MCP hostnames through extends, with a
-    // key that must persist: a new key would count every returning user as new.
+    // Usage counts live on their own volume, with a key that must persist: a new key would count every returning user as new.
     expect(mcp.volumes).toEqual(["usage-data:/app/usage"]);
     expect(mcp.environment.USAGE_DIR).toBe("/app/usage");
     expect(mcp.environment.USAGE_HASH_KEY).toBe("${USAGE_HASH_KEY:?Set the persistent usage hash key}");

@@ -6,15 +6,14 @@ Every command below runs from the live checkout on the server (its path is in th
 
 ## The server at a glance
 
-One Lightsail instance runs six containers with Docker Compose (project `galaxy-mcp`, file [`deploy/lightsail.compose.json`](../deploy/lightsail.compose.json)):
+One Lightsail instance runs four containers with Docker Compose (project `galaxy-mcp`, file [`deploy/lightsail.compose.json`](../deploy/lightsail.compose.json)):
 
 | Container | What it does |
 | --- | --- |
 | `proxy` | Caddy. Serves HTTPS on port 443, redirects HTTP on port 80, and routes each hostname (see [`deploy/Caddyfile`](../deploy/Caddyfile)). |
 | `mcp` | The MCP service (`apps/service`) for the main hostname. |
 | `broker` | The OAuth broker (`apps/broker`), on the same hostname as `mcp`. |
-| `legacy-mcp`, `legacy-broker` | The same image for the two legacy hostnames; see [Legacy hostnames](#legacy-hostnames). |
-| `postgres` | The broker's database. Only the brokers can reach it. |
+| `postgres` | The broker's database. Only the broker can reach it. |
 
 Files and volumes on the server:
 
@@ -37,7 +36,7 @@ C="sudo docker compose --project-name galaxy-mcp --env-file data/lightsail.env -
 
 1. Ask the service owner for an AWS console login with access to the Lightsail instance, and for the operator playbook, which names the instance, the live checkout's path and the contacts.
 2. In the AWS console, open **Lightsail → Instances**, choose the instance, and choose **Connect using SSH**. A browser terminal opens on the server.
-3. Go to the live checkout and run `sudo docker ps --format '{{.Names}} {{.Image}} {{.Status}}'`. All six containers should be `Up` and, except `proxy`, `(healthy)`.
+3. Go to the live checkout and run `sudo docker ps --format '{{.Names}} {{.Image}} {{.Status}}'`. All four containers should be `Up` and, except `proxy`, `(healthy)`.
 
 Source reaches the server as pasted text through this terminal, as in the next step.
 
@@ -99,7 +98,7 @@ flowchart TD
   B --> C["Build the image from public-source (runs pnpm check)"]
   C -- fails --> X["Stop: nothing running changed"]
   C --> D["Back up data/lightsail.env, write the new image tag and site map"]
-  D --> E["Replace mcp, then the brokers, then recreate mcp"]
+  D --> E["Replace mcp, then the broker, then recreate mcp"]
   E --> F{"Containers healthy and public checks pass?"}
   F -- yes --> G["New image live"]
   F -- no --> H["Restore the settings and previous images automatically"]
@@ -136,7 +135,7 @@ sleep 2; sudo tail -f $R/release.log
 
 What the options do:
 
-- `--with-broker` updates the brokers too: MCP first, then each broker and its discovery check, then MCP again so it reads the new broker's capabilities. Without it (and then also without `--instances`, which needs it) only `mcp` and `legacy-mcp` change.
+- `--with-broker` updates the broker too: MCP first, then the broker and its discovery check, then MCP again so it reads the new broker's capabilities. Without it (and then also without `--instances`, which needs it) only `mcp` changes.
 - `--instances deploy/galaxy-instances.json` writes the repository's site map into the settings. It only adds sites: an alias that is removed or points to a new URL is refused.
 - `--build-context $R/public-source` builds from the clean copy, so operator-only Caddy routes never reach the image or its tests.
 
@@ -152,7 +151,7 @@ On the server:
 sudo docker ps --format '{{.Names}} {{.Image}} {{.Status}}'
 ```
 
-`mcp` and `legacy-mcp` (and both brokers, after `--with-broker`) show the new tag and `(healthy)`.
+`mcp` (and `broker`, after `--with-broker`) shows the new tag and `(healthy)`.
 
 On your machine:
 
@@ -184,17 +183,17 @@ Use this when a release passed its checks but turns out to be wrong. Each `data/
    sudo cp -p $BACKUP data/lightsail.env
    ```
 
-3. Recreate the containers, brokers first, as the release script does:
+3. Recreate the containers, broker first, as the release script does:
 
    ```sh
-   $C up -d --no-deps --wait --wait-timeout 180 broker legacy-broker && \
-   $C up -d --no-deps --wait --wait-timeout 180 --force-recreate mcp legacy-mcp
+   $C up -d --no-deps --wait --wait-timeout 180 broker && \
+   $C up -d --no-deps --wait --wait-timeout 180 --force-recreate mcp
    ```
 
-   If the bad release did not use `--with-broker`, run only the second command. This assumes the release before the bad one used `--with-broker`, as the standard command does, so all four containers ran the image the backup names. If it did not, the brokers ran an older image. Find the tag of the last release made with `--with-broker`: its `artifacts/release-*/release.log` contains `Broker updated and healthy.` Run the broker command with that image instead:
+   If the bad release did not use `--with-broker`, run only the second command. This assumes the release before the bad one used `--with-broker`, as the standard command does, so both containers ran the image the backup names. If it did not, the broker ran an older image. Find the tag of the last release made with `--with-broker`: its `artifacts/release-*/release.log` contains `Broker updated and healthy.` Run the broker command with that image instead:
 
    ```sh
-   sudo GALAXY_MCP_IMAGE=galaxy-mcp-service:release-OLDER docker compose --project-name galaxy-mcp --env-file data/lightsail.env -f deploy/lightsail.compose.json up -d --no-deps --wait --wait-timeout 180 broker legacy-broker
+   sudo GALAXY_MCP_IMAGE=galaxy-mcp-service:release-OLDER docker compose --project-name galaxy-mcp --env-file data/lightsail.env -f deploy/lightsail.compose.json up -d --no-deps --wait --wait-timeout 180 broker
    ```
 
 4. Run the checks in [Verify](#4-verify). The containers should show the previous tag.
@@ -249,19 +248,16 @@ It prints user counts by month, user counts by day and tool calls by tool, app a
 4. Release as usual. The standard command already passes `--with-broker --instances deploy/galaxy-instances.json`.
 5. Verify that the authorization page lists the site. Existing connections do not gain the site; users add it from the connection-management page.
 
-## Legacy hostnames
+## Remove the legacy hostnames from the server
 
-`legacy-mcp`, `legacy-broker` and their two Caddy blocks serve the hostnames of the original deployment, with the same image, secrets and database, so connections made through them keep working.
+Do this once, after the first release without the legacy hostnames is verified. The release leaves the old `legacy-mcp` and `legacy-broker` containers running until then.
 
-**Removal criterion:** remove them once `legacy-mcp` has served no tool call for 30 consecutive days. No one has then used them for longer than a connection can last (30 days).
+1. Remove the two legacy blocks (`{$LEGACY_MCP_HOST}` and `{$LEGACY_BROKER_HOST}`) from the live `deploy/Caddyfile`.
+2. Remove the `LEGACY_MCP_HOST` and `LEGACY_BROKER_HOST` lines from `data/lightsail.env`.
+3. Recreate the proxy, which also removes the two legacy containers:
 
-Logs start when a container is created, and releases recreate `legacy-mcp`, so check before each release and at least weekly, and add up the periods:
+   ```sh
+   $C up -d --no-deps --force-recreate --remove-orphans proxy
+   ```
 
-```sh
-$C ps legacy-mcp
-$C logs --no-log-prefix legacy-mcp > /tmp/legacy-mcp.log && grep -c '"body_method":"tools/call"' /tmp/legacy-mcp.log
-```
-
-The `STATUS` column says how long the log covers, unless the container has reached its 30 MB log limit. A count of `0` from the second line means no tool call in that time; an error from `logs` prints no count.
-
-To remove them, in one reviewed change: delete both services from `deploy/lightsail.compose.json`, together with the `LEGACY_*` references in the proxy service (its environment and network aliases); delete both blocks from `deploy/Caddyfile`; delete the `LEGACY_*` handling in `deploy/release.py`; and update their tests. On the server, after that release: remove the legacy blocks from the live `deploy/Caddyfile` by hand, remove the `LEGACY_*` lines from `data/lightsail.env`, then run `$C up -d --no-deps --force-recreate --remove-orphans proxy`. That recreates the proxy and removes the two legacy containers.
+4. Run the checks in [Verify](#4-verify).

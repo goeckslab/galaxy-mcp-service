@@ -18,9 +18,7 @@ PREVIOUS = "sha256:" + "a" * 64
 PREVIOUS_BROKER = "sha256:" + "b" * 64
 CONFIG = "MCP_HOST='mcp.example.org'\nGALAXY_MCP_IMAGE='galaxy-mcp-service:release-old'\nBROKER_SECRET='fixture-only'\nGALAXY_INSTANCES_JSON='{\"us\":\"https://usegalaxy.org\"}'\n"
 
-
-LEGACY = "LEGACY_MCP_HOST='old-mcp.example.org'\nLEGACY_BROKER_HOST='old-auth.example.org'\n"
-CONTAINERS = {"mcp": "current-id", "broker": "broker-id", "legacy-mcp": "legacy-mcp-id", "legacy-broker": "legacy-broker-id"}
+CONTAINERS = {"mcp": "current-id", "broker": "broker-id"}
 
 
 class ReleaseTest(unittest.TestCase):
@@ -94,19 +92,6 @@ class ReleaseTest(unittest.TestCase):
             self.perform(with_broker=True, instances=sites)
         self.assertEqual(self.config.read_text(), CONFIG)
         self.assertEqual([args[-1] for args, _ in self.updates], ["mcp", "broker", "broker", "mcp"])
-
-    def test_legacy_hostnames_release_and_check_both_deployments(self):
-        self.config.write_text(CONFIG + LEGACY)
-        checks = []
-        self.perform(lambda origin, broker=False: checks.append((origin, broker)), with_broker=True)
-        self.assertEqual([args[-1] for args, _ in self.updates], ["mcp", "legacy-mcp", "broker", "legacy-broker", "legacy-mcp"])
-        self.assertEqual(self.updates[-1][0][-3:], ["--force-recreate", "mcp", "legacy-mcp"])
-        self.assertEqual(set(checks), {("https://mcp.example.org", True), ("https://mcp.example.org", False),
-                                       ("https://old-auth.example.org", True), ("https://old-mcp.example.org", False)})
-        self.config.write_text(CONFIG + LEGACY.splitlines(keepends=True)[0])
-        with patch.object(release, "run") as command, self.assertRaisesRegex(ValueError, "together"):
-            release.release(self.root, IMAGE)
-        command.assert_not_called()
 
     def test_site_update_rejects_removal_remapping_and_unsafe_input_before_docker(self):
         for sites in [[], {}, {"eu": "https://usegalaxy.eu"}, {"us": "https://changed.example.org"},

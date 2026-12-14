@@ -42,14 +42,12 @@ def public_check(origin, broker=False):
             raise RuntimeError(f"Public {path} check failed (expected {expected}).")
 
 
-def hostname(config, name, required=True):
+def hostname(config, name):
     values = re.findall(rf"^{name}=(.*)$", config, re.MULTILINE)
     fields = shlex.split(values[0]) if len(values) == 1 else []
     if len(fields) == 1 and re.fullmatch(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", fields[0]):
         return fields[0]
-    if values or required:
-        raise ValueError(f"{name} must be one literal DNS hostname.")
-    return None
+    raise ValueError(f"{name} must be one literal DNS hostname.")
 
 
 def release(root, image, with_broker=False, instances=None, build_context=None):
@@ -65,13 +63,9 @@ def release(root, image, with_broker=False, instances=None, build_context=None):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         original = config.read_text()
         host = hostname(original, "MCP_HOST")
-        legacy_mcp = hostname(original, "LEGACY_MCP_HOST", required=False)
-        legacy_broker = hostname(original, "LEGACY_BROKER_HOST", required=False)
-        if (legacy_mcp is None) != (legacy_broker is None):
-            raise ValueError("Set LEGACY_MCP_HOST and LEGACY_BROKER_HOST together.")
-        # The broker shares the MCP hostname; the legacy pair keeps the original two hostnames.
-        mcps = {"mcp": host, **({"legacy-mcp": legacy_mcp} if legacy_mcp else {})}
-        brokers = {"broker": host, **({"legacy-broker": legacy_broker} if legacy_broker else {})}
+        # The broker shares the MCP hostname.
+        mcps = {"mcp": host}
+        brokers = {"broker": host}
         candidate, count = re.subn(r"^GALAXY_MCP_IMAGE=.*$", lambda _: f"GALAXY_MCP_IMAGE='{image}'",
                                   original, flags=re.MULTILINE)
         if count != 1:
