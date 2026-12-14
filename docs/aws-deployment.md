@@ -60,6 +60,15 @@ This is server-side release automation, not connected GitHub-to-AWS delivery. So
 
 Use it only for compatible MCP updates. Keep the published UI resource URI unchanged for compatible styling/content changes. New tool metadata, schemas, permissions, UI URIs or CSP require the separate [OpenAI review/update flow](https://developers.openai.com/plugins/deploy/app-review#how-published-mcp-metadata-versions-work). Initial setup, broker/database migrations and changes to the Compose topology remain separate operations. The current Compose file shares one image setting between MCP and broker: do not follow an MCP-only release with a full-stack `up` unless a broker update is also intended and reviewed.
 
+### Health alerts
+
+The [Public health workflow](../.github/workflows/public-health.yml) checks `/readyz`, `/mcp` and `/.well-known/oauth-authorization-server` every 15 minutes and posts to Slack when the service goes down or recovers.
+
+- After a failed check it checks again 30 seconds later, so one slow answer does not page.
+- It posts only changes. The state delivered to Slack is kept in the Actions cache and changes only when Slack accepts the post, so a failed post is retried by the next run. A run fails only when its post fails.
+- Its secrets, `SLACK_WEBHOOK_URL` (an incoming webhook) and `SLACK_MENTION_USER_ID`, live in the environment `alerts`, limited to `main`; the variable `PUBLIC_HOST` is optional.
+- GitHub turns off scheduled workflows after 60 days without activity in the repository. Turn it back on under **Actions → Public health**.
+
 ## ECS Express alternative
 
 [The CloudFormation template](../deploy/ecs-express.json) runs the Galaxy MCP **resource server**, including its UI resources, on ECS Express Mode. It does not provide an OAuth broker, purchase a domain, configure DNS, or deploy anything automatically. Local validation is not evidence of a running AWS deployment.
