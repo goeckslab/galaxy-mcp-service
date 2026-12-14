@@ -212,6 +212,15 @@ git push origin release-YYYYMMDD-NAME
 
 The next release diffs against this tag. After a manual rollback, tag nothing new: the previous tag is again what runs.
 
+## Health alerts
+
+The [Public health workflow](../.github/workflows/public-health.yml) checks `/readyz`, `/mcp` and `/.well-known/oauth-authorization-server` every 15 minutes and posts to Slack when the service goes down or recovers.
+
+- After a failed check it checks again 30 seconds later, so one slow answer does not page.
+- It posts only changes. The state delivered to Slack is kept in the Actions cache and changes only when Slack accepts the post, so a failed post is retried by the next run. A run fails only when its post fails.
+- Its secrets, `SLACK_WEBHOOK_URL` (an incoming webhook) and `SLACK_MENTION_USER_ID`, live in the environment `alerts`, limited to `main`; the variable `PUBLIC_HOST` is optional.
+- GitHub turns off scheduled workflows after 60 days without activity in the repository. Turn it back on under **Actions → Public health**.
+
 ## Read logs
 
 ```sh

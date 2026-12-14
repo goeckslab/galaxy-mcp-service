@@ -1,0 +1,50 @@
+name: Public health
+
+# Checks the public service every 15 minutes and posts to Slack when it goes down or recovers.
+# The state last delivered to Slack is kept in the Actions cache. A run fails only when a Slack
+# post fails; the next run then posts again. The secrets live in the alerts environment, which
+# only main may use, so pull requests and forks never see them.
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: public-health
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  public-health:
+    if: github.repository == 'goeckslab/galaxy-mcp-service' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: alerts
+    env:
+      STATE_FILE: alert-state/delivered
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: alert-state
+          key: public-health-delivered-${{ github.run_id }}
+          restore-keys: public-health-delivered-
+
+      - name: Check the public endpoints
+        id: check
+        env:
+          PUBLIC_HOST: ${{ vars.PUBLIC_HOST || 'mcp.galaxyproject.org' }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SLACK_MENTION_USER_ID: ${{ secrets.SLACK_MENTION_USER_ID }}
+        run: .github/scripts/public-health.sh
+
+      - if: steps.check.outputs.changed == 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: alert-state
+          key: public-health-delivered-${{ github.run_id }}-${{ github.run_attempt }}
