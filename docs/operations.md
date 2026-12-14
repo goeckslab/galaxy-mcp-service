@@ -7,7 +7,7 @@ Release, check, roll back and look after the hosted service, set up as in the [A
 
 ## The server
 
-One Lightsail instance, Compose project `galaxy-mcp` ([`deploy/lightsail.compose.json`](../deploy/lightsail.compose.json)): `proxy` (Caddy, [`deploy/Caddyfile`](../deploy/Caddyfile)), `mcp`, `broker`, `postgres`, and `legacy-mcp` and `legacy-broker` until the [legacy removal](#remove-the-legacy-hostnames-from-the-server).
+One Lightsail instance, Compose project `galaxy-mcp` ([`deploy/lightsail.compose.json`](../deploy/lightsail.compose.json)): `proxy` (Caddy, [`deploy/Caddyfile`](../deploy/Caddyfile)), `mcp`, `broker` and `postgres`. A server set up before the legacy hostnames were removed also runs `legacy-mcp` and `legacy-broker` until [their removal](#remove-the-legacy-hostnames-from-the-server).
 
 | Path | Contents |
 | --- | --- |

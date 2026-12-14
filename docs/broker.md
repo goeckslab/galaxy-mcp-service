@@ -168,7 +168,6 @@ For a site whose Galaxy accepts bearer tokens from an OpenID provider, `BROKER_G
 - The client is a confidential client of that provider with PKCE and redirect URI `https://<broker host>/interaction/keycloak/callback`.
 - Its tokens must carry the audience and scope the site's Galaxy accepts; at auth.usegalaxy.org, list the client in the realm's `api_clients`. Optional `scope` is requested in addition to `openid`.
 - With `"scope": "offline_access"`, a connection lasts as long as the realm's offline sessions instead of its login sessions. [Keycloak 26.1 and later](https://www.keycloak.org/docs/latest/upgrading/#migrating-to-26-1-0) end a login session whose first request asks for `offline_access`, so the broker first opens the session with `response_type=none` and then asks for `offline_access` with `prompt=none`; the user signs in once and stays signed in to the provider for linking.
-- Set it only on the main broker; the legacy broker leaves it empty.
 - Galaxy accepts a sign-in only for an account linked to that provider. Users who are not linked yet get a button to the site's `/authnz/keycloak/login` to link once, so the site must name the provider `keycloak`. Optional `sign_in_button` is the label of that provider's button on the site's login page (default `Sign in with Keycloak`), which the page tells users to click if the site asks them to log in first. The broker keeps their sign-in for ten minutes, and continuing asks Galaxy again without signing in again.
 
 ## Connections and revocation

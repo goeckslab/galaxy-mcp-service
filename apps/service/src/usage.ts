@@ -12,8 +12,8 @@ import { join } from "node:path";
  * deleted. The one lasting list is seen.txt, the hashes of everyone counted so far, which tells
  * a new user from a returning one. It holds no dates, tools or sites.
  *
- * Several processes (the main and the legacy domain) may share one directory: lines are
- * appended, and a period is closed under a lock by whichever process gets there first.
+ * Several processes may share one directory: lines are appended, and a period is closed under a
+ * lock by whichever process gets there first.
  */
 export interface Usage {
   record(call: { subject: string; client: string; site: string; tool: string; ok: boolean }): void;

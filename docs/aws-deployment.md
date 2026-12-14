@@ -20,7 +20,6 @@ Create `data/lightsail.env`, owner-only, without printing values. Single-quote J
 | Setting | Value |
 | --- | --- |
 | `MCP_HOST` | DNS hostname, no scheme or path, such as `mcp.example.org`. MCP and broker share it. |
-| `LEGACY_MCP_HOST`, `LEGACY_BROKER_HOST` | The original two hostnames, until the [legacy removal](operations.md#remove-the-legacy-hostnames-from-the-server). |
 | `GALAXY_MCP_IMAGE` | `ghcr.io/goeckslab/galaxy-mcp-service@sha256:DIGEST`, pulled beforehand, or a tag built as below. Compose never pulls it. |
 | `POSTGRES_PASSWORD` | At least 32 random characters, only letters, digits, `_` and `-` (it is part of a URL). Keep it stable. |
 | `BROKER_ENCRYPTION_KEY`, `BROKER_COOKIE_KEYS_JSON`, `BROKER_JWKS_JSON`, `BROKER_RESOURCE_CLIENT_SECRET`, `BROKER_CLIENTS_JSON`, `GALAXY_INSTANCES_JSON` | As in the [broker guide](broker.md#start-the-broker). Optional: `BROKER_LOOKUP_KEY`, `BROKER_PREVIOUS_ENCRYPTION_KEYS`, `BROKER_GALAXY_LOGINS_JSON`, `BROKER_HIDDEN_SITES_JSON`. |
