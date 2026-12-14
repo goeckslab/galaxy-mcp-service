@@ -2,7 +2,7 @@
 
 How to release, check, roll back and look after the hosted service. It is for whoever operates the server; it assumes the server is already set up as in the [AWS guide](aws-deployment.md).
 
-Every command below runs from the live checkout on the server (its path is in the operator playbook) unless it says "on your machine". Never print `data/lightsail.env` or container environments: they hold the service's secrets.
+A release changes one thing on the server: the image the `mcp` and `broker` containers run. The command [`galaxy-mcp-deploy`](../deploy/galaxy-mcp-deploy) does it, run by release automation or by hand. Compose, Caddy and settings changes are a [separate, manual step](#change-the-configuration). Never print `data/lightsail.env` or container environments: they hold the service's secrets.
 
 ## The server at a glance
 
@@ -11,147 +11,118 @@ One Lightsail instance runs four containers with Docker Compose (project `galaxy
 | Container | What it does |
 | --- | --- |
 | `proxy` | Caddy. Serves HTTPS on port 443, redirects HTTP on port 80, and routes each hostname (see [`deploy/Caddyfile`](../deploy/Caddyfile)). |
-| `mcp` | The MCP service (`apps/service`) for the main hostname. |
+| `mcp` | The MCP service (`apps/service`). |
 | `broker` | The OAuth broker (`apps/broker`), on the same hostname as `mcp`. |
 | `postgres` | The broker's database. Only the broker can reach it. |
 
-Files and volumes on the server:
+Files on the server:
 
 | Path | Contents |
 | --- | --- |
-| Live checkout | The repository on the server. Compose, `release.py` and the site map are read from here. Its `deploy/Caddyfile` may carry operator-only routes, so it can differ from the repository. |
+| Live directory | `deploy/lightsail.compose.json`, `deploy/Caddyfile` (may carry routes added on the server), `deploy/CONFIG_FORMAT` and `data/`. Releases never change these files, except the image line of the settings. |
 | `data/lightsail.env` | Secrets and settings, mode 0600, owned by root. Hence `sudo` on every command. |
-| `data/lightsail.env.pre-release-*` | The settings from before each release, written by `release.py`. Used for [manual rollback](#5-roll-back-by-hand). |
-| `artifacts/release-YYYYMMDD-NAME/` | One directory per release: `public-source/` (the clean source the image was built from), `source-before.tar.gz` and `release.log`. |
+| `data/lightsail.env.pre-release-*` | The settings before each release or rollback. The last five are kept. |
+| `/usr/local/sbin/galaxy-mcp-deploy` | The deploy command. [`setup.yml`](#set-up-the-server) installs it with its configuration, `/etc/galaxy-mcp/deploy.conf`. |
+| `/var/lib/galaxy-mcp-deploy/` | `lock`, `transaction.json` (the last release or rollback), `last-release.json` (the last successful release, until it is rolled back) and `deploy.log` (Docker's output). Root only. |
 | Docker volumes `galaxy-mcp_postgres-data`, `galaxy-mcp_caddy-data`, `galaxy-mcp_usage-data` | Database, certificates and usage counts. Volumes are not backups. |
 
-Set this shorthand in each console session; later sections use it:
+For Compose commands, go to the live directory and set this shorthand in each console session:
 
 ```sh
-cd LIVE_CHECKOUT
 C="sudo docker compose --project-name galaxy-mcp --env-file data/lightsail.env -f deploy/lightsail.compose.json"
 ```
 
 ## 1. Get access
 
-1. Ask the service owner for an AWS console login with access to the Lightsail instance, and for the operator playbook, which names the instance, the live checkout's path and the contacts.
-2. In the AWS console, open **Lightsail → Instances**, choose the instance, and choose **Connect using SSH**. A browser terminal opens on the server.
-3. Go to the live checkout and run `sudo docker ps --format '{{.Names}} {{.Image}} {{.Status}}'`. All four containers should be `Up` and, except `proxy`, `(healthy)`.
+1. Ask the service owner for access to the release automation, if you will release or roll back.
+2. For work on the server itself, ask for an AWS console login with access to the Lightsail instance. In **Lightsail → Instances**, choose the instance, then **Connect using SSH**. A browser terminal opens on the server.
+3. Check the server there with `sudo galaxy-mcp-deploy status`.
 
-Source reaches the server as pasted text through this terminal, as in the next step.
+## 2. Tag the release
 
-## 2. Get reviewed source onto the server
+A release ships a reviewed commit of `main`, named by a tag. On your machine:
 
-A release ships a reviewed commit as a patch against what the server runs. The patch is applied twice: to a copy of the last release's `public-source/` (the build context) and to the live checkout (so Compose, `release.py` and the site map match).
-
-On your machine, in your clone:
-
-1. Make sure the commit is reviewed and its checks pass (`pnpm check:all`).
-2. Make the patch against the deployed release tag (see [step 6](#6-tag-the-release)):
+1. Make sure the commit is on `main`, reviewed, and its checks pass (`pnpm check:all`).
+2. Pick a new name: `release-`, the date, an optional letter and a short name, such as `release-20261213-run-status`. Never reuse a name, even after a failed release.
+3. Tag the commit and push the tag:
 
    ```sh
-   git diff --no-renames release-PREVIOUS COMMIT > release.patch
-   gzip -9c release.patch | base64 | fold -w 76 > release.patch.b64
-   shasum -a 256 release.patch
+   git tag -a release-YYYYMMDD-NAME COMMIT -m "Release galaxy-mcp-service:release-YYYYMMDD-NAME"
+   git push origin release-YYYYMMDD-NAME
    ```
 
-   Text changes only: `patch` cannot apply binary files such as images. Copy those separately, and back up the server's copies by hand first. If there is no tag yet, find the deployed commit by comparing `sha256sum` of a few changed files on the server with your clone. A dry run below that fails on any file other than `deploy/Caddyfile` means the base is wrong; a passing one does not prove it right.
+Pushing the tag starts the [release-image workflow](../.github/workflows/release-image.yml). It:
 
-On the server:
+- refuses a tag whose commit is not on `main`, and an image tag that is already published;
+- builds the image with the `Dockerfile`, which runs the lint, type and service tests;
+- publishes it as `ghcr.io/goeckslab/galaxy-mcp-service:<tag>` with a provenance attestation that names the tag, the commit and the workflow;
+- labels it with the commit, the tag and the configuration format it needs (`deploy/CONFIG_FORMAT`);
+- shows the commit and the image digest in its summary.
 
-3. Paste the base64 text. Run `cat > /tmp/release.patch.b64`, paste, press Enter, then Ctrl-D. For a large patch, paste in parts with `cat >> /tmp/release.patch.b64`.
-4. Decode it and compare the checksum with the one from step 2:
+If it fails before publishing, such as on a registry error, re-run the failed run. If the image was published but not attested, it can never be released: release a new tag.
 
-   ```sh
-   base64 -d /tmp/release.patch.b64 | gunzip > /tmp/release.patch
-   sha256sum /tmp/release.patch
-   ```
-
-5. Stage the new release directory. Pick the name now: the same `release-YYYYMMDD-NAME` is the directory, the image tag and the git tag. `PREV` must be the release that is running: delete the directory of any release that failed or was rolled back.
-
-   ```sh
-   PREV=$(sudo sh -c 'ls -td artifacts/release-*/' | head -1)
-   R=artifacts/release-YYYYMMDD-NAME
-   sudo mkdir -m 700 $R && \
-   sudo cp -a ${PREV}public-source $R/public-source && \
-   sudo tar -czf $R/source-before.tar.gz --ignore-failed-read $(grep -E '^(\+\+\+|---) [ab]/' /tmp/release.patch | cut -c7- | sort -u) && \
-   sudo patch -p1 --dry-run -d $R/public-source < /tmp/release.patch && \
-   sudo patch -p1 -d $R/public-source < /tmp/release.patch && echo STAGED
-   ```
-
-   `source-before.tar.gz` keeps the live checkout's copies of the files the patch changes. Then patch the live checkout:
-
-   ```sh
-   sudo patch -p1 --dry-run < /tmp/release.patch && sudo patch -p1 < /tmp/release.patch && echo PATCHED
-   ```
-
-   If `artifacts/` has no release directory yet, create the first `public-source/` by hand: copy the live checkout without `data/`, `artifacts/` and `node_modules/`, and put the repository's `deploy/Caddyfile` in it.
-
-   If this dry run fails only on `deploy/Caddyfile`, the live file has operator-only routes. On your machine, make a second patch without it, `git diff --no-renames release-PREVIOUS COMMIT -- . ':!deploy/Caddyfile'`, and apply that one to the live checkout the same way; then merge the Caddyfile change by hand. Routine releases never reload the proxy.
+Release tags should never move. A repository ruleset for `refs/tags/release-*` that restricts creating, updating and deleting them to maintainers enforces this.
 
 ## 3. Release
 
+Check the image's provenance, then run the deploy command on the server with the tag and the digest from the workflow summary. Release automation does both.
+
+The server does not check provenance itself: it trusts whoever runs the command. Through the automation, that means whoever can change the release workflow can deploy any image of this repository that carries the right labels, attested or not.
+
+By hand, on your machine:
+
+```sh
+gh attestation verify oci://ghcr.io/goeckslab/galaxy-mcp-service@sha256:DIGEST \
+  --repo goeckslab/galaxy-mcp-service \
+  --signer-workflow goeckslab/galaxy-mcp-service/.github/workflows/release-image.yml \
+  --source-ref refs/tags/release-YYYYMMDD-NAME --deny-self-hosted-runners
+```
+
+Then on the server:
+
+```sh
+sudo galaxy-mcp-deploy release release-YYYYMMDD-NAME sha256:DIGEST
+```
+
 ```mermaid
 flowchart TD
-  A["Reviewed patch applied to public-source and the live checkout"] --> B["release.py: containers to update healthy, tag unused, public checks pass"]
-  B -- fails --> X
-  B --> C["Build the image from public-source (runs pnpm check)"]
-  C -- fails --> X["Stop: nothing running changed"]
-  C --> D["Back up data/lightsail.env, write the new image tag and site map"]
-  D --> E["Replace mcp, then the broker, then recreate mcp"]
-  E --> F{"Containers healthy and public checks pass?"}
-  F -- yes --> G["New image live"]
-  F -- no --> H["Restore the settings and previous images automatically"]
-  H -- restore fails --> Y["Script reports it: recover by hand"]
+  A["Take the lock; refuse if the last release or rollback did not finish"] --> B["Containers healthy, image pulled by digest, labels match, public checks pass"]
+  B -- fails --> X["Stop: nothing changed"]
+  B --> C["Record the images broker and mcp run; back up the settings"]
+  C --> D["Write the new image to the settings; recreate the broker, then mcp"]
+  D --> E{"Both run the new image, healthy, and public checks pass?"}
+  E -- yes --> F["Released"]
+  E -- no --> G["Restore the settings and each container's previous image"]
+  G -- restore fails --> Y["Recovery needed: rollback TAG"]
 
   classDef step fill:#E8F0FE,stroke:#4C7BD9,stroke-width:1.5px,color:#1B2A4A
   classDef check fill:#FFF4E0,stroke:#E08E00,stroke-width:1.5px,color:#4A2C00
   classDef ok fill:#E6F4EA,stroke:#2E9B4F,stroke-width:2px,color:#0F3D1E
   classDef stop fill:#F1F3F4,stroke:#9AA0A6,stroke-width:1.5px,color:#3C4043
   classDef bad fill:#FCE8E6,stroke:#D93025,stroke-width:2px,color:#5C1A14
-  class A,C,D,E step
-  class B,F check
-  class G ok
+  class A,C,D step
+  class B,E check
+  class F ok
   class X stop
-  class H,Y bad
-  linkStyle 1,3 stroke:#9AA0A6
-  linkStyle 8,9 stroke:#D93025
-  linkStyle 7 stroke:#2E9B4F
+  class G,Y bad
 ```
 
-Start the release detached, so a dropped browser session does not stop it. In a new console session, set `C` and `R` again first:
+- It holds one lock from before it reads anything until the end, and so do the Docker commands it starts. A second release or rollback waits five seconds, then refuses.
+- It refuses an image without the tag's label or a commit label, and one that needs a newer `CONFIG_FORMAT` than the live directory has: [change the configuration](#change-the-configuration) first.
+- The settings get `GALAXY_MCP_IMAGE='ghcr.io/goeckslab/galaxy-mcp-service@sha256:DIGEST'`. Nothing else in them changes. The containers are created from the image ID, so a moved tag cannot change what runs.
+- Once started it cannot be cancelled; every Docker call has a time limit. A killed run leaves `transaction.json` without an outcome. Releases then refuse until [`rollback`](#5-roll-back) has finished the work.
+- Afterwards it removes images of this repository that no container uses, except the new and the previous ones. A failure there does not fail the release.
+- It never touches the proxy, PostgreSQL, volumes or other settings, and never prints settings.
 
-```sh
-R=artifacts/release-YYYYMMDD-NAME
-IMAGE=galaxy-mcp-service:release-YYYYMMDD-NAME
-sudo nohup sh -c "python3 -B deploy/release.py $IMAGE --with-broker --instances deploy/galaxy-instances.json --build-context $R/public-source > $R/release.log 2>&1; echo release exit \$? >> $R/release.log" > /dev/null 2>&1 &
-sleep 2; sudo tail -f $R/release.log
-```
-
-- Use a new tag every time: `release-` plus the date and a short name. The script refuses a tag that already exists.
-- The build runs the lint, type and service tests and takes several minutes.
-- On success the log contains `MCP healthy: ... Broker updated and healthy.` and ends with `release exit 0`. Stop `tail` with Ctrl-C.
-- If a check before the build, or the build itself, fails, nothing running changed. If activation or a check fails, the script restores the previous settings and images and says so; if that restore also fails, it says so too and the server needs recovery by hand. Either way the live checkout still holds the patched files: undo them as in [Roll back by hand](#5-roll-back-by-hand), step 5.
-
-What the options do:
-
-- `--with-broker` updates the broker too: MCP first, then the broker and its discovery check, then MCP again so it reads the new broker's capabilities. Without it (and then also without `--instances`, which needs it) only `mcp` changes.
-- `--instances deploy/galaxy-instances.json` writes the repository's site map into the settings. It only adds sites: an alias that is removed or points to a new URL is refused.
-- `--build-context $R/public-source` builds from the clean copy, so operator-only Caddy routes never reach the image or its tests.
-
-The script also refuses to run while another release runs, or when a container it would update is unhealthy. It never touches the proxy, PostgreSQL or volumes, and never prints settings.
-
-Tool names, schemas or UI metadata that change may need a client catalog refresh or the [OpenAI app review flow](https://developers.openai.com/plugins/deploy/app-review#how-published-mcp-metadata-versions-work). Topology or database changes are not routine releases; see the [AWS guide](aws-deployment.md).
+Tool names, schemas or UI metadata that change may need a client catalog refresh or the [OpenAI app review flow](https://developers.openai.com/plugins/deploy/app-review#how-published-mcp-metadata-versions-work).
 
 ## 4. Verify
 
-On the server:
+The deploy command ends with these checks. By hand, on the server:
 
 ```sh
-sudo docker ps --format '{{.Names}} {{.Image}} {{.Status}}'
+sudo galaxy-mcp-deploy status
 ```
-
-`mcp` (and `broker`, after `--with-broker`) shows the new tag and `(healthy)`.
 
 On your machine:
 
@@ -163,63 +134,157 @@ curl -s -o /dev/null -w '%{http_code}\n' https://mcp.galaxyproject.org/.well-kno
 
 Expect `200`, `401` and `200`. Then, in a real client, connect a test Galaxy account, call `get_galaxy_connections` and one tool the release changed. Health checks alone do not prove that sign-in or Galaxy calls work.
 
-## 5. Roll back by hand
+## 5. Roll back
 
-Use this when a release passed its checks but turns out to be wrong. Each `data/lightsail.env.pre-release-*` file holds the settings from just before a release, including the previous `GALAXY_MCP_IMAGE` and site map. Old images stay on the server.
-
-1. Find the backup the bad release wrote (the newest, unless releases followed it) and the image it names:
-
-   ```sh
-   sudo sh -c 'ls -lt data/lightsail.env.pre-release-*'
-   BACKUP=data/lightsail.env.pre-release-XXXXXXXX
-   sudo grep '^GALAXY_MCP_IMAGE=' $BACKUP
-   sudo docker image inspect "galaxy-mcp-service:release-PREVIOUS" > /dev/null && echo image present
-   ```
-
-2. Keep the current settings, then restore the backup with its owner and mode:
-
-   ```sh
-   sudo cp -p data/lightsail.env data/lightsail.env.rolled-back-$(date +%Y%m%d%H%M)
-   sudo cp -p $BACKUP data/lightsail.env
-   ```
-
-3. Recreate the containers, broker first, as the release script does:
-
-   ```sh
-   $C up -d --no-deps --wait --wait-timeout 180 broker && \
-   $C up -d --no-deps --wait --wait-timeout 180 --force-recreate mcp
-   ```
-
-   If the bad release did not use `--with-broker`, run only the second command. This assumes the release before the bad one used `--with-broker`, as the standard command does, so both containers ran the image the backup names. If it did not, the broker ran an older image. Find the tag of the last release made with `--with-broker`: its `artifacts/release-*/release.log` contains `Broker updated and healthy.` Run the broker command with that image instead:
-
-   ```sh
-   sudo GALAXY_MCP_IMAGE=galaxy-mcp-service:release-OLDER docker compose --project-name galaxy-mcp --env-file data/lightsail.env -f deploy/lightsail.compose.json up -d --no-deps --wait --wait-timeout 180 broker
-   ```
-
-4. Run the checks in [Verify](#4-verify). The containers should show the previous tag.
-5. Put the live checkout's source back, so the next patch applies: `sudo tar -xzf artifacts/release-BAD/source-before.tar.gz`. Files the bad release added are not in that archive; delete them by hand. Delete `artifacts/release-BAD/` too, so the next release copies the right `public-source/`.
-
-Restoring a backup also restores its site map. A site added by the bad release disappears again, and every connection that includes it stops working until the user connects again.
-
-## 6. Tag the release
-
-After a release is verified, tag the deployed commit on your machine. The tag name is the image tag without `galaxy-mcp-service:`:
+Use this when a release passed its checks but turns out to be wrong, or when status says a release or rollback did not finish:
 
 ```sh
-git tag -a release-YYYYMMDD-NAME COMMIT -m "Deployed as galaxy-mcp-service:release-YYYYMMDD-NAME"
-git push origin release-YYYYMMDD-NAME
+sudo galaxy-mcp-deploy rollback release-YYYYMMDD-NAME
 ```
 
-The next release diffs against this tag. After a manual rollback, tag nothing new: the previous tag is again what runs.
+- It runs the images `broker` and `mcp` ran before that release again, each its own, and sets `GALAXY_MCP_IMAGE` back. Other settings changed since, such as a rotated key, stay.
+- It undoes the last successful release, once. A later release that failed, or was interrupted and then finished with `rollback`, does not replace it.
+- It refuses when the images are gone or `GALAXY_MCP_IMAGE` was changed by hand since.
+- If it stops, fix the cause and run it again.
+- Never roll back to a release from before the [legacy removal](#remove-the-legacy-hostnames-from-the-server) once it is done.
+
+### Roll back by hand
+
+When the command cannot help, take the lock first, in a root shell that holds it until you exit. Touching the lock tells the monitor when the work started; it skips its checks for 30 minutes, then warns.
+
+```sh
+L=/var/lib/galaxy-mcp-deploy/lock; sudo touch $L && sudo flock $L bash
+```
+
+In that shell, read the images to go back to:
+
+```sh
+python3 -m json.tool /var/lib/galaxy-mcp-deploy/transaction.json
+python3 -m json.tool /var/lib/galaxy-mcp-deploy/last-release.json
+```
+
+- `transaction.json` of an unfinished release: `previous.setting`, `previous.broker` and `previous.mcp`, the images from before it.
+- `transaction.json` of an unfinished rollback: the same under `release.previous`.
+- To undo the last successful release: `previous` in `last-release.json`.
+
+In the live directory, set `GALAXY_MCP_IMAGE` in `data/lightsail.env` to that `setting`, then recreate the broker, then mcp, each on its own image:
+
+```sh
+C="docker compose --project-name galaxy-mcp --env-file data/lightsail.env -f deploy/lightsail.compose.json"
+GALAXY_MCP_IMAGE=BROKER_IMAGE_ID $C up -d --no-deps --wait --wait-timeout 180 --force-recreate broker
+GALAXY_MCP_IMAGE=MCP_IMAGE_ID $C up -d --no-deps --wait --wait-timeout 180 --force-recreate mcp
+```
+
+Run the checks in [Verify](#4-verify). Then set `last-release.json`, so that `rollback` undoes the right release:
+
+- You undid an unfinished release: replace the file's content with that release's `last_before` from `transaction.json` (under `release` for an unfinished rollback), or move the file to `/root` if `last_before` is `null`.
+- You undid the release the file names: move it to `/root`.
+- Otherwise leave it.
+
+Finally move `transaction.json` to `/root`, so that releases run again, and exit the shell.
+
+## 6. Release without the automation
+
+When the automation is unavailable but the registry works, release from the Lightsail terminal with the same command as in [Release](#3-release). Check the provenance on your machine first.
+
+Only when the registry or the release-image workflow is unavailable, build on the server. This is a last resort: the image skips CI and has no attestation, and the 2 GB server builds slowly.
+
+Set `T` to the tag and `R` to its commit, from `git rev-list -n 1 TAG` in your own clone:
+
+```sh
+T=release-YYYYMMDD-NAME; R=COMMIT; D=$(mktemp -d) && git init -q "$D/src" && cd "$D/src" && \
+git fetch -q --depth 1 https://github.com/goeckslab/galaxy-mcp-service "refs/tags/$T:refs/tags/$T" && \
+git checkout -q "refs/tags/$T" && test "$(git rev-parse HEAD)" = "$R" && \
+sudo docker build -t galaxy-mcp-service:$T --label org.opencontainers.image.version=$T \
+  --label org.opencontainers.image.revision=$R \
+  --label org.galaxyproject.mcp.config-format=$(cat deploy/CONFIG_FORMAT) . && \
+sudo galaxy-mcp-deploy release $T local || echo Stopped.
+```
+
+Each step runs only if the one before succeeded, in a new directory only you can write. It fetches the tag itself, never a branch of the same name, and stops unless the tag points at `R`.
+
+## Change the configuration
+
+Changes to the Compose file, the Caddyfile or the settings a release needs are rare and done by hand, before the release that needs them. A release that needs one has a higher number in `deploy/CONFIG_FORMAT`; the deploy command refuses it until the live directory has that number. The new configuration must also work with the image that runs now.
+
+1. Hold the deploy lock in a root shell, as in [Roll back by hand](#roll-back-by-hand), go to the live directory, keep a copy, and note the image each application container runs; the broker and mcp may run different ones:
+
+   ```sh
+   L=/var/lib/galaxy-mcp-deploy/lock; sudo touch $L && sudo flock $L bash
+   tar -czf /root/config-$(date +%Y%m%d%H%M).tar.gz deploy data/lightsail.env
+   C="docker compose --project-name galaxy-mcp --env-file data/lightsail.env -f deploy/lightsail.compose.json"
+   B=$(docker inspect --format '{{.Image}}' $($C ps -q broker)) && M=$(docker inspect --format '{{.Image}}' $($C ps -q mcp)) && echo "broker $B mcp $M"
+   ```
+
+2. Get the files of the release tag's commit and apply them:
+   - `deploy/lightsail.compose.json` and `deploy/CONFIG_FORMAT`: replace them, for example with `curl -fsSL https://raw.githubusercontent.com/goeckslab/galaxy-mcp-service/COMMIT/deploy/lightsail.compose.json -o deploy/lightsail.compose.json`, where `COMMIT` is the full commit of the tag.
+   - `deploy/Caddyfile`: merge the change by hand; the live file may carry routes added on the server.
+   - New settings: add them to `data/lightsail.env` as the release notes say.
+
+3. Check, without printing settings:
+
+   ```sh
+   $C config --quiet && $C run --rm --no-deps proxy caddy validate --config /etc/caddy/Caddyfile
+   ```
+
+4. Apply what changed:
+   - the Caddyfile: `$C up -d --no-deps --force-recreate proxy`;
+   - settings the running image already reads, such as the site map: recreate the broker, then mcp, each on its own image, then run the checks in [Verify](#4-verify):
+
+     ```sh
+     GALAXY_MCP_IMAGE=$B $C up -d --no-deps --wait --wait-timeout 180 --force-recreate broker && \
+     GALAXY_MCP_IMAGE=$M $C up -d --no-deps --wait --wait-timeout 180 --force-recreate mcp
+     ```
+
+   - Compose or settings for a new release: nothing; the release applies them.
+
+   Exit the shell, then release if needed.
+
+To undo, unpack the copy from step 1 and recreate what you recreated, the broker and mcp again on `$B` and `$M`.
+
+## Set up the server
+
+[`deploy/server/setup.yml`](../deploy/server/setup.yml) installs the deploy command and its configuration, the [monitor](#health-alerts), the GitHub Actions runner's files and systemd unit, and a sudo rule that lets the runner run only `galaxy-mcp-deploy release`, `rollback` and `status` with checked arguments. It changes no container or setting, and it can run again. Run it again after a release that changes `deploy/galaxy-mcp-deploy` or anything in `deploy/server/`.
+
+On the server, set `T` to the tag and `R` to its commit, from `git rev-list -n 1 TAG` in your own clone, and paste this as one block. Each step runs only if the one before succeeded, from a new directory only you can write. It fetches the tag itself, never a branch of the same name, and stops unless the tag points at `R`. At the `cat` step, paste the variables (`live_dir`, `public_host`, `server_name`), then press Ctrl-D:
+
+```sh
+T=release-YYYYMMDD-NAME; R=COMMIT; D=$(mktemp -d) && git init -q "$D/src" && \
+git -C "$D/src" fetch -q --depth 1 https://github.com/goeckslab/galaxy-mcp-service "refs/tags/$T:refs/tags/$T" && \
+git -C "$D/src" checkout -q "refs/tags/$T" && test "$(git -C "$D/src" rev-parse HEAD)" = "$R" && \
+cat > "$D/vars.yml" && sudo apt-get install -y python3-venv && \
+sudo python3 -m venv /opt/ansible && \
+sudo /opt/ansible/bin/pip install --require-hashes -r "$D/src/deploy/server/ansible-requirements.txt" && \
+sudo /opt/ansible/bin/ansible-playbook -c local -i localhost, -e @"$D/vars.yml" "$D/src/deploy/server/setup.yml" || echo Stopped.
+```
+
+Then put the Slack webhook in `/etc/galaxy-mcp/slack.env` with `sudo nano`, and test the monitor with `sudo bash -c 'set -a; . /etc/galaxy-mcp/monitor.env; . /etc/galaxy-mcp/slack.env; /usr/local/lib/galaxy-mcp-monitor/monitor.sh --test'`.
+
+The runner lives in `/opt/actions-runner`, which it can write; root never runs a file from there. To register it, create a registration token in the repository's **Settings → Actions → Runners → New self-hosted runner**, run `sudo -u actions-runner -H bash -c 'cd /opt/actions-runner && ./config.sh'` and paste the token at the prompt, not on the command line. Then start it with `sudo systemctl enable --now actions-runner`. Stopping the unit stops the listener too, while a deploy it started finishes; after a stop, `pgrep -u actions-runner -f Runner.Listener` prints nothing. To remove it, run `sudo systemctl disable --now actions-runner`, then `config.sh remove` the same way with a removal token.
 
 ## Health alerts
 
-The [Public health workflow](../.github/workflows/public-health.yml) checks `/readyz`, `/mcp` and `/.well-known/oauth-authorization-server` every 15 minutes and posts to Slack when the service goes down or recovers.
+Two checks post to Slack when their state changes. A post that fails is retried by the next run, because the state delivered to Slack changes only when Slack accepts the post.
 
-- After a failed check it checks again 30 seconds later, so one slow answer does not page.
-- It posts only changes. The state delivered to Slack is kept in the Actions cache and changes only when Slack accepts the post, so a failed post is retried by the next run. A run fails only when its post fails.
-- Its secrets, `SLACK_WEBHOOK_URL` (an incoming webhook) and `SLACK_MENTION_USER_ID`, live in the environment `alerts`, limited to `main`; the variable `PUBLIC_HOST` is optional.
-- GitHub turns off scheduled workflows after 60 days without activity in the repository. Turn it back on under **Actions → Public health**.
+- The [Public health workflow](../.github/workflows/public-health.yml) checks `/readyz`, `/mcp` and `/.well-known/oauth-authorization-server` every 15 minutes and posts when the service goes down or recovers. After a failed check it checks again 30 seconds later. Its secrets, `SLACK_WEBHOOK_URL` (an incoming webhook) and `SLACK_MENTION_USER_ID`, live in the environment `alerts`, limited to `main`; the variable `PUBLIC_HOST` is optional. A run fails only when its Slack post fails.
+- The server monitor, a systemd timer installed by `setup.yml`, runs every 15 minutes. It is red when a container is missing, stopped or unhealthy, or Docker does not answer; amber on low disk or memory, a deploy that runs too long or did not finish, or when the Public health workflow has had no successful run for an hour. It skips its checks while a deploy runs. `monitor.sh --test` posts the current state once and leaves the delivered state alone.
+
+GitHub turns off scheduled workflows after 60 days without activity in the repository; the server monitor then turns amber. Turn the workflow back on under **Actions → Public health**.
+
+## Rehearse on a test server
+
+Rehearse changes to the release process on a new, temporary Lightsail instance, never on the server or a copy of it. A snapshot would carry the production database, with users' Galaxy sign-ins, and its containers start on boot: a copy could refresh those sign-ins, which ends them on the server, or act for users.
+
+1. Create the instance as in the [AWS guide](aws-deployment.md), with its own test hostname and address, and test-only values: new secrets, an empty database, and no Galaxy site but `test` (`https://test.galaxyproject.org`) in `GALAXY_INSTANCES_JSON`. Use only test Galaxy accounts.
+2. [Set up the server](#set-up-the-server) on it with the test hostname as `public_host`, and a test Slack channel's webhook. Register no runner: run the deploy command in its terminal.
+3. Run each case and check `sudo galaxy-mcp-deploy status` after each:
+   - a release of a published tag;
+   - a failed release that restores itself: build a broken image locally, for example with `HEALTHCHECK CMD false` added, labelled as in [Release without the automation](#6-release-without-the-automation), and release it with `local`;
+   - a cancelled release: press Ctrl-C or close the terminal tab during a release; it must finish anyway;
+   - a rollback of the release;
+   - an interrupted release: `sudo pkill -KILL -f galaxy-mcp-deploy` during a release, then the rollback that finishes it;
+   - a Slack failure: set a wrong webhook and run `monitor.sh --test`; it must fail and leave `/var/lib/galaxy-mcp-monitor/delivered` alone.
+4. Delete the instance and its DNS record.
 
 ## Read logs
 
@@ -228,14 +293,14 @@ $C ps
 $C logs --since 1h --tail 200 mcp
 $C logs --since 1h --tail 200 broker
 $C logs --since 1h --tail 200 proxy
+sudo tail -n 50 /var/lib/galaxy-mcp-deploy/deploy.log
 ```
 
 - `mcp` logs JSON lines with protocol metadata only (`request_complete`, `mcp_error`, `request_error`), never credentials or user content. Health checks and public pages are not logged.
 - The broker logs only startup and short error lines, such as `Broker request failed.`
-- Logs start when a container is created, so every release that recreates a container starts its log afresh.
-- Each container keeps at most 30 MB of logs (three 10 MB files).
+- Logs start when a container is created, so every release starts them afresh.
+- Each container keeps at most 30 MB of logs (three 10 MB files). `deploy.log` keeps one older 5 MB file.
 - Do not turn on Caddy request-error or debug logging: those can record OAuth callback URLs.
-- The last release's build and check output is in `artifacts/release-*/release.log`.
 
 ## Read usage
 
@@ -254,19 +319,30 @@ It prints user counts by month, user counts by day and tool calls by tool, app a
    - `apps/service/src/public-pages.ts`: add the site to the home page list and the `/support` sentence.
    - `docs/broker.md`: add it to [Curated Galaxy sites](broker.md#curated-galaxy-sites).
 3. In [galaxy-hosted-plugin](https://github.com/galaxyproject/galaxy-hosted-plugin), add it to the README's supported sites.
-4. Release as usual. The standard command already passes `--with-broker --instances deploy/galaxy-instances.json`.
+4. Release as usual. Then add the new entries to `GALAXY_INSTANCES_JSON` in `data/lightsail.env` as a [configuration change](#change-the-configuration): only add, never change or remove an existing alias, and keep the value one line of single-quoted JSON. Recreate the broker, then mcp, as its step 4 says.
+
 5. Verify that the authorization page lists the site. Existing connections do not gain the site; users add it from the connection-management page.
 
 ## Remove the legacy hostnames from the server
 
-Do this once, after the first release without the legacy hostnames is verified. The release leaves the old `legacy-mcp` and `legacy-broker` containers running until then.
+Do this once, after the first release without the legacy hostnames is verified. Until then the old `legacy-mcp` and `legacy-broker` containers keep running on their last image. It is a [configuration change](#change-the-configuration): follow those steps, holding the lock, with these in step 2:
 
-1. Remove the two legacy blocks (`{$LEGACY_MCP_HOST}` and `{$LEGACY_BROKER_HOST}`) from the live `deploy/Caddyfile`.
-2. Remove the `LEGACY_MCP_HOST` and `LEGACY_BROKER_HOST` lines from `data/lightsail.env`.
-3. Recreate the proxy, which also removes the two legacy containers:
+1. Check that no connection made through the legacy hostnames is still valid. Replace `MCP_HOST` with the main hostname; the count must be `0`:
+
+   ```sh
+   $C exec -T postgres psql -U galaxy_broker -d galaxy_broker -tAc \
+     "SELECT count(*) FROM galaxy_broker_credentials WHERE audience <> 'https://MCP_HOST/mcp' AND expires_at > extract(epoch FROM now()) * 1000"
+   ```
+
+2. Remove the two legacy blocks (`{$LEGACY_MCP_HOST}` and `{$LEGACY_BROKER_HOST}`) from the live `deploy/Caddyfile`, and the `LEGACY_MCP_HOST` and `LEGACY_BROKER_HOST` lines from `data/lightsail.env`. Take the release's Compose file.
+3. Run the check in step 1 again: a user may have connected through a legacy hostname meanwhile. If it is not `0`, put the copy back and try another day.
+4. Recreate the proxy, which also removes the two legacy containers:
 
    ```sh
    $C up -d --no-deps --force-recreate --remove-orphans proxy
    ```
 
-4. Run the checks in [Verify](#4-verify).
+5. Run the checks in [Verify](#4-verify).
+
+- Drop no database table before this step: the legacy broker keeps using its tables, such as `galaxy_broker_events`, while it runs.
+- Afterwards, do not roll back to a release from before the legacy removal: it expects the legacy routes and settings.

@@ -13,7 +13,7 @@ Before starting, approve the server/network costs, attach a stable address, and 
 Create an owner-only `data/lightsail.env` using the deployment's secret-custody process; `data/` is excluded from Git and Docker builds. Set these variables without printing their values:
 
 - `MCP_HOST`: the DNS hostname, without a scheme or path, such as `mcp.example.org`. The MCP service and the broker share it: Caddy sends the OAuth and connection-management paths to the broker and everything else to MCP, and the broker's issuer is `https://MCP_HOST`.
-- `GALAXY_MCP_IMAGE`: a unique local release tag built from the repository's Dockerfile on the target architecture, or an already-loaded digest-pinned image. Both application containers use that exact image; Compose will not pull a replacement.
+- `GALAXY_MCP_IMAGE`: the release image, such as `ghcr.io/goeckslab/galaxy-mcp-service@sha256:DIGEST` pulled beforehand, or a release tag built on the server as below. Both application containers use that exact image; Compose will not pull a replacement.
 - `POSTGRES_PASSWORD`: a persistent cryptographically random password of at least 32 characters using only URL-safe letters, digits, `_` and `-` because it is also part of the broker database URL.
 - `BROKER_ENCRYPTION_KEY`, `BROKER_COOKIE_KEYS_JSON`, `BROKER_JWKS_JSON`, `BROKER_RESOURCE_CLIENT_SECRET`, `BROKER_CLIENTS_JSON` and `GALAXY_INSTANCES_JSON`: the persistent secrets, actual provider registrations and approved instance map described in the [broker guide](broker.md). Single-quote JSON values in the env file. There is no shared Galaxy key and no example callback registered automatically.
 - `USAGE_HASH_KEY`: a persistent random key of at least 32 bytes, base64-encoded, for example from `openssl rand -base64 48`. The MCP containers use it to count users without storing who they are (see the privacy notice). Keep and back it up like the broker keys: with a new key, every returning user counts as new. Counts live in the `usage-data` volume; see [Read usage](operations.md#read-usage).
@@ -21,13 +21,16 @@ Create an owner-only `data/lightsail.env` using the deployment's secret-custody 
 From the repository root, after these inputs and approvals are in place:
 
 ```sh
-docker build -t galaxy-mcp-service:release-YYYYMMDD .
+docker build -t galaxy-mcp-service:release-YYYYMMDD-NAME \
+  --label org.opencontainers.image.version=release-YYYYMMDD-NAME \
+  --label org.opencontainers.image.revision=$(git rev-parse HEAD) \
+  --label org.galaxyproject.mcp.config-format=$(cat deploy/CONFIG_FORMAT) .
 docker compose --env-file data/lightsail.env -f deploy/lightsail.compose.json config --quiet
 docker compose --env-file data/lightsail.env -f deploy/lightsail.compose.json run --rm --no-deps proxy caddy validate --config /etc/caddy/Caddyfile
 docker compose --env-file data/lightsail.env -f deploy/lightsail.compose.json up -d --wait --wait-timeout 180
 ```
 
-Replace the example tag and use the same tag in `GALAXY_MCP_IMAGE`. Never run plain `compose config`, dump container environment, or capture secret files in logs/screenshots. Restrict access to the host and Docker daemon, which can read container configuration. Back up the database and persistent broker keys separately into approved encrypted custody and verify a restore before public onboarding. Do not use `down --volumes` on production. For a PostgreSQL major upgrade, follow its migration procedure rather than changing the image tag in place.
+Replace the example tag, which follows the [release naming](operations.md#2-tag-the-release), and use the same tag in `GALAXY_MCP_IMAGE`. The labels let later releases and rollbacks treat this image like a published one. Never run plain `compose config`, dump container environment, or capture secret files in logs/screenshots. Restrict access to the host and Docker daemon, which can read container configuration. Back up the database and persistent broker keys separately into approved encrypted custody and verify a restore before public onboarding. Do not use `down --volumes` on production. For a PostgreSQL major upgrade, follow its migration procedure rather than changing the image tag in place.
 
 The proxy has no backend startup dependency, PostgreSQL must become healthy before the broker starts, and MCP waits for the broker. MCP discovery uses the real broker HTTPS hostname, resolved to Caddy inside the Docker network, without disabling certificate verification. The initial MCP start can retry while Caddy obtains its certificate. Repeated failures need investigation; do not replace OAuth with a shared key to get a green health check. Caddy preserves Host, rejects spoofed forwarded headers by default, and streams SSE without response buffering. Its request-error log is excluded to avoid recording OAuth callback query strings; process/TLS logs and metadata-only application logs remain available. Do not enable raw request/debug logging.
 
@@ -37,4 +40,4 @@ After startup, verify valid public TLS, unauthenticated MCP rejection, actual pr
 
 ### Routine updates
 
-Releases, verification, manual rollback, logs, usage and new sites are in the [operations runbook](operations.md). [`deploy/release.py`](../deploy/release.py) updates the MCP and broker containers only. Initial setup, broker or database migrations and changes to the Compose topology are separate operations. The Compose file gives MCP and broker one image setting: do not follow an MCP-only release with a full-stack `up` unless a broker update is also intended and reviewed.
+Releases, verification, rollback, logs, usage and new sites are in the [operations runbook](operations.md). After startup, [set up the server](operations.md#set-up-the-server) for them. A release changes only the image of the MCP and broker containers, through [`galaxy-mcp-deploy`](../deploy/galaxy-mcp-deploy). Initial setup, broker or database migrations and changes to the Compose topology are separate operations.

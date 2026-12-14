@@ -108,8 +108,8 @@ To run the broker locally, see [Start the broker](docs/broker.md#start-the-broke
 | Signing in to a Galaxy site instead of an API key | [`galaxy-login.ts`](apps/broker/src/galaxy-login.ts) |
 | Broker environment variables | [`apps/broker/src/index.ts`](apps/broker/src/index.ts) |
 | Hosted Galaxy sites | [`deploy/galaxy-instances.json`](deploy/galaxy-instances.json) and the files in [Add a Galaxy site](docs/operations.md#add-a-galaxy-site) |
-| Containers, proxy, release script | [`deploy/`](deploy), [`Dockerfile`](Dockerfile) |
-| CI | [`.github/workflows/check.yml`](.github/workflows/check.yml) |
+| Containers, proxy, deploy command and server setup | [`deploy/`](deploy), [`deploy/server/`](deploy/server), [`Dockerfile`](Dockerfile) |
+| CI | [`.github/workflows/check.yml`](.github/workflows/check.yml); release images: [`release-image.yml`](.github/workflows/release-image.yml) |
 | Tests | `tests/unit`, `tests/contract` (tool list), `tests/integration` (service over HTTP), `tests/broker` (broker with PostgreSQL), `tests/deploy` (Python scripts) |
 
 Changes that also need the plugin repository are listed in [CONTRIBUTING.md](CONTRIBUTING.md#changes-that-touch-another-repository).
