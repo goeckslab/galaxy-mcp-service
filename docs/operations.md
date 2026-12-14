@@ -275,14 +275,14 @@ GitHub turns off scheduled workflows after 60 days without activity in the repos
 
 Rehearse changes to the release process on a new, temporary Lightsail instance, never on the server or a copy of it. A snapshot would carry the production database, with users' Galaxy sign-ins, and its containers start on boot: a copy could refresh those sign-ins, which ends them on the server, or act for users.
 
-1. Create the instance as in the [AWS guide](aws-deployment.md), with its own test hostname and address, and test-only values: new secrets, an empty database, and no Galaxy site but `test` (`https://test.galaxyproject.org`) in `GALAXY_INSTANCES_JSON`. Use only test Galaxy accounts.
+1. Create the instance as in the [AWS guide](aws-deployment.md), with its own test hostname and address, and test-only values: new secrets, an empty database, one test client in `BROKER_CLIENTS_JSON` (the broker does not start without one), and no Galaxy site but `test` (`https://test.galaxyproject.org`) in `GALAXY_INSTANCES_JSON`. Use only test Galaxy accounts.
 2. [Set up the server](#set-up-the-server) on it with the test hostname as `public_host`, and a test Slack channel's webhook. Register no runner: run the deploy command in its terminal.
-3. Run each case and check `sudo galaxy-mcp-deploy status` after each:
+3. Run each case and check `sudo galaxy-mcp-deploy status` after each. Build each local image just before its release: a successful release removes images no container uses.
    - a release of a published tag;
    - a failed release that restores itself: build a broken image locally, for example with `HEALTHCHECK CMD false` added, labelled as in [Release without the automation](#6-release-without-the-automation), and release it with `local`;
    - a cancelled release: press Ctrl-C or close the terminal tab during a release; it must finish anyway;
    - a rollback of the release;
-   - an interrupted release: `sudo pkill -KILL -f galaxy-mcp-deploy` during a release, then the rollback that finishes it;
+   - an interrupted release: during a release, `sudo kill -KILL` the pid that `status` names, then the rollback that finishes it;
    - a Slack failure: set a wrong webhook and run `monitor.sh --test`; it must fail and leave `/var/lib/galaxy-mcp-monitor/delivered` alone.
 4. Delete the instance and its DNS record.
 
