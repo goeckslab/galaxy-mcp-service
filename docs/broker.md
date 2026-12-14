@@ -8,35 +8,49 @@ Every request below to `mcp` or the broker passes through Caddy on the one publi
 
 ```mermaid
 sequenceDiagram
+  autonumber
   actor U as User's browser
   participant C as AI client
-  participant M as mcp
-  participant B as broker
-  participant DB as postgres
+  box Lightsail server
+    participant M as mcp
+    participant B as broker
+    participant DB as postgres
+  end
   participant G as Galaxy site
 
-  C->>M: POST /mcp without a token
-  M-->>C: 401, with the protected-resource metadata URL
-  C->>M: GET /.well-known/oauth-protected-resource/mcp
-  C->>B: GET /.well-known/oauth-authorization-server
-  C->>U: Open /auth (authorization code, PKCE S256)
-  U->>B: GET /auth, redirected to /interaction/{uid}
-  B-->>U: Connect page: choose sites, paste API keys, consent
-  U->>B: POST /interaction/{uid}
-  B->>G: GET /api/users/current with each key
-  B->>DB: Save the grant, keys encrypted
-  B-->>U: Continuation page to /auth/{uid}
-  U->>B: GET /auth/{uid}
-  B-->>U: Redirect to the client's registered callback with a code
-  U->>C: Code
-  C->>B: POST /token (code and PKCE verifier)
-  B-->>C: Opaque access and refresh tokens
-  C->>M: POST /mcp tools/call, Bearer access token
-  M->>B: POST /token/introspection (resource client credentials)
-  B->>DB: Read the grant
-  B-->>M: galaxy_connections: instance, url, api_key
-  M->>G: Galaxy API call with that site's key
-  M-->>C: Tool result
+  rect rgba(76,123,217,0.10)
+    Note over C,B: Find the authorization server
+    C->>M: POST /mcp without a token
+    M-->>C: 401, with the protected-resource metadata URL
+    C->>M: GET /.well-known/oauth-protected-resource/mcp
+    C->>B: GET /.well-known/oauth-authorization-server
+  end
+
+  rect rgba(247,200,45,0.14)
+    Note over U,G: Connect Galaxy sites
+    C->>U: Open /auth (authorization code, PKCE S256)
+    U->>B: GET /auth, redirected to /interaction/{uid}
+    B-->>U: Connect page: choose sites, paste API keys, consent
+    U->>B: POST /interaction/{uid}
+    B->>G: GET /api/users/current with each key
+    B->>DB: Save the grant, keys encrypted
+    B-->>U: Continuation page to /auth/{uid}
+    U->>B: GET /auth/{uid}
+    B-->>U: Redirect to the client's registered callback with a code
+    U->>C: Code
+  end
+
+  rect rgba(126,87,194,0.10)
+    Note over C,G: Get a token and call a tool
+    C->>B: POST /token (code and PKCE verifier)
+    B-->>C: Opaque access and refresh tokens
+    C->>M: POST /mcp tools/call, Bearer access token
+    M->>B: POST /token/introspection (resource client credentials)
+    B->>DB: Read the grant
+    B-->>M: galaxy_connections: instance, url, api_key
+    M->>G: Galaxy API call with that site's key
+    M-->>C: Tool result
+  end
 ```
 
 - A site set up for [Galaxy sign-in](#galaxy-sign-in) also offers a sign-in at that site's login provider instead of a key; introspection then returns `access_token` instead of `api_key`.
