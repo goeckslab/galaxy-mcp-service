@@ -1,0 +1,12 @@
+[Unit]
+Description=Galaxy MCP server checks and Slack alerts
+After=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/galaxy-mcp/monitor.env
+EnvironmentFile=/etc/galaxy-mcp/slack.env
+ExecStart=/usr/local/lib/galaxy-mcp-monitor/monitor.sh
+StateDirectory=galaxy-mcp-monitor
+StateDirectoryMode=0700
+TimeoutStartSec=5min

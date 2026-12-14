@@ -1,0 +1,9 @@
+[Unit]
+Description=Run the Galaxy MCP server checks every 15 minutes
+
+[Timer]
+OnCalendar=*:0/15
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target

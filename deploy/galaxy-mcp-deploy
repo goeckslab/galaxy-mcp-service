@@ -1,0 +1,380 @@
+#!/usr/bin/env python3
+"""Switch the images of the hosted service's mcp and broker containers. Nothing else changes.
+
+  galaxy-mcp-deploy release TAG DIGEST  pull IMAGE_REPOSITORY@DIGEST, check it and run it
+  galaxy-mcp-deploy release TAG local   run galaxy-mcp-service:TAG, built on this server (last resort)
+  galaxy-mcp-deploy rollback TAG        run the images from before the last successful release TAG
+                                        again, or finish release or rollback TAG if it was interrupted
+  galaxy-mcp-deploy status              show what runs and the last transaction
+
+Installed as /usr/local/sbin/galaxy-mcp-deploy and run as root. Reads /etc/galaxy-mcp/deploy.conf
+(LIVE_DIR, PUBLIC_HOST, IMAGE_REPOSITORY). Keeps in /var/lib/galaxy-mcp-deploy its lock, the
+current transaction (transaction.json), the last successful release (last-release.json) and a
+log of Docker's output. Prints only fixed messages, never settings.
+A started release or rollback cannot be cancelled; it ends within its time limits.
+"""
+
+import datetime
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+CONF = Path("/etc/galaxy-mcp/deploy.conf")
+STATE = Path("/var/lib/galaxy-mcp-deploy")
+TAG = re.compile(r"release-[0-9]{8}[a-z]?-[A-Za-z0-9_.-]{1,80}")
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+SERVICES = ["broker", "mcp"]  # The broker first: mcp reads its capabilities at startup.
+FORMAT_LABEL = "org.galaxyproject.mcp.config-format"
+TERMINAL = {"released", "restored", "rolled-back"}
+
+
+class Refused(Exception):
+    """A check failed before anything changed."""
+
+
+class Deploy:
+    def __init__(self, live, public_host, image_repository, state=STATE, lock_fd=None):
+        self.live, self.host, self.repository, self.state = Path(live), public_host, image_repository, Path(state)
+        self.settings = self.live / "data/lightsail.env"
+        self.current = self.state / "transaction.json"
+        self.last_release = self.state / "last-release.json"
+        self.lock_fd = lock_fd
+        self.log = None
+
+    # Helpers
+
+    def run(self, args, env=None, capture=False):
+        """Runs a command; its output goes to the log unless captured."""
+        # The command inherits the lock, so a Docker command still running after this process
+        # was killed keeps the next deploy out until it ends.
+        result = subprocess.run(args, cwd=self.live, env=env, text=True, timeout=600,
+                                pass_fds=(self.lock_fd,) if self.lock_fd is not None else (),
+                                stdout=subprocess.PIPE if capture else self.log, stderr=self.log)
+        if result.returncode != 0:
+            raise RuntimeError(f"{' '.join(args[:3])} failed.")
+        return (result.stdout or "").strip()
+
+    def compose(self, *args, image=None):
+        base = ["docker", "compose", "--project-name", "galaxy-mcp", "--env-file", "data/lightsail.env",
+                "-f", "deploy/lightsail.compose.json"]
+        # Variables from the shell override the settings file in Compose, so drop ours.
+        keys = set(re.findall(r"^([A-Za-z_][A-Za-z0-9_]*)=", self.settings.read_text(), re.MULTILINE))
+        env = {key: value for key, value in os.environ.items() if key not in keys}
+        if image:
+            env["GALAXY_MCP_IMAGE"] = image
+        return self.run(base + list(args), env=env, capture=args[0] == "ps")
+
+    def container(self, service):
+        ids = self.compose("ps", "--all", "-q", service).split()
+        if len(ids) != 1:
+            raise RuntimeError(f"Expected one {service} container.")
+        image, health = self.run(["docker", "inspect", "--format",
+                                  "{{.Image}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}", ids[0]],
+                                 capture=True).split()
+        return image, health
+
+    def public_checks(self):
+        for path, expected in [("/readyz", "200"), ("/mcp", "401"), ("/.well-known/oauth-authorization-server", "200")]:
+            code = self.run(["curl", "--silent", "--max-time", "15", "--output", os.devnull,
+                             "--write-out", "%{http_code}", f"https://{self.host}{path}"], capture=True)
+            if code != expected:
+                raise RuntimeError(f"Public check {path} failed.")
+
+    def image_setting(self, text):
+        values = re.findall(r"^GALAXY_MCP_IMAGE=(.*)$", text, re.MULTILINE)
+        fields = shlex.split(values[0]) if len(values) == 1 else []
+        if len(fields) != 1:
+            raise Refused("Expected exactly one GALAXY_MCP_IMAGE setting.")
+        return fields[0]
+
+    def backup_settings(self):
+        with tempfile.NamedTemporaryFile(mode="w", dir=self.settings.parent, prefix="lightsail.env.pre-release-",
+                                         delete=False) as backup:
+            backup.write(self.settings.read_text())
+            backup.flush()
+            os.fsync(backup.fileno())
+        return Path(backup.name).name
+
+    def save(self, record, **changes):
+        record.update(changes, updated=now())
+        write_private(self.current, json.dumps(record, indent=2) + "\n")
+
+    def load(self, path):
+        try:
+            return json.loads(path.read_text())
+        except FileNotFoundError:
+            return None
+
+    def activate(self, images, settings_image, record, step=""):
+        """Writes the image setting, then recreates the broker and mcp on images[service]."""
+        if not re.fullmatch(r"[A-Za-z0-9./:@_-]+", settings_image):
+            raise Refused("Unexpected image setting.")
+        text = self.settings.read_text()
+        write_private(self.settings, re.sub(r"^GALAXY_MCP_IMAGE=.*$", lambda _: f"GALAXY_MCP_IMAGE='{settings_image}'",
+                                            text, count=1, flags=re.MULTILINE))
+        self.save(record, phase=step + "settings")
+        for service in SERVICES:
+            self.compose("up", "-d", "--no-deps", "--wait", "--wait-timeout", "180", "--force-recreate", service,
+                         image=images[service])
+            self.save(record, phase=step + service)
+        for service in SERVICES:
+            image, health = self.container(service)
+            if image != images[service] or health != "healthy":
+                raise RuntimeError(f"{service} does not run the expected image, healthy.")
+        self.public_checks()
+
+    def unfinished(self):
+        record = self.load(self.current)
+        return record if record and record.get("outcome") not in TERMINAL else None
+
+    # Commands
+
+    def release(self, tag, digest):
+        if last := self.unfinished():
+            raise Refused(f"The last {last['action']} of {last['tag']} did not finish: run rollback {last['tag']}.")
+        text = self.settings.read_text()
+        previous = {"setting": self.image_setting(text)}
+        for service in SERVICES:
+            previous[service], health = self.container(service)
+            if health != "healthy":
+                raise Refused(f"{service} must be healthy before a release.")
+        reference = f"galaxy-mcp-service:{tag}" if digest == "local" else f"{self.repository}@{digest}"
+        if digest != "local":
+            self.run(["docker", "pull", reference])
+        labels = json.loads(self.run(["docker", "image", "inspect", "--format", "{{json .Config.Labels}}", reference],
+                                     capture=True)) or {}
+        if labels.get("org.opencontainers.image.version") != tag:
+            raise Refused(f"The image is not labelled as {tag}.")
+        if not re.fullmatch(r"[0-9a-f]{40}", labels.get("org.opencontainers.image.revision", "")):
+            raise Refused("The image has no commit label.")
+        needed, installed = labels.get(FORMAT_LABEL, ""), self.config_format()
+        if not needed.isdigit() or int(needed) > installed:
+            raise Refused(f"The image needs configuration format {needed or '?'}; this server has {installed}. "
+                          "Update the configuration first.")
+        target = self.run(["docker", "image", "inspect", "--format", "{{.Id}}", reference], capture=True)
+        if all(previous[service] == target for service in SERVICES):
+            raise Refused("That image already runs.")
+        self.public_checks()
+        if digest != "local":
+            self.run(["docker", "tag", reference, f"galaxy-mcp-service:{tag}"])  # Only to make listings readable.
+        record = {"action": "release", "tag": tag, "digest": digest, "setting": reference, "image": target,
+                  "revision": labels["org.opencontainers.image.revision"], "previous": previous, "started": now(),
+                  "last_before": self.load(self.last_release)}  # Put back if this release is undone unfinished.
+        self.save(record, phase="started")
+        self.save(record, backup=self.backup_settings(), phase="backup")
+        try:
+            self.activate({service: target for service in SERVICES}, reference, record)
+        except BaseException:
+            self.save(record, phase="restoring")
+            try:
+                write_private(self.settings, text)
+                self.activate(previous, previous["setting"], record, step="restore-")
+            except BaseException:
+                self.save(record, outcome="recovery-needed")
+                raise RuntimeError(f"The release failed and the previous images could not be restored. "
+                                   f"Fix the cause, then run rollback {tag}.") from None
+            self.save(record, outcome="restored")
+            raise RuntimeError("The release failed; the previous images run again and pass the checks.") from None
+        # The successful release first: if this run stops between the two writes, the release
+        # counts as unfinished, and rollback undoes it.
+        last = {key: value for key, value in record.items() if key != "last_before"}
+        write_private(self.last_release, json.dumps(dict(last, phase="done", outcome="released"), indent=2) + "\n")
+        self.save(record, phase="done", outcome="released")
+        note = self.prune(record)
+        return note + f"Released {tag} (commit {record['revision'][:12]}): broker and mcp run {target[:19]} and pass the checks."
+
+    def rollback(self, tag):
+        if current := self.unfinished():
+            # Finish what was interrupted: undo the release, or resume the rollback.
+            if current["tag"] != tag:
+                raise Refused(f"The {current['action']} of {current['tag']} did not finish: run rollback {current['tag']}.")
+            release = current["release"] if current["action"] == "rollback" else current
+        else:
+            release = self.load(self.last_release)
+            if not release or release["tag"] != tag:
+                raise Refused(f"{tag} is not the last successful release, or it is already rolled back.")
+        previous = release["previous"]
+        for service in SERVICES:
+            if subprocess.run(["docker", "image", "inspect", previous[service]], stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL).returncode != 0:
+                raise Refused(f"The image {service} ran before {tag} is no longer on this server.")
+        current_setting = self.image_setting(self.settings.read_text())
+        if current_setting not in (release["setting"], previous["setting"]):
+            raise Refused("GALAXY_MCP_IMAGE changed since the release; roll back by hand.")
+        rollback = {"action": "rollback", "tag": tag, "release": release, "started": now()}
+        self.save(rollback, backup=self.backup_settings(), phase="backup")
+        try:
+            # Only the image setting changes back; any other change made since the release stays.
+            self.activate(previous, previous["setting"], rollback)
+        except BaseException:
+            self.save(rollback, outcome="recovery-needed")
+            raise RuntimeError(f"The rollback stopped. Fix the cause, then run rollback {tag} again.") from None
+        self.save(rollback, phase="done", outcome="rolled-back")
+        if release.get("outcome") != "released":
+            # An unfinished release is undone: the last successful release is again the one before it.
+            if release.get("last_before"):
+                write_private(self.last_release, json.dumps(release["last_before"], indent=2) + "\n")
+            else:
+                self.last_release.unlink(missing_ok=True)
+        else:
+            self.last_release.unlink(missing_ok=True)  # The last successful release is undone: nothing is left to undo.
+        return f"Rolled back {tag}: broker and mcp run the images from before it and pass the checks."
+
+    def status(self, holder=None):
+        lines = [f"Deploy running: {holder}." if holder else "No deploy running."]
+        for service in SERVICES:
+            try:
+                image, health = self.container(service)
+                lines.append(f"{service}: {image[:19]} {health}")
+            except RuntimeError as error:
+                lines.append(f"{service}: {error}")
+        record = self.load(self.current)
+        if record:
+            outcome = record.get("outcome") or ("running" if holder else "interrupted")
+            lines.append(f"Last transaction: {record['action']} {record['tag']} started {record['started']}, "
+                         f"phase {record.get('phase')}, outcome {outcome}.")
+            if outcome in ("interrupted", "recovery-needed"):
+                lines.append(f"Releases are blocked until: rollback {record['tag']}.")
+        last = self.load(self.last_release)
+        if last:
+            lines.append(f"Last successful release: {last['tag']}; to undo it: rollback {last['tag']}.")
+        return "\n".join(lines)
+
+    # Upkeep after a release; failures here never fail the release.
+
+    def prune(self, record):
+        try:
+            keep = {record["image"], *record["previous"].values()}
+            containers = self.run(["docker", "ps", "--all", "--quiet"], capture=True).split()
+            used = set(self.run(["docker", "inspect", "--format", "{{.Image}}", *containers], capture=True).split()) if containers else set()
+            images = self.run(["docker", "image", "ls", "--no-trunc", "--format", "{{.ID}} {{.Repository}}:{{.Tag}}"],
+                              capture=True)
+            for line in images.splitlines():
+                image, name = line.split()
+                ours = name.startswith(self.repository + ":") or name.startswith("galaxy-mcp-service:release-")
+                if ours and image not in keep and image not in used:
+                    subprocess.run(["docker", "image", "rm", "--force", image], stdout=self.log, stderr=self.log)
+            backups = sorted(self.settings.parent.glob("lightsail.env.pre-release-*"), key=lambda path: path.stat().st_mtime)
+            for backup in backups[:-5]:
+                if backup.name != record.get("backup"):
+                    backup.unlink()
+        except Exception:  # noqa: BLE001 - upkeep is best effort
+            return "Removing old images or settings backups failed; the release is not affected.\n"
+        return ""
+
+    def config_format(self):
+        try:
+            return int((self.live / "deploy/CONFIG_FORMAT").read_text().strip())
+        except FileNotFoundError:
+            return 1
+
+
+def write_private(path, content):
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, prefix=f".{path.name}.", delete=False) as temporary:
+        temporary.write(content)
+        temporary.flush()
+        os.fsync(temporary.fileno())
+    os.chmod(temporary.name, 0o600)
+    os.replace(temporary.name, path)
+
+
+def now():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parse(args):
+    """Returns the command and its arguments, or raises Refused."""
+    match args:
+        case ["release", tag, digest] if TAG.fullmatch(tag) and (DIGEST.fullmatch(digest) or digest == "local"):
+            return "release", [tag, digest]
+        case ["rollback", tag] if TAG.fullmatch(tag):
+            return "rollback", [tag]
+        case ["status"]:
+            return "status", []
+    raise Refused(__doc__.split("\n\n")[1])
+
+
+def read_conf(path=CONF):
+    conf = dict(line.split("=", 1) for line in path.read_text().splitlines() if "=" in line and not line.startswith("#"))
+    if not Path(conf["LIVE_DIR"]).is_absolute() or not re.fullmatch(r"[A-Za-z0-9.-]+", conf["PUBLIC_HOST"]) \
+            or not re.fullmatch(r"[a-z0-9.:/_-]+", conf["IMAGE_REPOSITORY"]):
+        raise Refused(f"{path} is not valid.")
+    return conf
+
+
+def main(args):
+    command, arguments = parse(args)
+    if os.geteuid() != 0:
+        raise Refused("Run as root.")
+    conf = read_conf()
+    STATE.mkdir(mode=0o700, exist_ok=True)
+    lock = open(STATE / "lock", "a+")
+    deploy = Deploy(conf["LIVE_DIR"], conf["PUBLIC_HOST"], conf["IMAGE_REPOSITORY"], lock_fd=lock.fileno())
+    if command == "status":
+        holder = None
+        try:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            fcntl.flock(lock, fcntl.LOCK_UN)
+        except BlockingIOError:
+            lock.seek(0)
+            holder = lock.read().strip() or "a manual change"
+        deploy.log = subprocess.DEVNULL
+        return deploy.status(holder)
+    # The lock comes first and is held until this process and the Docker commands it started have
+    # ended; the kernel then drops it. A lock file that names a process but is not locked belongs
+    # to a deploy that was killed.
+    for attempt in range(10):
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except BlockingIOError:
+            if attempt == 9:
+                lock.seek(0)
+                raise Refused(f"Another deploy runs ({lock.read().strip() or 'a manual change'}).") from None
+            time.sleep(0.5)
+    lock.truncate(0)
+    lock.write(f"pid {os.getpid()}, {command} {' '.join(arguments)}, since {now()}\n")
+    lock.flush()
+    # Once started, a deploy runs to its end: a cancelled workflow or a closed terminal must not
+    # stop it halfway. Every Docker call has a time limit. Only SIGKILL stops it; rollback then
+    # finishes the work.
+    for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGPIPE):
+        signal.signal(signum, signal.SIG_IGN)
+    log_path = STATE / "deploy.log"
+    if log_path.exists() and log_path.stat().st_size > 5_000_000:
+        log_path.replace(log_path.with_suffix(".log.1"))
+    with open(log_path, "a") as log:
+        os.chmod(log.name, 0o600)
+        deploy.log = log
+        log.write(f"--- {now()} {command} {' '.join(arguments)}\n")
+        log.flush()
+        return getattr(deploy, command)(*arguments)
+
+
+def say(message, stream=sys.stdout):
+    try:
+        print(message, file=stream, flush=True)
+    except OSError:  # The caller went away.
+        pass
+
+
+if __name__ == "__main__":
+    try:
+        say(main(sys.argv[1:]))
+    except Refused as error:
+        say(f"Refused: {error}", sys.stderr)
+        sys.exit(2)
+    except RuntimeError as error:
+        say(str(error), sys.stderr)
+        sys.exit(1)
+    except BaseException as error:  # noqa: BLE001 - never print subprocess output or settings
+        say(f"Failed ({type(error).__name__}); see /var/lib/galaxy-mcp-deploy/deploy.log.", sys.stderr)
+        sys.exit(1)
