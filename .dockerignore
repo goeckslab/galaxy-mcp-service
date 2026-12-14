@@ -2,6 +2,7 @@
 **/node_modules
 .pnpm-store
 .venv
+.venv-ansible
 formal_spec
 **/dist
 **/._*
