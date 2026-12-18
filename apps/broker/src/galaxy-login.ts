@@ -119,7 +119,8 @@ export function createGalaxyLogins(
   return {
     has: (instance: string) => sites.has(instance),
     /**
-     * Keycloak (26.1 and later, see its upgrade notes) ends a login session whose first request asks for offline_access,
+     * Keycloak 26.1 and later end a login session whose first request asks for offline_access
+     * (https://www.keycloak.org/docs/latest/upgrading/#migrating-to-26-1-0),
      * so the browser would have to sign in again to link the account on the Galaxy site. Such sites take two steps: an
      * interactive sign-in that only opens the session (response_type=none), then a silent one with offline_access.
      */
