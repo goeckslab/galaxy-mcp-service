@@ -474,7 +474,8 @@ export async function createBroker(config: BrokerConfig) {
       signedIn: { instance: string; baseUrl: string; login: LoginTokens }[];
       users: Record<string, string>;
       remaining: string[];
-      step: "authorize" | "returned";
+      /** "session" is the interactive sign-in of a two-step site, "authorize" the one whose code is exchanged. */
+      step: "session" | "authorize" | "returned";
       verifier?: string;
     };
     const continuePage = (target: string, text: string) => {
@@ -515,15 +516,20 @@ export async function createBroker(config: BrokerConfig) {
       }
       return user.id;
     };
-    /** Sends the browser to the next site's login provider, keeping the connection in progress for ten minutes. */
-    const signInNext = async (pending: Omit<SignIn, "step" | "verifier">) => {
+    /** The provider URL for the next site's sign-in, keeping the connection in progress for ten minutes. */
+    const authorize = async (pending: Omit<SignIn, "step" | "verifier">, step?: "session" | "silent") => {
       const state = randomBytes(32).toString("base64url");
       const verifier = randomBytes(32).toString("base64url");
-      const instance = pending.remaining[0]!;
-      const target = await logins.authorizationUrl(instance, {
-        state, redirectUri: loginCallback, challenge: createHash("sha256").update(verifier).digest("base64url"),
+      const target = await logins.authorizationUrl(pending.remaining[0]!, {
+        state, redirectUri: loginCallback, challenge: createHash("sha256").update(verifier).digest("base64url"), ...(step ? { step } : {}),
       });
-      await signInStore.upsert(state, { ...pending, step: "authorize", verifier }, 600);
+      await signInStore.upsert(state, { ...pending, step: step === "session" ? "session" : "authorize", verifier }, 600);
+      return target;
+    };
+    /** Sends the browser to the next site's login provider. */
+    const signInNext = async (pending: Omit<SignIn, "step" | "verifier">) => {
+      const instance = pending.remaining[0]!;
+      const target = await authorize(pending, logins.offline(instance) ? "session" : undefined);
       continuePage(target, `Signing in to ${new URL(instances.get(instance)!).host}…`);
     };
     const managementCsp = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
@@ -737,7 +743,7 @@ export async function createBroker(config: BrokerConfig) {
         const params = new URLSearchParams(ctx.querystring);
         const state = params.get("state") || "";
         const pending = await signInStore.find(state) as (SignIn & { consumed?: number }) | undefined;
-        if (!pending || pending.consumed || pending.step !== "authorize" || !pending.verifier) throw new errors.InvalidRequest("Invalid sign-in.");
+        if (!pending || pending.consumed || !["session", "authorize"].includes(pending.step) || !pending.verifier) throw new errors.InvalidRequest("Invalid sign-in.");
         // Each provider response is used once, whatever happens next.
         await signInStore.consume(state);
         if (pending.manage) manage = pending.manage;
@@ -745,10 +751,18 @@ export async function createBroker(config: BrokerConfig) {
         const instance = pending.remaining[0]!;
         const baseUrl = instances.get(instance)!;
         const code = params.get("code");
-        if (!code || params.get("error")) {
+        if (params.get("error") || !(code || pending.step === "session")) {
           throw new ConnectionProblem(`Signing in to ${new URL(baseUrl).host} was not completed. Go back to try again.`);
         }
-        const login = await logins.exchange(instance, { code, verifier: pending.verifier, redirectUri: loginCallback });
+        if (pending.step === "session") {
+          // The provider session is open. The silent sign-in that follows asks for offline access.
+          const progress = { uid: pending.uid, ...(pending.manage ? { manage: pending.manage } : {}), apiKeys: pending.apiKeys,
+            signedIn: pending.signedIn, users: pending.users, remaining: pending.remaining };
+          ctx.status = 303;
+          ctx.redirect(await authorize(progress, "silent"));
+          return;
+        }
+        const login = await logins.exchange(instance, { code: code!, verifier: pending.verifier, redirectUri: loginCallback });
         const user = await galaxyUser(baseUrl, { authorization: `Bearer ${login.accessToken}` });
         const next: SignIn = { uid: pending.uid, apiKeys: pending.apiKeys, step: "returned", remaining: pending.remaining.slice(1),
           signedIn: [...pending.signedIn, { instance, baseUrl, login }], users: { ...pending.users, [instance]: user } };

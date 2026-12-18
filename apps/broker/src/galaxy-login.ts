@@ -115,15 +115,24 @@ export function createGalaxyLogins(
     const parsed = tokenSchema.parse(body);
     return { accessToken: parsed.access_token, refreshToken: parsed.refresh_token, expiresAt: Date.now() + parsed.expires_in * 1000 };
   }
+  const offline = (instance: string) => (sites.get(instance)?.scope ?? "").split(" ").includes("offline_access");
   return {
     has: (instance: string) => sites.has(instance),
-    async authorizationUrl(instance: string, values: { state: string; challenge: string; redirectUri: string }) {
+    /**
+     * Keycloak (26.1 and later, see its upgrade notes) ends a login session whose first request asks for offline_access,
+     * so the browser would have to sign in again to link the account on the Galaxy site. Such sites take two steps: an
+     * interactive sign-in that only opens the session (response_type=none), then a silent one with offline_access.
+     */
+    offline,
+    async authorizationUrl(instance: string, values: { state: string; challenge: string; redirectUri: string; step?: "session" | "silent" }) {
       const site = sites.get(instance)!;
       const url = new URL((await discover(instance)).authorization_endpoint);
+      const scopes = (site.scope ?? "").split(" ").filter((scope) => scope && !(values.step === "session" && scope === "offline_access"));
       url.search = new URLSearchParams({
-        response_type: "code", client_id: site.client_id, redirect_uri: values.redirectUri,
-        scope: ["openid", ...(site.scope ? [site.scope] : [])].join(" "),
+        response_type: values.step === "session" ? "none" : "code", client_id: site.client_id, redirect_uri: values.redirectUri,
+        scope: ["openid", ...scopes].join(" "),
         state: values.state, code_challenge: values.challenge, code_challenge_method: "S256",
+        ...(values.step === "silent" ? { prompt: "none" } : {}),
       }).toString();
       return url.href;
     },

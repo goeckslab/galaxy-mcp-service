@@ -1015,7 +1015,7 @@ describe("durable Galaxy credential broker", () => {
   it("signs in to a site through its login provider, refreshes the token once for concurrent requests, and drops the site when the sign-in ends", async () => {
     // A login provider like auth.usegalaxy.org: PKCE codes, and refresh tokens it accepts only once.
     const provider = { codes: new Map<string, { challenge: string; user: string | null }>(), refresh: new Map<string, string | null>(),
-      refreshes: 0, ended: false, nextUser: "signin-user" as string | null, count: 0 };
+      refreshes: 0, ended: false, nextUser: "signin-user" as string | null, count: 0, authorizations: [] as { responseType: string; scope: string; prompt: string | null }[] };
     const clientSecret = "fixture-signin-client-secret";
     const realm = () => `${address(idp)}/realms/galaxy-test`;
     const issue = (user: string | null) => {
@@ -1034,9 +1034,16 @@ describe("durable Galaxy credential broker", () => {
         expect(url.searchParams.get("client_id")).toBe("galaxy-mcp");
         expect(url.searchParams.get("redirect_uri")).toBe(`${config.issuer}/interaction/keycloak/callback`);
         expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+        const responseType = url.searchParams.get("response_type")!;
+        provider.authorizations.push({ responseType, scope: url.searchParams.get("scope")!, prompt: url.searchParams.get("prompt") });
+        const state = `state=${encodeURIComponent(url.searchParams.get("state")!)}`;
+        if (responseType === "none") {
+          res.writeHead(302, { location: `${url.searchParams.get("redirect_uri")}?${state}` }).end();
+          return;
+        }
         const code = randomBytes(8).toString("hex");
         provider.codes.set(code, { challenge: url.searchParams.get("code_challenge")!, user: provider.nextUser });
-        res.writeHead(302, { location: `${url.searchParams.get("redirect_uri")}?code=${code}&state=${encodeURIComponent(url.searchParams.get("state")!)}` }).end();
+        res.writeHead(302, { location: `${url.searchParams.get("redirect_uri")}?code=${code}&${state}` }).end();
       } else if (url.pathname === "/realms/galaxy-test/token" && req.method === "POST") {
         expect(req.headers.authorization).toBe(`Basic ${Buffer.from(`galaxy-mcp:${clientSecret}`).toString("base64")}`);
         let body = "";
@@ -1061,8 +1068,23 @@ describe("durable Galaxy credential broker", () => {
     });
     idp.listen(0, "127.0.0.1"); await once(idp, "listening");
     const signInConfig: BrokerConfig = { ...config, instances: { ...config.instances, test: `${address(galaxy)}/signin` },
-      galaxyLogins: { test: { issuer: realm(), client_id: "galaxy-mcp", client_secret: clientSecret } } };
+      galaxyLogins: { test: { issuer: realm(), client_id: "galaxy-mcp", client_secret: clientSecret, scope: "offline_access" } } };
     await broker.close(); broker = await createBroker(signInConfig); handler = broker.callback;
+    /**
+     * Follows the provider's interactive sign-in, which opens its session without offline access, and the silent one that
+     * asks for it; returns the broker callback carrying the code that is exchanged.
+     */
+    const providerReturn = async (target: string, browser: Browser) => {
+      await database.query("DELETE FROM galaxy_broker_limits"); // this test signs in more often than the per-address limit allows
+      const before = provider.authorizations.length;
+      const opened = await browser.request((await fetch(target, { redirect: "manual" })).headers.get("location")!);
+      expect(opened.status).toBe(303);
+      const back = (await fetch(opened.headers.get("location")!, { redirect: "manual" })).headers.get("location")!;
+      const [interactive, silent] = provider.authorizations.slice(before);
+      expect(interactive).toEqual({ responseType: "none", scope: "openid", prompt: null });
+      expect(silent).toEqual({ responseType: "code", scope: "openid offline_access", prompt: "none" });
+      return back;
+    };
     /** Connects with the given fields, following the provider's login page; returns the response back at the broker. */
     const connect = async (fields: Record<string, string>, browser = new Browser()) => {
       const auth = await authorization("client-a", {}, browser);
@@ -1075,8 +1097,7 @@ describe("durable Galaxy credential broker", () => {
       // The provider is reached by navigation, not by redirecting a form submission past form-action.
       const target = /http-equiv="refresh" content="0;url=([^"]+)"/.exec(html)![1]!.replaceAll("&amp;", "&");
       expect(target.startsWith(`${realm()}/auth?`)).toBe(true);
-      const login = await fetch(target, { redirect: "manual" });
-      return { auth, back: login.headers.get("location")! };
+      return { auth, back: await providerReturn(target, auth.browser) };
     };
     try {
       const form = await authorization();
@@ -1150,7 +1171,7 @@ describe("durable Galaxy credential broker", () => {
       const renewSave = /action="\/connections\/save"><input type="hidden" name="action_token" value="([^"]+)"/.exec(renewForm)![1]!;
       const toProvider = await managementPost("save", { action_token: renewSave, consent: "yes", "login.test": "yes" }, renewing);
       const renewAt = /http-equiv="refresh" content="0;url=([^"]+)"/.exec(await toProvider.text())![1]!.replaceAll("&amp;", "&");
-      const renewed2 = await renewing.request((await fetch(renewAt, { redirect: "manual" })).headers.get("location")!);
+      const renewed2 = await renewing.request(await providerReturn(renewAt, renewing));
       expect(await renewed2.text()).toContain("test updated.");
       const restored = await (await introspect(renewed.access_token)).json() as { galaxy_connections: Array<{ instance: string }> };
       expect(restored.galaxy_connections.map(value => value.instance)).toEqual(["test", "us"]);
@@ -1199,7 +1220,7 @@ describe("durable Galaxy credential broker", () => {
       expect(leaving.status).toBe(200);
       const providerUrl = /http-equiv="refresh" content="0;url=([^"]+)"/.exec(await leaving.text())![1]!.replaceAll("&amp;", "&");
       expect(providerUrl.startsWith(`${realm()}/auth?`)).toBe(true);
-      const returning = (await fetch(providerUrl, { redirect: "manual" })).headers.get("location")!;
+      const returning = await providerReturn(providerUrl, managing);
       const finished = await managing.request(returning);
       expect(finished.status).toBe(200);
       const finishedPage = await finished.text();
@@ -1213,7 +1234,6 @@ describe("durable Galaxy credential broker", () => {
       expect((await managing.request(returning)).status).toBe(400);
 
       // When the only site's sign-in ends, the grant stays active so the user can sign in again from management.
-      await database.query("DELETE FROM galaxy_broker_limits"); // this test alone reaches the per-address limit
       const only = await connect({ "login.test": "yes" });
       const onlyBack = await only.auth.browser.request(only.back);
       expect(onlyBack.status).toBe(303);
