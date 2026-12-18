@@ -676,6 +676,7 @@ describe("durable Galaxy credential broker", () => {
     // A key Galaxy refuses saves nothing and offers a way back.
     const refused = await managementPost("save", { action_token: save, consent: "yes", "api_key.eu": "wrong-key" });
     expect(refused.status).toBe(400);
+    expect(refused.headers.get("referrer-policy")).toBe("same-origin");
     const refusal = await refused.text();
     expect(refusal).toContain("API key not accepted");
     expect(refusal).not.toContain("wrong-key");

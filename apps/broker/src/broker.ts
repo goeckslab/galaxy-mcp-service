@@ -533,6 +533,13 @@ export async function createBroker(config: BrokerConfig) {
       continuePage(target, `Signing in to ${new URL(instances.get(instance)!).host}…`);
     };
     const managementCsp = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+    const problem = (error: unknown, fallback: string, back?: string | { token: string }) => {
+      ctx.status = 400;
+      ctx.type = "html";
+      // A way back to the management page is a form POST, which needs a non-null Origin.
+      if (back && typeof back !== "string") ctx.set("Referrer-Policy", "same-origin");
+      ctx.body = problemPage(error, fallback, back);
+    };
     const managementError = () => {
       ctx.status = 400;
       ctx.type = "html";
@@ -727,9 +734,7 @@ export async function createBroker(config: BrokerConfig) {
         else await applyChanges(target, apiKeys);
       } catch (error) {
         if (!back) { managementError(); return; }
-        ctx.status = 400;
-        ctx.type = "html";
-        ctx.body = problemPage(error, "The change was not saved. Go back to try again.", back);
+        problem(error, "The change was not saved. Go back to try again.", back);
       }
       return;
     }
@@ -779,10 +784,8 @@ export async function createBroker(config: BrokerConfig) {
         ctx.status = 303;
         ctx.redirect(`${issuer.origin}/interaction/${encodeURIComponent(pending.uid)}/galaxy-login?state=${resume}`);
       } catch (error) {
-        ctx.status = 400;
-        ctx.type = "html";
         const returnTo = manage ? { token: await actionToken({ ...manage, operation: "view" }) } : back;
-        ctx.body = problemPage(error, returnTo ? "Signing in was not completed. Go back to try again." : "Signing in was not completed. Start connecting again from your AI app.", returnTo);
+        problem(error, returnTo ? "Signing in was not completed. Go back to try again." : "Signing in was not completed. Start connecting again from your AI app.", returnTo);
       }
       return;
     }
