@@ -497,8 +497,9 @@ export async function createBroker(config: BrokerConfig) {
           throw new ConnectionProblem(
             `Your sign-in worked, but it is not linked to an account on ${host} yet. You only need to do this once.`,
             `Link your ${host} account`, { href: `${baseUrl}/authnz/keycloak/login?redirect=true`, text: `Link on ${host}` }, [
-              `Link on ${host} opens it in a new tab. If it asks, log in with your password, or accept its terms if you are new.`,
-              "Then come back to this tab and use the Back button below to try again.",
+              `Log in to ${host} in this browser first, the way you usually do, unless you already are.`,
+              `Then use Link on ${host}. It opens in a new tab and links your account; if you are new to ${host}, accept its terms there.`,
+              "Come back to this tab and use the Back button below to try again.",
             ]);
         }
         throw new errors.InvalidRequest("Galaxy identity could not be verified.");
