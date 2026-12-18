@@ -1081,7 +1081,7 @@ describe("durable Galaxy credential broker", () => {
     try {
       const form = await authorization();
       expect(form.html).not.toContain('name="method.us"');
-      expect(form.html).toContain(`Never used Keycloak on ${new URL(signInConfig.instances.test!).host}? <a href="${signInConfig.instances.test}/login/start"`);
+      expect(form.html).toContain(`First time signing in to ${new URL(signInConfig.instances.test!).host} this way? <a href="${signInConfig.instances.test}/authnz/keycloak/login?redirect=true"`);
       // Ticking the site opens it with signing in chosen; the API key is the other choice.
       expect(form.html).toMatch(/name="site\.test" value="yes">[^]*name="method\.test" value="login" checked>[^]*name="method\.test" value="key"><span>Use an API key instead<\/span>[^]*name="api_key\.test"/);
       expect(form.html).toContain(`href="${config.instances.us}/user/api_key"`);
@@ -1164,9 +1164,8 @@ describe("durable Galaxy credential broker", () => {
       expect(refused.status).toBe(400);
       expect(refused.headers.get("content-type")).toContain("text/html");
       const refusal = await refused.text();
-      expect(refusal).toContain("has not seen this account yet.");
-      expect(refusal).toContain("<ol><li>Open 127.0.0.1:");
-      expect(refusal).toContain(`href="${signInConfig.instances.test}/login/start"`);
+      expect(refusal).toContain("it is not linked to an account on 127.0.0.1:");
+      expect(refusal).toContain(`href="${signInConfig.instances.test}/authnz/keycloak/login?redirect=true"`);
       // The same browser can go back to the form and try again while the interaction lasts.
       const backTo = /<a class="button secondary" href="([^"]+)">Back to Connect Galaxy<\/a>/.exec(refusal)![1]!;
       const again = await unlinked.auth.browser.request(new URL(backTo, config.issuer).href);
@@ -1194,7 +1193,7 @@ describe("durable Galaxy credential broker", () => {
       const managing = new Browser();
       const addForm = await (await managementPost("action", { action_token: buttonToken(await managementPage(plain.access_token, managing), "Add a Galaxy site")! }, managing)).text();
       expect(addForm).toContain('name="method.test"');
-      expect(addForm).toContain("Never used Keycloak on");
+      expect(addForm).toContain("First time signing in to");
       const addSave = /action="\/connections\/save"><input type="hidden" name="action_token" value="([^"]+)"/.exec(addForm)![1]!;
       const leaving = await managementPost("save", { action_token: addSave, consent: "yes", "login.test": "yes" }, managing);
       expect(leaving.status).toBe(200);

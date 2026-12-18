@@ -256,7 +256,7 @@ export async function createBroker(config: BrokerConfig) {
       <a class="help" href="${escape(url)}/user/api_key" target="_blank" rel="noopener noreferrer">Find your API key on ${host}</a></div>`;
     const choice = logins.has(name)
       ? `<label class="option"><input type="radio" name="method.${escape(name)}" value="login" checked><span>Sign in with your ${host} account</span></label>
-        <p class="hint first">Never used Keycloak on ${host}? <a href="${escape(url)}/login/start" target="_blank" rel="noopener noreferrer">Log in there with Keycloak</a> once first, then come back here.</p>
+        <p class="hint first">First time signing in to ${host} this way? <a href="${escape(url)}/authnz/keycloak/login?redirect=true" target="_blank" rel="noopener noreferrer">Link your account there</a> once, then come back here.</p>
         <label class="option"><input type="radio" name="method.${escape(name)}" value="key"><span>Use an API key instead</span></label>${key}`
       : key;
     const pick = fixed
@@ -494,11 +494,10 @@ export async function createBroker(config: BrokerConfig) {
         if (/at least once/i.test(message)) {
           const host = new URL(baseUrl).host;
           throw new ConnectionProblem(
-            `Your Keycloak sign-in worked, but ${host} has not seen this account yet. Galaxy accepts the sign-in only after you have used it on ${host} once.`,
-            `Log in to ${host} once`, { href: `${baseUrl}/login/start`, text: `Open ${host}` }, [
-              `Open ${host} and choose Keycloak on its login page. A new Galaxy account is created if you do not have one.`,
-              `If you already have a ${host} account with a password, log in with it instead, then link Keycloak under User → Preferences → Manage Third-Party Identities.`,
-              "Come back to this tab and use the Back button below to try again.",
+            `Your sign-in worked, but it is not linked to an account on ${host} yet. You only need to do this once.`,
+            `Link your ${host} account`, { href: `${baseUrl}/authnz/keycloak/login?redirect=true`, text: `Link on ${host}` }, [
+              `Link on ${host} opens it in a new tab. If it asks, log in with your password, or accept its terms if you are new.`,
+              "Then come back to this tab and use the Back button below to try again.",
             ]);
         }
         throw new errors.InvalidRequest("Galaxy identity could not be verified.");

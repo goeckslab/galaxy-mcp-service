@@ -112,7 +112,7 @@ For a site whose Galaxy accepts bearer tokens from an OpenID provider, `BROKER_G
 - The client is a confidential client of that provider with PKCE and redirect URI `https://<broker host>/interaction/keycloak/callback`.
 - Its tokens must carry the audience and scope the site's Galaxy accepts; at auth.usegalaxy.org, list the client in the realm's `api_clients`. Optional `scope` is requested in addition to `openid`.
 - Set it only on the main broker; the legacy broker leaves it empty.
-- Galaxy accepts a sign-in only for an account that has logged in to that site with the same provider before.
+- Galaxy accepts a sign-in only for an account linked to that provider. Users who are not linked yet get a button to the site's `/authnz/keycloak/login` to link once, so the site must name the provider `keycloak`.
 
 ## Connections and revocation
 
