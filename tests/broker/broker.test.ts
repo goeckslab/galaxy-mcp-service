@@ -1186,7 +1186,7 @@ describe("durable Galaxy credential broker", () => {
       expect(refused.status).toBe(400);
       expect(refused.headers.get("content-type")).toContain("text/html");
       const refusal = await refused.text();
-      expect(refusal).toContain("isn&#39;t linked yet. Link it once, then continue.");
+      expect(refusal).toContain("to link it in a new tab, then come back to this tab and click “I&#39;ve linked it, continue”.");
       expect(refusal).toContain(`href="${signInConfig.instances.test}/authnz/keycloak/login?redirect=true"`);
       expect(refusal).toContain("If the site asks you to log in, log in, then click its");
       // The same browser can go back to the form and try again while the interaction lasts.
@@ -1201,7 +1201,7 @@ describe("durable Galaxy credential broker", () => {
       const notYet = await continueLinked(retryState(refusal));
       expect(notYet.status).toBe(400);
       const notYetText = await notYet.text();
-      expect(notYetText).toContain("isn&#39;t linked yet. Link it once, then continue.");
+      expect(notYetText).toContain("to link it in a new tab, then come back to this tab and click “I&#39;ve linked it, continue”.");
       // Each kept sign-in continues once.
       const replayed = await (await continueLinked(retryState(refusal))).text();
       expect(replayed).toContain("Start connecting again from your AI app.");

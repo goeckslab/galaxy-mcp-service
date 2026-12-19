@@ -759,7 +759,7 @@ export async function createBroker(config: BrokerConfig) {
           await signInStore.upsert(retry, { ...pending, step: "linking", login }, 600);
           const host = new URL(baseUrl).host;
           throw new ConnectionProblem(
-            `You're signed in, but your Galaxy account on ${host} isn't linked yet. Link it once, then continue.`,
+            `You're signed in, but your Galaxy account on ${host} isn't linked yet. Click “Link on ${host}” to link it in a new tab, then come back to this tab and click “I've linked it, continue”.`,
             `Link your ${host} account`, { href: `${baseUrl}/authnz/keycloak/login?redirect=true`, text: `Link on ${host}` }, [],
             "If the site asks you to log in, log in, then click its “Sign in with Keycloak” or “Sign in with Galaxy SSO” button.");
         }
