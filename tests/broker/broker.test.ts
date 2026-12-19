@@ -1069,7 +1069,7 @@ describe("durable Galaxy credential broker", () => {
     });
     idp.listen(0, "127.0.0.1"); await once(idp, "listening");
     const signInConfig: BrokerConfig = { ...config, instances: { ...config.instances, test: `${address(galaxy)}/signin` },
-      galaxyLogins: { test: { issuer: realm(), client_id: "galaxy-mcp", client_secret: clientSecret, scope: "offline_access" } } };
+      galaxyLogins: { test: { issuer: realm(), client_id: "galaxy-mcp", client_secret: clientSecret, scope: "offline_access", sign_in_button: "Sign in with Galaxy SSO" } } };
     await broker.close(); broker = await createBroker(signInConfig); handler = broker.callback;
     /**
      * Follows the provider's interactive sign-in, which opens its session without offline access, and the silent one that
@@ -1186,11 +1186,11 @@ describe("durable Galaxy credential broker", () => {
       expect(refused.status).toBe(400);
       expect(refused.headers.get("content-type")).toContain("text/html");
       const refusal = await refused.text();
-      expect(refusal).toContain("to link it in a new tab, then come back to this tab and click “I&#39;ve linked it, continue”.");
+      expect(refusal).toContain("A one-time step before you can connect.");
       expect(refusal).toContain(`href="${signInConfig.instances.test}/authnz/keycloak/login?redirect=true"`);
-      expect(refusal).toContain("If the site asks you to log in, log in, then click its");
+      expect(refusal).toContain("If asked to log in, log in, then click “Sign in with Galaxy SSO”.");
       // The same browser can go back to the form and try again while the interaction lasts.
-      const backTo = /<a class="button secondary" href="([^"]+)">Back to Connect Galaxy<\/a>/.exec(refusal)![1]!;
+      const backTo = /<a href="([^"]+)">Back to Connect Galaxy<\/a>/.exec(refusal)![1]!;
       const again = await unlinked.auth.browser.request(new URL(backTo, config.issuer).href);
       expect(again.status).toBe(200);
       expect(await again.text()).toContain('name="method.test"');
@@ -1201,7 +1201,7 @@ describe("durable Galaxy credential broker", () => {
       const notYet = await continueLinked(retryState(refusal));
       expect(notYet.status).toBe(400);
       const notYetText = await notYet.text();
-      expect(notYetText).toContain("to link it in a new tab, then come back to this tab and click “I&#39;ve linked it, continue”.");
+      expect(notYetText).toContain("I've linked it, continue");
       // Each kept sign-in continues once.
       const replayed = await (await continueLinked(retryState(refusal))).text();
       expect(replayed).toContain("Start connecting again from your AI app.");

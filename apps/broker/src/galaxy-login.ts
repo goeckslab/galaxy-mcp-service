@@ -7,6 +7,8 @@ export interface GalaxyLoginConfig {
   client_secret: string;
   /** Requested in addition to openid. */
   scope?: string | undefined;
+  /** The label of the provider's button on the Galaxy site's login page, used to explain linking. */
+  sign_in_button?: string | undefined;
 }
 
 export interface LoginTokens {
@@ -24,6 +26,7 @@ const configSchema = z.record(z.string(), z.object({
   client_id: z.string().min(1).max(256),
   client_secret: z.string().min(16).max(4096),
   scope: z.string().regex(/^[\x21\x23-\x5b\x5d-\x7e]+( [\x21\x23-\x5b\x5d-\x7e]+)*$/).optional(),
+  sign_in_button: z.string().min(1).max(64).optional(),
 }).strict());
 
 const discoverySchema = z.object({
@@ -118,6 +121,7 @@ export function createGalaxyLogins(
   const offline = (instance: string) => (sites.get(instance)?.scope ?? "").split(" ").includes("offline_access");
   return {
     has: (instance: string) => sites.has(instance),
+    signInButton: (instance: string) => sites.get(instance)?.sign_in_button ?? "Sign in with Keycloak",
     /**
      * Keycloak 26.1 and later end a login session whose first request asks for offline_access
      * (https://www.keycloak.org/docs/latest/upgrading/#migrating-to-26-1-0),
