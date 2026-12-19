@@ -107,9 +107,7 @@ async function readForm(req: IncomingMessage, allowed: ReadonlySet<string>) {
 /** A connection failure the person connecting can act on; its message is shown to them. */
 class ConnectionProblem extends Error {
   constructor(message: string, readonly title = "Galaxy is not connected yet",
-    readonly action?: { href: string; text: string }, readonly steps: (string | { text: string; cases: string[] })[] = [],
-    /** A paragraph before the steps; links open in a new tab. */
-    readonly note?: (string | { href: string; text: string })[]) {
+    readonly action?: { href: string; text: string }, readonly steps: string[] = [], readonly note?: string) {
     super(message);
   }
 }
@@ -129,7 +127,7 @@ const baseStyle = [
     + "--danger:#f87171;--danger-line:#7f1d1d;--danger-hover:#2a1215;--warn:#fbbf24;--ok:#4ade80;--ok-line:#14532d;--ok-bg:#0b2414}}",
   "*{box-sizing:border-box}body{margin:0;padding:48px 16px;background:var(--bg);color:var(--fg);font:15px/1.5 -apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,\"Helvetica Neue\",Arial,sans-serif;-webkit-font-smoothing:antialiased}",
   "h1{margin:0 0 8px;font-size:22px;line-height:1.3;font-weight:600;letter-spacing:-.01em}h2{margin:0;font-size:16px;line-height:1.4;font-weight:600}",
-  "p{margin:0 0 16px}ol{margin:0 0 16px;padding-left:20px}ol ul{margin:4px 0;padding-left:20px}li{margin:4px 0}.small{font-size:13px;color:var(--muted)}",
+  "p{margin:0 0 16px}ol{margin:0 0 16px;padding-left:20px}li{margin:4px 0}.small{font-size:13px;color:var(--muted)}",
   "a{color:inherit;text-decoration:underline;text-decoration-color:var(--strong);text-underline-offset:2px}a:hover{text-decoration-color:currentColor}",
   ".button,button{display:block;width:100%;height:40px;margin-top:8px;padding:0 16px;border:1px solid var(--fg);border-radius:8px;background:var(--fg);color:var(--on-fg);font:inherit;font-weight:500;line-height:38px;text-align:center;text-decoration:none;cursor:pointer}",
   ".button.secondary,button.secondary,button[value=cancel]{background:var(--card);color:var(--fg);border-color:var(--strong)}",
@@ -169,10 +167,8 @@ function problemPage(problem: unknown, fallback: string, back?: string | { token
     : { title: "Galaxy is not connected yet", message: fallback, action: undefined, steps: [], note: undefined };
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)}</title><style>${cardStyle}</style>`
     + `<main><h1>${escape(title)}</h1><p>${escape(message)}</p>`
-    + (note ? `<p>${note.map(part => typeof part === "string" ? escape(part)
-      : `<a href="${escape(part.href)}" target="_blank" rel="noopener noreferrer">${escape(part.text)}</a>`).join("")}</p>` : "")
-    + (steps.length ? `<ol>${steps.map(step => `<li>${typeof step === "string" ? escape(step)
-      : `${escape(step.text)}<ul>${step.cases.map(item => `<li>${escape(item)}</li>`).join("")}</ul>`}</li>`).join("")}</ol>` : "")
+    + (note ? `<p>${escape(note)}</p>` : "")
+    + (steps.length ? `<ol>${steps.map(step => `<li>${escape(step)}</li>`).join("")}</ol>` : "")
     + (action ? `<a class="button" href="${escape(action.href)}" target="_blank" rel="noopener noreferrer">${escape(action.text)}</a>` : "")
     + (retry ? `<form method="post" action="/interaction/keycloak/linked"><input type="hidden" name="state" value="${escape(retry)}"><button class="button">I've linked it, continue</button></form>` : "")
     + (typeof back === "string" ? `<a class="button${action ? " secondary" : ""}" href="${escape(back)}">Back to Connect Galaxy</a>`
@@ -761,17 +757,9 @@ export async function createBroker(config: BrokerConfig) {
           await signInStore.upsert(retry, { ...pending, step: "linking", login }, 600);
           const host = new URL(baseUrl).host;
           throw new ConnectionProblem(
-            `Your sign-in at ${logins.providerHost(instance)} worked, but it is not linked to your Galaxy account on ${host} yet. You only need to link them once.`,
-            `Link your ${host} account`, { href: `${baseUrl}/authnz/keycloak/login?redirect=true`, text: `Link on ${host}` }, [
-              `Click the “Link on ${host}” button below. The site opens in a new tab.`,
-              { text: "On that tab, there are three cases depending on your status:", cases: [
-                "Already logged in to the site: nothing to do, it links at once.",
-                "Asked to log in: log in, then click “Sign in with Keycloak” or “Sign in with Galaxy SSO” on the page that follows.",
-                "New to the site: accept its terms to create your account.",
-              ] },
-              "Come back to this tab and click “I've linked it, continue”.",
-            ], ["We highly recommend ", { href: `${baseUrl}/login/start`, text: `logging in to ${host}` },
-              " in this browser first, then coming back to this page for the next steps. If you don't have an account there yet, just follow the 3 steps below."]);
+            `You're signed in, but your Galaxy account on ${host} isn't linked yet. Link it once, then continue.`,
+            `Link your ${host} account`, { href: `${baseUrl}/authnz/keycloak/login?redirect=true`, text: `Link on ${host}` }, [],
+            "If the site asks you to log in, log in, then click its “Sign in with Keycloak” or “Sign in with Galaxy SSO” button.");
         }
         const next: SignIn = { uid: pending.uid, apiKeys: pending.apiKeys, step: "returned", remaining: pending.remaining.slice(1),
           signedIn: [...pending.signedIn, { instance, baseUrl, login }], users: { ...pending.users, [instance]: user } };
