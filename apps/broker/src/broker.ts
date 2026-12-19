@@ -29,7 +29,8 @@ export interface BrokerConfig {
    * Sites left off every list, added by typing their address, and only for the listed Galaxy accounts.
    * Keyed by instance name; the emails are those of the accounts on that site.
    */
-  hiddenSites?: Record<string, { name: string; emails: string[] }>;
+  /** Sites added by address instead of listed; with emails, only those Galaxy accounts can connect. */
+  hiddenSites?: Record<string, { name: string; emails?: string[] }>;
   allowLoopback?: boolean;
   trustProxy?: boolean;
 }
@@ -226,10 +227,10 @@ export async function createBroker(config: BrokerConfig) {
   if (!instances.size) throw new Error("Configure at least one approved Galaxy instance.");
   const logins = createGalaxyLogins(config.galaxyLogins ?? {}, instances, { allowLoopback: config.allowLoopback === true });
   const hidden = new Map(Object.entries(config.hiddenSites ?? {}).map(([name, site]) => {
-    if (!instances.has(name) || logins.has(name) || !site?.name || !Array.isArray(site.emails) || !site.emails.length) {
+    if (!instances.has(name) || !site?.name || (site.emails !== undefined && (!Array.isArray(site.emails) || !site.emails.length))) {
       throw new Error("Invalid hidden Galaxy site.");
     }
-    return [name, { name: site.name, emails: new Set(site.emails.map(email => String(email).trim().toLowerCase())) }];
+    return [name, { name: site.name, emails: site.emails && new Set(site.emails.map(email => String(email).trim().toLowerCase())) }];
   }));
   /** The sites offered by name; hidden ones are added by address. */
   const listed = [...instances.keys()].filter(name => !hidden.has(name));
@@ -268,10 +269,10 @@ export async function createBroker(config: BrokerConfig) {
       ? `<input type="hidden" name="site.${escape(name)}" value="yes"><div class="pick">${heading}</div>`
       : `<label class="pick"><input type="checkbox" name="site.${escape(name)}" value="yes">${heading}</label>`;
     return `<div class="site${fixed ? " fixed" : ""}">${pick}<div class="details">${choice}</div></div>`;
-  }).join("")}${other && hidden.size ? `<details class="other"><summary>Invited to another Galaxy site?</summary><div class="details key">
-      <p class="hint">For Galaxy sites shared with you by invitation. Need a site that is not listed? <a href="${escape(new URL("/support#request-site", resource).href)}" target="_blank" rel="noopener noreferrer">Request it</a>.</p>
+  }).join("")}${other && hidden.size ? `<details class="other"><summary>Another Galaxy site?</summary><div class="details key">
+      <p class="hint">For Galaxy sites that are not listed here. Leave the API key empty to sign in, where the site offers it. Need a site this service does not connect to? <a href="${escape(new URL("/support#request-site", resource).href)}" target="_blank" rel="noopener noreferrer">Request it</a>.</p>
       <input name="other_site" type="text" autocomplete="off" maxlength="255" placeholder="Its address, for example galaxy.example.org" aria-label="Galaxy site address">
-      <input name="other_key" type="password" autocomplete="off" maxlength="4096" placeholder="Paste your API key for that site" aria-label="API key for that site"></div></details>` : ""}</div>`;
+      <input name="other_key" type="password" autocomplete="off" maxlength="4096" placeholder="Paste your API key for that site, or leave it empty" aria-label="API key for that site"></div></details>` : ""}</div>`;
   /** Fields a site form may send for each enabled site. */
   const siteFormFields = [...instances.keys()].flatMap(name => [`site.${name}`, `method.${name}`, `api_key.${name}`]).concat("other_site", "other_key");
   /**
@@ -307,8 +308,9 @@ export async function createBroker(config: BrokerConfig) {
       }
       const apiKey = (form.get("other_key") ?? "").trim();
       if (apiKey.length > 4096 || /[\r\n]/.test(apiKey)) throw new errors.InvalidRequest("Invalid connection.");
-      if (!apiKey) throw new ConnectionProblem(`Paste your API key for ${address}.`, "API key missing");
-      if (!apiKeys.some(value => value.instance === instance)) apiKeys.push({ instance, apiKey, baseUrl: instances.get(instance)! });
+      if (!apiKey && logins.has(instance)) signIns.push(instance);
+      else if (!apiKey) throw new ConnectionProblem(`Paste your API key for ${address}.`, "API key missing");
+      else if (!apiKeys.some(value => value.instance === instance)) apiKeys.push({ instance, apiKey, baseUrl: instances.get(instance)! });
     }
     return { apiKeys, signIns };
   };
@@ -511,7 +513,7 @@ export async function createBroker(config: BrokerConfig) {
       if (typeof user.id !== "string" || !user.id || user.deleted || user.is_anonymous) throw new errors.InvalidRequest("Galaxy identity could not be verified.");
       const invited = instance === undefined ? undefined : hidden.get(instance)?.emails;
       if (invited && !(typeof user.email === "string" && invited.has(user.email.trim().toLowerCase()))) {
-        throw new ConnectionProblem(`${new URL(baseUrl).host} is open to invited accounts only, and this API key's account is not one of them. Nothing was saved.`, "Account not invited");
+        throw new ConnectionProblem(`${new URL(baseUrl).host} is open to invited accounts only, and this account is not one of them. Nothing was saved.`, "Account not invited");
       }
       return user.id;
     };
@@ -750,7 +752,7 @@ export async function createBroker(config: BrokerConfig) {
         const baseUrl = instances.get(instance)!;
         let user: string;
         try {
-          user = await galaxyUser(baseUrl, { authorization: `Bearer ${login.accessToken}` });
+          user = await galaxyUser(baseUrl, { authorization: `Bearer ${login.accessToken}` }, instance);
         } catch (error) {
           if (!(error instanceof NotLinked)) throw error;
           retry = randomBytes(32).toString("base64url");

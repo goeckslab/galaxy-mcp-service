@@ -27,7 +27,7 @@ In a container, run the service image with the command `node apps/broker/dist/in
 | `BROKER_RESOURCE_CLIENT_SECRET` | Its secret, at least 32 characters. |
 | `GALAXY_INSTANCES_JSON` | JSON object of alias to canonical HTTPS Galaxy URL; the same on the MCP service. Aliases: lowercase letters, digits, `_`, `-`, starting with a letter or digit. URLs: no query, fragment or credentials. |
 | `BROKER_GALAXY_LOGINS_JSON` | Optional; see [Galaxy sign-in](#galaxy-sign-in). |
-| `BROKER_HIDDEN_SITES_JSON` | Optional. Invite-only sites by alias: `{"name": "…", "emails": ["…"]}`. Only listed Galaxy emails can connect. Keep it in the server environment, never in the repository. |
+| `BROKER_HIDDEN_SITES_JSON` | Optional. Sites added by address instead of listed, by alias: `{"name": "…", "emails": ["…"]}`. With `emails`, only those Galaxy accounts can connect, by API key or sign-in; without it, anyone who knows the address can. Keep it in the server environment, never in the repository. |
 | `HOST`, `PORT` | Default `127.0.0.1`, `8081`. |
 | `BROKER_TRUST_PROXY=1` | Behind a TLS proxy that keeps the public Host, overwrites the forwarded protocol and appends the peer IP. Never expose such a broker directly. |
 | `BROKER_ALLOW_LOOPBACK=1` | Loopback development only; never in a public deployment. |

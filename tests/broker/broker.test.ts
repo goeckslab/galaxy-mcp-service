@@ -493,8 +493,8 @@ describe("durable Galaxy credential broker", () => {
       expect(html).not.toContain("api_key.eu");
       expect(html).not.toContain("Galaxy Invited");
       expect(html).toContain('name="other_site"');
-      expect(html).toContain("Invited to another Galaxy site?");
-      expect(html).toContain("For Galaxy sites shared with you by invitation.");
+      expect(html).toContain("Another Galaxy site?");
+      expect(html).toContain("For Galaxy sites that are not listed here.");
       const response = await exchange(await codeFor("us", "client-a", undefined, {},
         { "api_key.us": keys.us, other_site: `${config.instances.eu}/`, other_key: keys.eu }));
       expect(response.status).toBe(200);
@@ -1279,6 +1279,24 @@ describe("durable Galaxy credential broker", () => {
       });
       expect((await managementLink(onlyTokens.access_token)).status).toBe(200);
       vi.useRealTimers();
+
+      // A site added by address instead of listed signs in when its API key is left empty.
+      provider.ended = false;
+      const unlistedConfig = (emails?: string[]) => ({ ...signInConfig, hiddenSites: { test: { name: "Galaxy test server", ...(emails ? { emails } : {}) } } });
+      await broker.close(); broker = await createBroker(unlistedConfig()); handler = broker.callback;
+      const unlisted = await authorization();
+      expect(unlisted.html).not.toContain('name="site.test"');
+      expect(unlisted.html).toContain("Another Galaxy site?");
+      const byAddress = await connect({ other_site: signInConfig.instances.test!, other_key: "" });
+      const byAddressBack = await byAddress.auth.browser.request(byAddress.back);
+      expect(byAddressBack.status).toBe(303);
+      expect(byAddressBack.headers.get("location")).toContain("/galaxy-login?state=");
+      // With an invitation list, signing in checks it as an API key does.
+      await broker.close(); broker = await createBroker(unlistedConfig(["someone-else@example.org"])); handler = broker.callback;
+      const uninvited = await connect({ other_site: signInConfig.instances.test!, other_key: "" });
+      const uninvitedBack = await uninvited.auth.browser.request(uninvited.back);
+      expect(uninvitedBack.status).toBe(400);
+      expect(await uninvitedBack.text()).toContain("is open to invited accounts only");
     } finally {
       vi.useRealTimers();
       await close(idp);
