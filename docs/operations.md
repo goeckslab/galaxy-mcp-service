@@ -154,7 +154,7 @@ For Compose, Caddyfile or settings changes, done by hand before the release that
 2. Apply the files of the release tag's commit:
    - `deploy/lightsail.compose.json`, `deploy/CONFIG_FORMAT`: replace, e.g. `curl -fsSL https://raw.githubusercontent.com/goeckslab/galaxy-mcp-service/COMMIT/deploy/lightsail.compose.json -o deploy/lightsail.compose.json` (`COMMIT` in full).
    - `deploy/Caddyfile`: merge by hand; keep routes added on the server.
-   - New settings: add to `data/lightsail.env` as the release notes say.
+   - New settings: add to `data/lightsail.env`. `git diff OLD_TAG NEW_TAG -- .env.example` lists them.
 3. Check, without printing settings:
 
    ```sh
