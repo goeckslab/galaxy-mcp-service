@@ -112,6 +112,9 @@ class ConnectionProblem extends Error {
   }
 }
 
+/** Galaxy refused a sign-in it has not linked to an account yet; the person links it on the site and continues. */
+class NotLinked extends ConnectionProblem {}
+
 /**
  * Shared look of every broker page: neutral colours, one 4/8px spacing scale, thin borders instead of
  * heavy shadows, near-black primary buttons and outlined secondary ones.
@@ -159,13 +162,14 @@ const formStyle = [
  * `back` reopens the connection form, which stays valid for the interaction's ten minutes,
  * or, as a one-time management token, the connection-management page.
  */
-function problemPage(problem: unknown, fallback: string, back?: string | { token: string }) {
+function problemPage(problem: unknown, fallback: string, back?: string | { token: string }, retry?: string) {
   const { title, message, action, steps } = problem instanceof ConnectionProblem ? problem
     : { title: "Galaxy is not connected yet", message: fallback, action: undefined, steps: [] };
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)}</title><style>${cardStyle}</style>`
     + `<main><h1>${escape(title)}</h1><p>${escape(message)}</p>`
     + (steps.length ? `<ol>${steps.map(step => `<li>${escape(step)}</li>`).join("")}</ol>` : "")
     + (action ? `<a class="button" href="${escape(action.href)}" target="_blank" rel="noopener noreferrer">${escape(action.text)}</a>` : "")
+    + (retry ? `<form method="post" action="/interaction/keycloak/linked"><input type="hidden" name="state" value="${escape(retry)}"><button class="button">I've linked it, continue</button></form>` : "")
     + (typeof back === "string" ? `<a class="button${action ? " secondary" : ""}" href="${escape(back)}">Back to Connect Galaxy</a>`
       : back ? `<form method="post" action="/connections/action"><input type="hidden" name="action_token" value="${escape(back.token)}"><button class="button${action ? " secondary" : ""}">Back to Manage connections</button></form>` : "")
     + "</main></html>";
@@ -475,7 +479,9 @@ export async function createBroker(config: BrokerConfig) {
       users: Record<string, string>;
       remaining: string[];
       /** "session" is the interactive sign-in of a two-step site, "authorize" the one whose code is exchanged. */
-      step: "session" | "authorize" | "returned";
+      step: "session" | "authorize" | "linking" | "returned";
+      /** A sign-in Galaxy has not linked yet, kept while the person links it. */
+      login?: LoginTokens;
       verifier?: string;
     };
     const continuePage = (target: string, text: string) => {
@@ -494,12 +500,12 @@ export async function createBroker(config: BrokerConfig) {
         const message = await response.text().catch(() => "");
         if (/at least once/i.test(message)) {
           const host = new URL(baseUrl).host;
-          throw new ConnectionProblem(
+          throw new NotLinked(
             `Your sign-in worked, but it is not linked to an account on ${host} yet. You only need to do this once.`,
             `Link your ${host} account`, { href: `${baseUrl}/authnz/keycloak/login?redirect=true`, text: `Link on ${host}` }, [
               `Log in to ${host} in this browser first, the way you usually do, unless you already are.`,
               `Then use Link on ${host}. It opens in a new tab and links your account; if you are new to ${host}, accept its terms there.`,
-              "Come back to this tab and use the Back button below to try again.",
+              "Come back to this tab and select “I've linked it, continue”.",
             ]);
         }
         throw new errors.InvalidRequest("Galaxy identity could not be verified.");
@@ -534,12 +540,12 @@ export async function createBroker(config: BrokerConfig) {
       continuePage(target, `Signing in to ${new URL(instances.get(instance)!).host}…`);
     };
     const managementCsp = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
-    const problem = (error: unknown, fallback: string, back?: string | { token: string }) => {
+    const problem = (error: unknown, fallback: string, back?: string | { token: string }, retry?: string) => {
       ctx.status = 400;
       ctx.type = "html";
       // A way back to the management page is a form POST, which needs a non-null Origin.
       if (back && typeof back !== "string") ctx.set("Referrer-Policy", "same-origin");
-      ctx.body = problemPage(error, fallback, back);
+      ctx.body = problemPage(error, fallback, back, retry);
     };
     const managementError = () => {
       ctx.status = 400;
@@ -739,11 +745,58 @@ export async function createBroker(config: BrokerConfig) {
       }
       return;
     }
-    if (ctx.path === "/interaction/keycloak/callback") {
+    if (ctx.path === "/interaction/keycloak/callback" || ctx.path === "/interaction/keycloak/linked") {
       ctx.set("Content-Security-Policy", interactionCsp);
       let back: string | undefined;
       let manage: Target | undefined;
+      let retry: string | undefined;
+      const progressOf = (pending: SignIn) => ({ uid: pending.uid, ...(pending.manage ? { manage: pending.manage } : {}), apiKeys: pending.apiKeys,
+        signedIn: pending.signedIn, users: pending.users, remaining: pending.remaining });
+      /** Asks Galaxy whose sign-in this is and carries on; one it has not linked yet is kept ten minutes while the person links it. */
+      const signedIn = async (pending: ReturnType<typeof progressOf>, login: LoginTokens) => {
+        const instance = pending.remaining[0]!;
+        const baseUrl = instances.get(instance)!;
+        let user: string;
+        try {
+          user = await galaxyUser(baseUrl, { authorization: `Bearer ${login.accessToken}` });
+        } catch (error) {
+          if (error instanceof NotLinked) {
+            retry = randomBytes(32).toString("base64url");
+            await signInStore.upsert(retry, { ...pending, step: "linking", login }, 600);
+          }
+          throw error;
+        }
+        const next: SignIn = { uid: pending.uid, apiKeys: pending.apiKeys, step: "returned", remaining: pending.remaining.slice(1),
+          signedIn: [...pending.signedIn, { instance, baseUrl, login }], users: { ...pending.users, [instance]: user } };
+        if (manage) {
+          // Management uses no cookie: the one-time state already ties this response to the change being made.
+          const progress = { uid: "", manage, apiKeys: next.apiKeys, signedIn: next.signedIn, users: next.users, remaining: next.remaining };
+          if (progress.remaining.length) await signInNext(progress);
+          else await applyChanges(manage, [...progress.apiKeys, ...progress.signedIn]);
+          return;
+        }
+        const resume = randomBytes(32).toString("base64url");
+        await signInStore.upsert(resume, next, 600);
+        // The interaction cookie is scoped to the interaction's path, so the same browser has to return there.
+        ctx.status = 303;
+        ctx.redirect(`${issuer.origin}/interaction/${encodeURIComponent(pending.uid)}/galaxy-login?state=${resume}`);
+      };
       try {
+        if (ctx.path === "/interaction/keycloak/linked") {
+          if (ctx.method !== "POST") { ctx.status = 405; return; }
+          if (!await store.rateLimit(ctx.ip || "unknown")) { ctx.status = 429; ctx.body = "Too many attempts. Try again later."; return; }
+          const state = (await readForm(ctx.req, new Set(["state"]))).get("state") || "";
+          const pending = await signInStore.find(state) as (SignIn & { consumed?: number }) | undefined;
+          if (!pending || pending.consumed || pending.step !== "linking" || !pending.login) throw new errors.InvalidRequest("Invalid sign-in.");
+          await signInStore.consume(state);
+          if (pending.manage) manage = pending.manage;
+          else back = `/interaction/${encodeURIComponent(pending.uid)}`;
+          // Access tokens last minutes, and linking may have taken longer.
+          const login = pending.login.expiresAt - Date.now() < 60_000
+            ? await logins.refresh(pending.remaining[0]!, pending.login.refreshToken) : pending.login;
+          await signedIn(progressOf(pending), login);
+          return;
+        }
         if (ctx.method !== "GET") { ctx.status = 405; return; }
         if (!await store.rateLimit(ctx.ip || "unknown")) { ctx.status = 429; ctx.body = "Too many attempts. Try again later."; return; }
         const params = new URLSearchParams(ctx.querystring);
@@ -762,31 +815,14 @@ export async function createBroker(config: BrokerConfig) {
         }
         if (pending.step === "session") {
           // The provider session is open. The silent sign-in that follows asks for offline access.
-          const progress = { uid: pending.uid, ...(pending.manage ? { manage: pending.manage } : {}), apiKeys: pending.apiKeys,
-            signedIn: pending.signedIn, users: pending.users, remaining: pending.remaining };
           ctx.status = 303;
-          ctx.redirect(await authorize(progress, "silent"));
+          ctx.redirect(await authorize(progressOf(pending), "silent"));
           return;
         }
-        const login = await logins.exchange(instance, { code: code!, verifier: pending.verifier, redirectUri: loginCallback });
-        const user = await galaxyUser(baseUrl, { authorization: `Bearer ${login.accessToken}` });
-        const next: SignIn = { uid: pending.uid, apiKeys: pending.apiKeys, step: "returned", remaining: pending.remaining.slice(1),
-          signedIn: [...pending.signedIn, { instance, baseUrl, login }], users: { ...pending.users, [instance]: user } };
-        if (manage) {
-          // Management uses no cookie: the one-time state already ties this response to the change being made.
-          const progress = { uid: "", manage, apiKeys: next.apiKeys, signedIn: next.signedIn, users: next.users, remaining: next.remaining };
-          if (progress.remaining.length) await signInNext(progress);
-          else await applyChanges(manage, [...progress.apiKeys, ...progress.signedIn]);
-          return;
-        }
-        const resume = randomBytes(32).toString("base64url");
-        await signInStore.upsert(resume, next, 600);
-        // The interaction cookie is scoped to the interaction's path, so the same browser has to return there.
-        ctx.status = 303;
-        ctx.redirect(`${issuer.origin}/interaction/${encodeURIComponent(pending.uid)}/galaxy-login?state=${resume}`);
+        await signedIn(progressOf(pending), await logins.exchange(instance, { code: code!, verifier: pending.verifier, redirectUri: loginCallback }));
       } catch (error) {
         const returnTo = manage ? { token: await actionToken({ ...manage, operation: "view" }) } : back;
-        problem(error, returnTo ? "Signing in was not completed. Go back to try again." : "Signing in was not completed. Start connecting again from your AI app.", returnTo);
+        problem(error, returnTo ? "Signing in was not completed. Go back to try again." : "Signing in was not completed. Start connecting again from your AI app.", returnTo, retry);
       }
       return;
     }

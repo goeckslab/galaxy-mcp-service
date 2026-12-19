@@ -1193,6 +1193,28 @@ describe("durable Galaxy credential broker", () => {
       const again = await unlinked.auth.browser.request(new URL(backTo, config.issuer).href);
       expect(again.status).toBe(200);
       expect(await again.text()).toContain('name="method.test"');
+      // The sign-in is kept while the person links it on the site; continuing asks Galaxy again without signing in again.
+      const retryState = (page: string) => /action="\/interaction\/keycloak\/linked"><input type="hidden" name="state" value="([^"]+)"/.exec(page)![1]!;
+      const continueLinked = (state: string) => unlinked.auth.browser.request(new URL("/interaction/keycloak/linked", config.issuer).href,
+        { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ state }) });
+      const notYet = await continueLinked(retryState(refusal));
+      expect(notYet.status).toBe(400);
+      const notYetText = await notYet.text();
+      expect(notYetText).toContain("it is not linked to an account on 127.0.0.1:");
+      expect((await continueLinked(retryState(refusal))).status).toBe(400);
+      for (const [token, user] of bearerUsers) if (user === null) bearerUsers.set(token, "signin-user");
+      for (const [token, user] of provider.refresh) if (user === null) provider.refresh.set(token, "signin-user");
+      const authorizations = provider.authorizations.length;
+      const refreshes = provider.refreshes;
+      // Linking took longer than the access token lasts, so continuing refreshes it first.
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(Date.now() + 250_000);
+      const resumed = await continueLinked(retryState(notYetText));
+      vi.useRealTimers();
+      expect(resumed.status).toBe(303);
+      expect(resumed.headers.get("location")).toContain("/galaxy-login?state=");
+      expect(provider.refreshes).toBe(refreshes + 1);
+      expect(provider.authorizations.length).toBe(authorizations);
 
       // Cancelling at the provider, a replayed callback, and a key together with sign-in for one site are refused.
       provider.nextUser = "signin-user";
