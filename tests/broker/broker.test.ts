@@ -1201,19 +1201,24 @@ describe("durable Galaxy credential broker", () => {
       expect(notYet.status).toBe(400);
       const notYetText = await notYet.text();
       expect(notYetText).toContain("it is not linked to an account on 127.0.0.1:");
-      expect((await continueLinked(retryState(refusal))).status).toBe(400);
-      for (const [token, user] of bearerUsers) if (user === null) bearerUsers.set(token, "signin-user");
+      // Each kept sign-in continues once.
+      const replayed = await (await continueLinked(retryState(refusal))).text();
+      expect(replayed).toContain("Start connecting again from your AI app.");
+      expect(replayed).not.toContain("/interaction/keycloak/linked");
+      const unlinkedTokens = new Set([...bearerUsers].filter(([, user]) => user === null).map(([token]) => token));
+      for (const token of unlinkedTokens) bearerUsers.set(token, "signin-user");
       for (const [token, user] of provider.refresh) if (user === null) provider.refresh.set(token, "signin-user");
       const authorizations = provider.authorizations.length;
       const refreshes = provider.refreshes;
       // Linking took longer than the access token lasts, so continuing refreshes it first.
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(Date.now() + 250_000);
-      const resumed = await continueLinked(retryState(notYetText));
-      vi.useRealTimers();
+      const resumed = await continueLinked(retryState(notYetText)).finally(() => vi.useRealTimers());
       expect(resumed.status).toBe(303);
       expect(resumed.headers.get("location")).toContain("/galaxy-login?state=");
       expect(provider.refreshes).toBe(refreshes + 1);
+      const asked = apiRequests.filter(request => request.includes("/api/users/current")).at(-1)!;
+      expect([...unlinkedTokens].some(token => asked.includes(`bearer:${token} `))).toBe(false);
       expect(provider.authorizations.length).toBe(authorizations);
 
       // Cancelling at the provider, a replayed callback, and a key together with sign-in for one site are refused.
