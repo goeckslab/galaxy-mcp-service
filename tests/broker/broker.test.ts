@@ -1186,8 +1186,10 @@ describe("durable Galaxy credential broker", () => {
       expect(refused.status).toBe(400);
       expect(refused.headers.get("content-type")).toContain("text/html");
       const refusal = await refused.text();
-      expect(refusal).toContain("it is not linked to an account on 127.0.0.1:");
+      expect(refusal).toContain("it is not linked to your Galaxy account on 127.0.0.1:");
       expect(refusal).toContain(`href="${signInConfig.instances.test}/authnz/keycloak/login?redirect=true"`);
+      expect(refusal).toContain(`<a href="${signInConfig.instances.test}/login/start" target="_blank" rel="noopener noreferrer">logging in to 127.0.0.1:`);
+      expect(refusal).toContain("<ul><li>Already logged in to the site");
       // The same browser can go back to the form and try again while the interaction lasts.
       const backTo = /<a class="button secondary" href="([^"]+)">Back to Connect Galaxy<\/a>/.exec(refusal)![1]!;
       const again = await unlinked.auth.browser.request(new URL(backTo, config.issuer).href);
@@ -1200,7 +1202,7 @@ describe("durable Galaxy credential broker", () => {
       const notYet = await continueLinked(retryState(refusal));
       expect(notYet.status).toBe(400);
       const notYetText = await notYet.text();
-      expect(notYetText).toContain("it is not linked to an account on 127.0.0.1:");
+      expect(notYetText).toContain("it is not linked to your Galaxy account on 127.0.0.1:");
       // Each kept sign-in continues once.
       const replayed = await (await continueLinked(retryState(refusal))).text();
       expect(replayed).toContain("Start connecting again from your AI app.");

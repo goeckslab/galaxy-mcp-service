@@ -118,6 +118,8 @@ export function createGalaxyLogins(
   const offline = (instance: string) => (sites.get(instance)?.scope ?? "").split(" ").includes("offline_access");
   return {
     has: (instance: string) => sites.has(instance),
+    /** Where the person signs in, as shown to them. */
+    providerHost: (instance: string) => new URL(sites.get(instance)!.issuer).host,
     /**
      * Keycloak 26.1 and later end a login session whose first request asks for offline_access
      * (https://www.keycloak.org/docs/latest/upgrading/#migrating-to-26-1-0),
