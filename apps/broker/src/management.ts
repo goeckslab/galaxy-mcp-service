@@ -220,7 +220,9 @@ export function createManagement(deps: {
   /** GET /connections/:ticket: the landing page of a management link. */
   const open = async (ctx: Context, value: string) => {
     try {
-      if (ctx.method !== "GET" || !(await deps.tickets.find(value))) {
+      const saved = ctx.method === "GET" ? await deps.tickets.find(value) : undefined;
+      // A spent link says so at once rather than after Continue.
+      if (!saved || saved.consumed) {
         linkExpired(ctx);
         return;
       }

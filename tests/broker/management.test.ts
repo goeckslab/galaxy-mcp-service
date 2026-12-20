@@ -85,6 +85,10 @@ describe("Connection management", () => {
         })
       ).status,
     ).toBe(400);
+    // Opening the spent link again says so at once.
+    const reopened = await browser.request(link.url);
+    expect(reopened.status).toBe(400);
+    expect(await reopened.text()).toContain("This link no longer works");
     const remove =
       /<strong>us<\/strong>[\s\S]*?name="action_token" value="([^"]+)"><button class="secondary">Remove site/.exec(
         html,
