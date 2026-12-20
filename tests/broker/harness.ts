@@ -399,6 +399,8 @@ export function useBroker() {
   });
 
   afterAll(async () => {
+    // The broker only ever reads from Galaxy.
+    expect(apiRequests.every((request) => request.startsWith("GET "))).toBe(true);
     await close(server);
     await broker?.close();
     await database?.end();

@@ -72,18 +72,21 @@ export function createSignIn(deps: {
 
   /** The provider URL for the next site's sign-in, keeping the connection in progress for ten minutes. */
   const authorize = async (pending: Progress, step?: "session" | "silent") => {
+    const state = newToken();
     const verifier = newToken();
-    const state = await signIns.add({
-      ...pending,
-      step: step === "session" ? "session" : "authorize",
-      verifier,
-    });
-    return logins.authorizationUrl(pending.remaining[0]!, {
+    // Built first: a provider that cannot be reached leaves nothing stored.
+    const target = await logins.authorizationUrl(pending.remaining[0]!, {
       state,
       redirectUri: loginCallback,
       challenge: createHash("sha256").update(verifier).digest("base64url"),
       ...(step ? { step } : {}),
     });
+    await signIns.put(state, {
+      ...pending,
+      step: step === "session" ? "session" : "authorize",
+      verifier,
+    });
+    return target;
   };
 
   /** Sends the browser to the next site's login provider. */
@@ -212,7 +215,13 @@ export function createSignIn(deps: {
         }),
       );
     } catch (error) {
-      const returnTo = manage ? { token: await deps.manageBack(manage) } : back;
+      // The way back to the management page needs the database, which may be what failed.
+      const returnTo = manage
+        ? await deps.manageBack(manage).then(
+            (token) => ({ token }),
+            () => undefined,
+          )
+        : back;
       showProblem(
         ctx,
         "sign-in",

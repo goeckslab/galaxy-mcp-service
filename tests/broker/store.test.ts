@@ -3,15 +3,7 @@ import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 import { createStore } from "../../apps/broker/src/store.js";
-import {
-  apiRequests,
-  config,
-  database,
-  databaseUrl,
-  keys,
-  resource,
-  useBroker,
-} from "./harness.js";
+import { config, database, databaseUrl, keys, resource, useBroker } from "./harness.js";
 
 useBroker();
 
@@ -138,6 +130,5 @@ describe("Encrypted broker storage", () => {
     } finally {
       await store.close();
     }
-    expect(apiRequests.every((request) => request.startsWith("GET "))).toBe(true);
   });
 });

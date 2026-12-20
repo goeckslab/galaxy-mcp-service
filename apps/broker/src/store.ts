@@ -69,12 +69,15 @@ export const newToken = () => randomBytes(32).toString("base64url");
  * broker writes every record it reads back.
  */
 export function records<T extends object>(adapter: Adapter, seconds: number) {
+  const put = (token: string, value: T) =>
+    adapter.upsert(token, value as unknown as AdapterPayload, seconds);
   return {
     seconds,
-    /** Stores a record and returns its new token. */
+    put,
+    /** Stores a record under a new token and returns the token. */
     async add(value: T) {
       const token = newToken();
-      await adapter.upsert(token, value as unknown as AdapterPayload, seconds);
+      await put(token, value);
       return token;
     },
     find: async (token: string) =>
