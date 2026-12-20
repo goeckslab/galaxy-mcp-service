@@ -16,7 +16,7 @@ COPY apps apps
 COPY packages packages
 COPY tests tests
 COPY deploy deploy
-COPY eslint.config.mjs vitest.config.ts ./
+COPY .prettierrc.json eslint.config.mjs vitest.config.ts ./
 RUN pnpm check
 
 FROM base AS runtime
