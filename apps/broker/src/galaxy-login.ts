@@ -25,37 +25,31 @@ export class LoginExpired extends Error {}
 
 const configSchema = z.record(
   z.string(),
-  z
-    .object({
-      issuer: z.string().url(),
-      client_id: z.string().min(1).max(256),
-      client_secret: z.string().min(16).max(4096),
-      scope: z
-        .string()
-        .regex(/^[\x21\x23-\x5b\x5d-\x7e]+( [\x21\x23-\x5b\x5d-\x7e]+)*$/)
-        .optional(),
-      sign_in_button: z.string().min(1).max(64).optional(),
-    })
-    .strict(),
+  z.strictObject({
+    issuer: z.url(),
+    client_id: z.string().min(1).max(256),
+    client_secret: z.string().min(16).max(4096),
+    scope: z
+      .string()
+      .regex(/^[\x21\x23-\x5b\x5d-\x7e]+( [\x21\x23-\x5b\x5d-\x7e]+)*$/)
+      .optional(),
+    sign_in_button: z.string().min(1).max(64).optional(),
+  }),
 );
 
-const discoverySchema = z
-  .object({
-    issuer: z.string(),
-    authorization_endpoint: z.string().url(),
-    token_endpoint: z.string().url(),
-    code_challenge_methods_supported: z.array(z.string()).optional(),
-  })
-  .passthrough();
+const discoverySchema = z.looseObject({
+  issuer: z.string(),
+  authorization_endpoint: z.url(),
+  token_endpoint: z.url(),
+  code_challenge_methods_supported: z.array(z.string()).optional(),
+});
 
-const tokenSchema = z
-  .object({
-    access_token: z.string().min(1).max(16384),
-    token_type: z.string().regex(/^bearer$/i),
-    expires_in: z.number().int().positive(),
-    refresh_token: z.string().min(1).max(16384),
-  })
-  .passthrough();
+const tokenSchema = z.looseObject({
+  access_token: z.string().min(1).max(16384),
+  token_type: z.string().regex(/^bearer$/i),
+  expires_in: z.number().int().positive(),
+  refresh_token: z.string().min(1).max(16384),
+});
 
 export function parseGalaxyLogins(raw: string | undefined): Record<string, GalaxyLoginConfig> {
   if (!raw) return {};
