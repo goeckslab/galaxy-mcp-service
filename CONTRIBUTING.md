@@ -4,10 +4,10 @@ How to make a change to this repository and get it reviewed. Set up first as in 
 
 ## Before each commit
 
-Run the checks with no live Galaxy credentials in your environment:
+Run the checks:
 
 ```sh
-env -u GALAXY_URL -u GALAXY_API_KEY pnpm check:all
+pnpm check:all
 ```
 
 - `pnpm check` alone covers lint, formatting, types and the service tests; `check:all` adds the Python lint and format check ([ruff](https://docs.astral.sh/ruff/), for example in a virtualenv), the deploy-script tests and the broker tests (Docker needed), as CI runs them.

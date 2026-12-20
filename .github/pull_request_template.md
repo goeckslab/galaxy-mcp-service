@@ -2,7 +2,7 @@
 
 ## How it was checked
 
-- [ ] `env -u GALAXY_URL -u GALAXY_API_KEY pnpm check:all` passes
+- [ ] `pnpm check:all` passes
 
 ## Deploy notes
 

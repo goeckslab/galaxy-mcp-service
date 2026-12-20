@@ -61,7 +61,7 @@ pnpm dev               # http://127.0.0.1:8080/mcp
 
 This shared-key mode is for one trusted user on loopback only. To run the broker as well: [Start the broker](docs/broker.md#start-the-broker).
 
-`pnpm check` runs lint, types and tests; `pnpm check:all` also runs the deploy and broker tests, as CI does.
+Checks before a commit: [CONTRIBUTING](CONTRIBUTING.md#before-each-commit). Checks before a release: [Manual test](docs/manual-test.md).
 
 ## Where to change what
 
