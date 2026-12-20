@@ -14,7 +14,7 @@ import {
   openManagementPage,
   siteFields,
 } from "./pages.js";
-import type { Managed, Progress, Target } from "./sign-in.js";
+import type { Managed, Progress } from "./sign-in.js";
 import type { Sites } from "./sites.js";
 import { MAX_CONNECTIONS, type Connection, type createStore } from "./store.js";
 
@@ -62,15 +62,10 @@ export function createManagement(deps: {
     // As on the consent page: a Claude metadata URL is shown as its trusted origin.
     deps.clientNames.get(clientId) || (isClaudeMetadataUrl(clientId) ? "claude.ai" : clientId);
 
-  const renderConnections = async (
-    ctx: Context,
-    { accountId, sourceGrant }: Managed,
-    notice = "",
-  ) => {
-    const credential = await store.managedCredential(accountId, sourceGrant);
+  const renderConnections = async (ctx: Context, managed: Managed, notice = "") => {
+    const credential = await store.managedCredential(managed.accountId, managed.sourceGrant);
     let connection: Parameters<typeof connectionsPage>[1];
     if (credential) {
-      const target = { accountId, sourceGrant, targetGrant: credential.grantId };
       const addable =
         sites.all.some(
           (name) => !credential.connections.some((value) => value.instance === name),
@@ -84,12 +79,16 @@ export function createManagement(deps: {
             baseUrl: value.baseUrl,
             method: value.method,
             expired: value.expired,
-            change: await actionToken({ ...target, operation: "edit", instance: value.instance }),
-            remove: await actionToken({ ...target, operation: "remove", instance: value.instance }),
+            change: await actionToken({ ...managed, operation: "edit", instance: value.instance }),
+            remove: await actionToken({
+              ...managed,
+              operation: "remove",
+              instance: value.instance,
+            }),
           })),
         ),
-        ...(addable ? { add: await actionToken({ ...target, operation: "edit" }) } : {}),
-        revoke: await actionToken({ ...target, operation: "revoke" }),
+        ...(addable ? { add: await actionToken({ ...managed, operation: "edit" }) } : {}),
+        revoke: await actionToken({ ...managed, operation: "revoke" }),
       };
     }
     ctx.set("Referrer-Policy", "same-origin");
@@ -98,10 +97,9 @@ export function createManagement(deps: {
   };
 
   /** The form for adding sites to a connection, or for changing how one of its sites is connected. */
-  const renderEdit = async (ctx: Context, target: Target, instance?: string) => {
-    const credential = await store.managedCredential(target.accountId, target.sourceGrant);
-    if (!credential || credential.grantId !== target.targetGrant)
-      throw new errors.InvalidRequest("Connection is no longer available.");
+  const renderEdit = async (ctx: Context, managed: Managed, instance?: string) => {
+    const credential = await store.managedCredential(managed.accountId, managed.sourceGrant);
+    if (!credential) throw new errors.InvalidRequest("Connection is no longer available.");
     const connected = new Map(credential.connections.map((value) => [value.instance, value]));
     const names = instance ? [instance] : sites.listed.filter((name) => !connected.has(name));
     const offered = instance
@@ -115,12 +113,12 @@ export function createManagement(deps: {
       ),
     );
     const save = await actionToken({
-      ...target,
+      ...managed,
       operation: "save",
       sites: offered.join(" "),
       ...(instance ? { instance } : {}),
     });
-    const back = await actionToken({ ...target, operation: "view" });
+    const back = await actionToken({ ...managed, operation: "view" });
     ctx.set("Referrer-Policy", "same-origin");
     ctx.type = "html";
     ctx.body = editPage({
@@ -143,12 +141,12 @@ export function createManagement(deps: {
   };
 
   /** Saves verified sites into the connection and shows the management page again. */
-  const applyChanges = async (ctx: Context, target: Target, connections: Connection[]) => {
-    if (!(await store.updateConnections(target.accountId, target.targetGrant, connections)))
+  const applyChanges = async (ctx: Context, managed: Managed, connections: Connection[]) => {
+    if (!(await store.updateConnections(managed.accountId, managed.sourceGrant, connections)))
       throw new errors.InvalidRequest("Connection is no longer available.");
     await renderConnections(
       ctx,
-      target,
+      managed,
       connections.length === 1
         ? `${sites.name(connections[0]!.instance)} updated.`
         : "Galaxy sites updated.",
@@ -254,7 +252,6 @@ export function createManagement(deps: {
             accountId?: unknown;
             sourceGrant?: unknown;
             operation?: unknown;
-            targetGrant?: unknown;
             instance?: unknown;
           }
         | undefined;
@@ -270,19 +267,16 @@ export function createManagement(deps: {
         await renderConnections(ctx, managed);
         return;
       }
-      if (typeof saved.targetGrant !== "string")
-        throw new errors.InvalidRequest("Connection is no longer available.");
-      const target = { ...managed, targetGrant: saved.targetGrant };
       const instance = typeof saved.instance === "string" ? saved.instance : undefined;
       if (saved.operation === "edit") {
-        await renderEdit(ctx, target, instance);
+        await renderEdit(ctx, managed, instance);
         return;
       }
       const changed =
         saved.operation === "revoke"
-          ? await store.revokeCredential(saved.accountId, saved.targetGrant)
+          ? await store.revokeCredential(saved.accountId, saved.sourceGrant)
           : saved.operation === "remove" && instance
-            ? await store.removeConnection(saved.accountId, saved.targetGrant, instance)
+            ? await store.removeConnection(saved.accountId, saved.sourceGrant, instance)
             : false;
       if (!changed) throw new errors.InvalidRequest("Connection is no longer available.");
       await renderConnections(
@@ -310,7 +304,6 @@ export function createManagement(deps: {
             accountId?: unknown;
             sourceGrant?: unknown;
             operation?: unknown;
-            targetGrant?: unknown;
             sites?: unknown;
             instance?: unknown;
           }
@@ -319,20 +312,15 @@ export function createManagement(deps: {
         saved?.operation !== "save" ||
         typeof saved.accountId !== "string" ||
         typeof saved.sourceGrant !== "string" ||
-        typeof saved.targetGrant !== "string" ||
         typeof saved.sites !== "string"
       )
         throw new errors.InvalidRequest("Invalid management request.");
       await deps.actionStore.consume(token);
-      const target = {
-        accountId: saved.accountId,
-        sourceGrant: saved.sourceGrant,
-        targetGrant: saved.targetGrant,
-      };
+      const managed = { accountId: saved.accountId, sourceGrant: saved.sourceGrant };
       const instance = typeof saved.instance === "string" ? saved.instance : undefined;
       back = {
         token: await actionToken({
-          ...target,
+          ...managed,
           operation: "edit",
           ...(instance ? { instance } : {}),
         }),
@@ -344,9 +332,8 @@ export function createManagement(deps: {
           "Nothing was changed",
         );
       }
-      const credential = await store.managedCredential(target.accountId, target.sourceGrant);
-      if (!credential || credential.grantId !== target.targetGrant)
-        throw new errors.InvalidRequest("Connection is no longer available.");
+      const credential = await store.managedCredential(managed.accountId, managed.sourceGrant);
+      if (!credential) throw new errors.InvalidRequest("Connection is no longer available.");
       const added = [...apiKeys.map((value) => value.instance), ...signIns].filter(
         (name) => !credential.connections.some((value) => value.instance === name),
       );
@@ -368,13 +355,13 @@ export function createManagement(deps: {
       if (signIns.length)
         await deps.signInNext(ctx, {
           uid: "",
-          manage: target,
+          manage: managed,
           apiKeys,
           signedIn: [],
           users,
           remaining: signIns,
         });
-      else await applyChanges(ctx, target, apiKeys);
+      else await applyChanges(ctx, managed, apiKeys);
     } catch (error) {
       if (!back) {
         linkExpired(ctx);

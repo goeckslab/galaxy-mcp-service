@@ -8,14 +8,13 @@ import { ConnectionProblem } from "./pages.js";
 import { NotLinked, type ApiKeyChoice, type Sites } from "./sites.js";
 import type { Connection } from "./store.js";
 
-/** The connection being managed, and the grant whose sites are changed. */
+/** The connection open on the management page: its account and grant. */
 export type Managed = { accountId: string; sourceGrant: string };
-export type Target = Managed & { targetGrant: string };
 
 export type SignIn = {
   /** The consent interaction being completed, or empty when changing an existing connection from the management page. */
   uid: string;
-  manage?: Target;
+  manage?: Managed;
   apiKeys: ApiKeyChoice[];
   signedIn: { instance: string; baseUrl: string; login: LoginTokens }[];
   users: Record<string, string>;
@@ -40,7 +39,7 @@ export function createSignIn(deps: {
   loginCallback: string;
   rateLimit: (ip: string) => Promise<boolean>;
   /** Saves the sites of a managed connection and shows the management page again. */
-  applyChanges: (ctx: Context, target: Target, connections: Connection[]) => Promise<void>;
+  applyChanges: (ctx: Context, managed: Managed, connections: Connection[]) => Promise<void>;
   /** A one-time token that reopens the management page. */
   manageBack: (managed: Managed) => Promise<string>;
 }) {
@@ -74,7 +73,7 @@ export function createSignIn(deps: {
   /** /interaction/keycloak/callback and /interaction/keycloak/linked. */
   const returned = async (ctx: Context) => {
     let back: string | undefined;
-    let manage: Target | undefined;
+    let manage: Managed | undefined;
     let retry: string | undefined;
     const progressOf = (pending: SignIn): Progress => ({
       uid: pending.uid,

@@ -50,7 +50,6 @@ export const usableConnections = (connections: Connection[]): UsableConnection[]
   );
 
 export interface ManagedCredential {
-  grantId: string;
   clientId: string;
   expiresAt: number;
   /** How each site is connected; an expired sign-in has to be renewed by signing in again. */
@@ -363,7 +362,6 @@ export async function createStore(
       const row = result.rows[0];
       if (!row) return undefined;
       return {
-        grantId: row.grant_id,
         clientId: row.client_id,
         expiresAt: Number(row.expires_at),
         connections: readRow(row).connections.map((connection) => ({
@@ -379,7 +377,7 @@ export async function createStore(
      */
     updateConnections(accountId: string, grantId: string, changes: Connection[]) {
       return transaction(async (db) => {
-        const row = await lockRow(db, grantId, accountId);
+        const row = await lockRow(db, hash(`grant:${grantId}`), accountId);
         if (!row) return false;
         const { value, connections: current } = readRow(row);
         const replaced = new Set(changes.map((change) => change.instance));
@@ -395,7 +393,7 @@ export async function createStore(
     /** Removes one site; removing the last one revokes the whole connection. */
     removeConnection(accountId: string, grantId: string, instance: string) {
       return transaction(async (db) => {
-        const row = await lockRow(db, grantId, accountId);
+        const row = await lockRow(db, hash(`grant:${grantId}`), accountId);
         if (!row) return false;
         const { value, connections: current } = readRow(row);
         const connections = current.filter((connection) => connection.instance !== instance);
@@ -406,12 +404,13 @@ export async function createStore(
       });
     },
     async revokeCredential(accountId: string, grantId: string) {
+      const grant = hash(`grant:${grantId}`);
       const owned = await pool.query(
         "SELECT 1 FROM galaxy_broker_credentials WHERE grant_id=$1 AND account_id=$2 AND expires_at>$3",
-        [grantId, accountId, Date.now()],
+        [grant, accountId, Date.now()],
       );
       if (owned.rowCount !== 1) return false;
-      await revoke(grantId);
+      await revoke(grant);
       return true;
     },
     async rateLimit(ip: string) {

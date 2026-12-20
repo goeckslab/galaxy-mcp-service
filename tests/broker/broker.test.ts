@@ -1674,25 +1674,31 @@ describe("durable Galaxy credential broker", () => {
         },
         Date.now() + 60000,
       );
-      const grantId = (await store.managedCredential(accountId, id))!.grantId;
+      // The stored grant id, which the old table referenced.
+      const grantId = (
+        await database.query<{ grant_id: string }>(
+          "SELECT grant_id FROM galaxy_broker_credentials WHERE account_id=$1",
+          [accountId],
+        )
+      ).rows[0]!.grant_id;
       await database.query("INSERT INTO galaxy_broker_events (id,grant_id) VALUES ($1,$2)", [
         `sub_${id}`,
         grantId,
       ]);
       expect(
-        await store.updateConnections(accountId, grantId, [
+        await store.updateConnections(accountId, id, [
           { instance: "us", apiKey: `${keys.us}-new`, baseUrl: config.instances.us! },
         ]),
       ).toBe(true);
       expect(await store.credential(id)).toMatchObject({
         connections: [{ instance: "eu" }, { instance: "us", apiKey: `${keys.us}-new` }],
       });
-      expect(await store.removeConnection(accountId, grantId, "eu")).toBe(true);
+      expect(await store.removeConnection(accountId, id, "eu")).toBe(true);
       expect(await store.credential(id)).toMatchObject({
         instance: "us",
         connections: [{ instance: "us" }],
       });
-      expect(await store.revokeCredential(accountId, grantId)).toBe(true);
+      expect(await store.revokeCredential(accountId, id)).toBe(true);
       expect(await store.credential(id)).toBeUndefined();
       expect(
         (await database.query("SELECT 1 FROM galaxy_broker_events WHERE grant_id=$1", [grantId]))
