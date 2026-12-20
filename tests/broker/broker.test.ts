@@ -1,19 +1,16 @@
-import { execFile } from "node:child_process";
 import { createHash, createPublicKey, generateKeyPairSync, randomBytes, verify } from "node:crypto";
 import { once } from "node:events";
 import { createServer, type Server, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
-import { promisify } from "node:util";
 
 import pg from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from "vitest";
 
 import { createBroker, type BrokerConfig } from "../../apps/broker/src/broker.js";
 import { createStore } from "../../apps/broker/src/store.js";
 import { loadUniversalAuth } from "../../apps/service/src/auth.js";
 import { modernRequest, startTestService } from "../helpers/service.js";
 
-const exec = promisify(execFile);
 const resource = "http://127.0.0.1/mcp";
 const callback = "http://127.0.0.1/callback";
 const keys = { us: "fixture-alice-us-key", eu: "fixture-bob-eu-key" };
@@ -21,7 +18,6 @@ const otherClientSecret = "fixture-other-confidential-client-secret";
 const apiRequests: string[] = [];
 // Access tokens a signed-in site accepts, mapped to the Galaxy account; null is a sign-in Galaxy has not linked yet.
 const bearerUsers = new Map<string, string | null>();
-let container: string | undefined;
 let databaseUrl: string;
 let galaxy: Server;
 let server: Server;
@@ -296,53 +292,7 @@ async function managementPost(
 }
 
 beforeAll(async () => {
-  databaseUrl = process.env.BROKER_TEST_DATABASE_URL || "";
-  if (!databaseUrl) {
-    container = `galaxy-broker-test-${randomBytes(6).toString("hex")}`;
-    await exec("docker", [
-      "run",
-      "--detach",
-      "--rm",
-      "--name",
-      container,
-      "--publish",
-      "127.0.0.1::5432",
-      "--env",
-      "POSTGRES_PASSWORD=fixture-only-password",
-      "--env",
-      "POSTGRES_DB=galaxy_broker_test",
-      "postgres:17-alpine",
-    ]);
-    const port = (await exec("docker", ["port", container, "5432/tcp"])).stdout
-      .trim()
-      .split(":")
-      .at(-1);
-    databaseUrl = `postgres://postgres:fixture-only-password@127.0.0.1:${port}/galaxy_broker_test`;
-    for (let attempt = 0; attempt < 50; attempt++) {
-      try {
-        await exec("docker", [
-          "exec",
-          container,
-          "pg_isready",
-          "-h",
-          "127.0.0.1",
-          "-U",
-          "postgres",
-        ]);
-        break;
-      } catch {
-        if (attempt === 49) throw new Error("Disposable PostgreSQL did not start.");
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }
-    }
-  }
-  const target = new URL(databaseUrl);
-  if (
-    !["127.0.0.1", "localhost", "[::1]"].includes(target.hostname) ||
-    target.pathname !== "/galaxy_broker_test"
-  ) {
-    throw new Error("Broker tests require a dedicated loopback galaxy_broker_test database.");
-  }
+  databaseUrl = inject("brokerDatabaseUrl");
   galaxy = createServer((req, res) => {
     const path = new URL(req.url!, "http://fixture").pathname;
     if (path.startsWith("/signin/")) {
@@ -452,7 +402,6 @@ afterAll(async () => {
   await broker?.close();
   await database?.end();
   await close(galaxy);
-  if (container) await exec("docker", ["stop", container]);
 }, 30000);
 
 describe("durable Galaxy credential broker", () => {

@@ -11,8 +11,21 @@ export default defineConfig({
     },
   },
   test: {
-    // Only the repository's own suites; local copies under artifacts/ must not run.
-    include: ["tests/**/*.test.ts"],
     fileParallelism: false,
+    projects: [
+      {
+        extends: true,
+        test: { name: "service", include: ["tests/{unit,integration,contract}/**/*.test.ts"] },
+      },
+      {
+        extends: true,
+        // One database for every broker test file.
+        test: {
+          name: "broker",
+          include: ["tests/broker/**/*.test.ts"],
+          globalSetup: ["tests/broker/database.ts"],
+        },
+      },
+    ],
   },
 });
