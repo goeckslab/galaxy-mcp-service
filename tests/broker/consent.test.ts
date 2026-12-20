@@ -1,0 +1,278 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  Browser,
+  type Tokens,
+  apiRequests,
+  authorization,
+  callback,
+  codeFor,
+  config,
+  consent,
+  database,
+  exchange,
+  introspect,
+  keys,
+  restartBroker,
+  resume,
+  ticked,
+  useBroker,
+} from "./harness.js";
+
+useBroker();
+
+describe("Connecting Galaxy sites on the consent page", () => {
+  it("uses only the us alias for usegalaxy.org authorization", async () => {
+    const before = apiRequests.length;
+    await restartBroker({
+      ...config,
+      instances: { ...config.instances, us: "https://usegalaxy.org" },
+    });
+    try {
+      const { html } = await authorization();
+      expect(html).toContain(
+        '<input type="checkbox" name="site.us" value="yes"><span class="name">Galaxy US</span><span class="host">usegalaxy.org</span>',
+      );
+      expect(html).toContain('id="key-us" name="api_key.us"');
+      expect(html).toContain('aria-label="API key for Galaxy US"');
+      expect(html).toContain('href="https://usegalaxy.org/user/api_key"');
+      expect(html).not.toContain("api_key.main");
+      expect(html).toContain('name="api_key.eu"');
+      expect(apiRequests).toHaveLength(before);
+    } finally {
+      await restartBroker();
+    }
+  });
+
+  it("offers an invite-only site by address alone and connects it only for a listed Galaxy account", async () => {
+    const invited = (emails: string[]) => ({
+      ...config,
+      hiddenSites: { eu: { name: "Galaxy Invited", emails } },
+    });
+    await restartBroker(invited(["EU-User@example.org"]));
+    try {
+      const { html } = await authorization();
+      expect(html).not.toContain("api_key.eu");
+      expect(html).not.toContain("Galaxy Invited");
+      expect(html).toContain('name="other_site"');
+      expect(html).toContain("Another Galaxy site?");
+      expect(html).toContain("For Galaxy sites that are not listed here.");
+      const response = await exchange(
+        await codeFor(
+          "us",
+          "client-a",
+          undefined,
+          {},
+          { "api_key.us": keys.us, other_site: `${config.instances.eu}/`, other_key: keys.eu },
+        ),
+      );
+      expect(response.status).toBe(200);
+      const issued = (await response.json()) as Tokens;
+      expect((await (await introspect(issued.access_token)).json()).galaxy_connections).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ instance: "eu", api_key: keys.eu }),
+          expect.objectContaining({ instance: "us" }),
+        ]),
+      );
+      const unknown = await consent(await authorization(), "us", {
+        other_site: "galaxy.example.org",
+        other_key: "fixture-unknown-key",
+      });
+      expect(unknown.status).toBe(400);
+      expect(await unknown.text()).toContain(
+        "galaxy.example.org is not one of the Galaxy sites this service connects to.",
+      );
+      await restartBroker(invited(["someone-else@example.org"]));
+      const before = (
+        await database.query("SELECT count(*)::int AS n FROM galaxy_broker_credentials")
+      ).rows[0].n;
+      const refused = await consent(await authorization(), "us", {
+        other_site: config.instances.eu!,
+        other_key: keys.eu,
+      });
+      expect(refused.status).toBe(400);
+      expect(await refused.text()).toContain("is open to invited accounts only");
+      expect(
+        (await database.query("SELECT count(*)::int AS n FROM galaxy_broker_credentials")).rows[0]
+          .n,
+      ).toBe(before);
+    } finally {
+      await restartBroker();
+    }
+  });
+
+  it("rejects empty, obsolete, duplicate, unapproved and partially invalid connection sets without saving any keys", async () => {
+    for (const fields of [
+      {},
+      { "api_key.us": "", "api_key.eu": "" },
+      { "api_key.us": keys.us, "api_key.eu": "wrong-key" },
+      { "api_key.us": keys.us, "api_key.eu": keys.us },
+      { "api_key.unknown": keys.us },
+      { "api_key.us": keys.us, instance: "us", api_key: keys.us },
+    ]) {
+      const before = (await database.query("SELECT count(*) FROM galaxy_broker_credentials"))
+        .rows[0];
+      const auth = await authorization();
+      expect(auth.html).toContain('name="api_key.us"');
+      expect(auth.html).toContain('name="api_key.eu"');
+      expect(auth.html).toContain("Tick the Galaxy sites to connect.");
+      expect(auth.html).toContain('href="http://127.0.0.1/support#request-site"');
+      expect(auth.html).toContain("Request a site on GitHub");
+      expect(auth.html).toContain("Never post API keys, passwords or private data.");
+      expect(auth.html).toContain(
+        "I allow client-a to read my Galaxy data and run analyses on the sites I ticked.",
+      );
+      expect(auth.html).toContain(
+        "to add or remove a site, switch accounts, replace a key or disconnect",
+      );
+      const response = await auth.browser.request(auth.location, {
+        method: "POST",
+        headers: { origin: config.issuer, "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams(
+          ticked({ csrf: auth.csrf, consent: "yes", action: "connect", ...fields }),
+        ),
+      });
+      expect(response.status).toBe(400);
+      expect(await response.text()).not.toContain(keys.us);
+      expect(
+        (await database.query("SELECT count(*) FROM galaxy_broker_credentials")).rows[0],
+      ).toEqual(before);
+    }
+    const auth = await authorization();
+    const body = new URLSearchParams({
+      csrf: auth.csrf,
+      consent: "yes",
+      action: "connect",
+      "api_key.us": keys.us,
+    });
+    body.append("api_key.us", keys.us);
+    expect(
+      (
+        await auth.browser.request(auth.location, {
+          method: "POST",
+          headers: { origin: config.issuer, "content-type": "application/x-www-form-urlencoded" },
+          body,
+        })
+      ).status,
+    ).toBe(400);
+    const single = await exchange(
+      await codeFor("us", "client-a", undefined, {}, { "api_key.us": keys.us, "api_key.eu": "" }),
+    );
+    expect(single.status).toBe(200);
+    expect(await (await introspect((await single.json()).access_token)).json()).toMatchObject({
+      active: true,
+      galaxy_connections: [{ instance: "us", api_key: keys.us }],
+    });
+  });
+
+  it("connects only the ticked sites, ignoring a key left in a site that was unticked", async () => {
+    const auth = await authorization();
+    const response = await resume(
+      auth,
+      await auth.browser.request(auth.location, {
+        method: "POST",
+        headers: { origin: config.issuer, "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          csrf: auth.csrf,
+          consent: "yes",
+          action: "connect",
+          "site.us": "yes",
+          "api_key.us": `  ${keys.us}  `,
+          "api_key.eu": "typed-then-unticked",
+        }),
+      }),
+    );
+    let next = response;
+    while (
+      next.status === 303 &&
+      new URL(next.headers.get("location")!, config.issuer).origin === config.issuer
+    ) {
+      next = await auth.browser.request(new URL(next.headers.get("location")!, config.issuer).href);
+    }
+    const issued = (await (
+      await exchange({
+        ...auth,
+        code: new URL(next.headers.get("location")!).searchParams.get("code")!,
+      })
+    ).json()) as Tokens;
+    expect((await (await introspect(issued.access_token)).json()).galaxy_connections).toEqual([
+      { instance: "us", api_key: keys.us, url: config.instances.us },
+    ]);
+    expect(apiRequests.join(" ")).not.toContain("typed-then-unticked");
+  });
+
+  it("rejects CSRF, wrong origins, missing consent, invalid keys and unapproved instances without calling arbitrary URLs", async () => {
+    for (const changes of [
+      { csrf: "wrong" },
+      { consent: "no" },
+      { "api_key.us": "wrong" },
+      { instance: "https://attacker.test" },
+      { api_key: "wrong" },
+    ]) {
+      const auth = await authorization();
+      const response = await consent(auth, "us", changes);
+      expect(response.status).toBe(400);
+      expect(await response.text()).not.toContain(keys.us);
+    }
+    const auth = await authorization();
+    for (const origin of ["https://attacker.test", "null", ""]) {
+      expect(
+        (
+          await auth.browser.request(auth.location, {
+            method: "POST",
+            headers: { origin, "content-type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({ csrf: auth.csrf }),
+          })
+        ).status,
+      ).toBe(400);
+    }
+    expect(
+      (await fetch(`${config.issuer}/auth`, { headers: { host: "attacker.test" } })).status,
+    ).toBe(400);
+    expect(
+      (await fetch(`${config.issuer}/readyz`, { headers: { host: "127.0.0.1" } })).status,
+    ).toBe(200);
+    const cancellation = await authorization();
+    const cancelled = await resume(
+      cancellation,
+      await consent(cancellation, "us", { action: "cancel" }),
+    );
+    expect(cancelled.status).toBe(303);
+    expect(new URL(cancelled.headers.get("location")!).searchParams.get("error")).toBe(
+      "access_denied",
+    );
+    const onceOnly = await authorization();
+    expect((await consent(onceOnly)).status).toBe(200);
+    expect((await consent(onceOnly)).status).toBe(400);
+  });
+
+  it("enforces the persisted interaction rate limit", async () => {
+    const auth = await authorization();
+    for (let attempt = 0; attempt < 29; attempt++) {
+      expect((await auth.browser.request(auth.location)).status).toBe(200);
+    }
+    expect((await auth.browser.request(auth.location)).status).toBe(429);
+  });
+
+  it("supports library form_post responses and changing Galaxy account in the same browser", async () => {
+    const browser = new Browser();
+    const first = await exchange(await codeFor("us", "client-a", browser));
+    expect(first.status).toBe(200);
+    const changed = await exchange(await codeFor("eu", "client-a", browser));
+    expect(changed.status).toBe(200);
+    const changedTokens = (await changed.json()) as Tokens;
+    expect(await (await introspect(changedTokens.access_token)).json()).toMatchObject({
+      active: true,
+      galaxy_connections: [{ instance: "eu" }],
+    });
+    const auth = await authorization("client-a", { response_mode: "form_post" });
+    const post = await resume(auth, await consent(auth));
+    expect(post.status).toBe(200);
+    const html = await post.text();
+    expect(html).toContain(callback);
+    expect(html).toContain('name="code"');
+    expect(html).toContain("<script");
+    expect(post.headers.get("content-security-policy") || "").not.toContain("default-src 'none'");
+    expect(html).not.toMatch(/fixture-.*-key/);
+  });
+});
