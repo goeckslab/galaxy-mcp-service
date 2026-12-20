@@ -57,12 +57,6 @@ const tokenSchema = z
   })
   .passthrough();
 
-async function boundedJson(response: Response): Promise<unknown> {
-  const text = await response.text();
-  if (text.length > 65536) throw new Error("Galaxy sign-in response is too large.");
-  return JSON.parse(text);
-}
-
 export function parseGalaxyLogins(raw: string | undefined): Record<string, GalaxyLoginConfig> {
   if (!raw) return {};
   return configSchema.parse(JSON.parse(raw));
@@ -103,7 +97,7 @@ export function createGalaxyLogins(
           signal: AbortSignal.timeout(10000),
         });
         if (!response.ok) throw new Error("Galaxy sign-in provider is unavailable.");
-        const metadata = discoverySchema.parse(await boundedJson(response));
+        const metadata = discoverySchema.parse(await response.json());
         if (
           metadata.issuer.replace(/\/$/, "") !== site.issuer ||
           (metadata.code_challenge_methods_supported &&
@@ -134,8 +128,7 @@ export function createGalaxyLogins(
       },
       body: new URLSearchParams(form),
     });
-    const body = (await boundedJson(response).catch(() => undefined)) as
-      { error?: unknown } | undefined;
+    const body = (await response.json().catch(() => undefined)) as { error?: unknown } | undefined;
     if (!response.ok) {
       if (response.status === 400 && body?.error === "invalid_grant")
         throw new LoginExpired("Galaxy sign-in is no longer valid.");
