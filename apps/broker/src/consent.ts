@@ -3,8 +3,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { errors, type Provider } from "oidc-provider";
 
 import { isClaudeMetadataUrl } from "./clients.js";
-import { readForm, showContinue, type Context } from "./http.js";
-import { ConnectionProblem, connectPage, problemPage, siteFields } from "./pages.js";
+import { readForm, showContinue, showProblem, type Context } from "./http.js";
+import { ConnectionProblem, connectPage, siteFields } from "./pages.js";
 import type { Progress, SignIn } from "./sign-in.js";
 import type { Sites } from "./sites.js";
 import { MAX_CONNECTIONS, type Connection, type createStore, type Records } from "./store.js";
@@ -187,10 +187,9 @@ export function createConsent(deps: {
         });
       else await complete(apiKeys, users);
     } catch (error) {
-      ctx.respond = true;
-      ctx.status = 400;
-      ctx.type = "html";
-      ctx.body = problemPage(
+      showProblem(
+        ctx,
+        "consent",
         error,
         back
           ? "Connection was not completed. Go back to try again."

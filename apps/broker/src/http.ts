@@ -2,7 +2,9 @@ import type { IncomingMessage } from "node:http";
 
 import { errors, type KoaContextWithOIDC } from "oidc-provider";
 
-import { continuePage, problemPage } from "./pages.js";
+import { logFault } from "./faults.js";
+import { LoginExpired } from "./galaxy-login.js";
+import { ConnectionProblem, continuePage, problemPage } from "./pages.js";
 
 export type Context = KoaContextWithOIDC;
 
@@ -28,15 +30,27 @@ export async function readForm(req: IncomingMessage, allowed: ReadonlySet<string
   return form;
 }
 
-/** Answers with the problem page; see `problemPage`. */
+/** A failure the person caused or can act on, as opposed to a fault on our side. */
+export const isExpected = (error: unknown) =>
+  error instanceof ConnectionProblem ||
+  error instanceof errors.OIDCProviderError ||
+  error instanceof LoginExpired;
+
+/**
+ * Answers with the problem page; see `problemPage`. A fault on our side is logged under `what`
+ * and answered with 500, with the same page and its way back.
+ */
 export function showProblem(
   ctx: Context,
+  what: string,
   error: unknown,
   fallback: string,
   back?: string | { token: string },
   retry?: string,
 ) {
-  ctx.status = 400;
+  const expected = isExpected(error);
+  if (!expected) logFault(what, error);
+  ctx.status = expected ? 400 : 500;
   ctx.type = "html";
   // A way back to the management page is a form POST, which needs a non-null Origin.
   if (back && typeof back !== "string") ctx.set("Referrer-Policy", "same-origin");

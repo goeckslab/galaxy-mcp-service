@@ -3,6 +3,7 @@ import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:
 import { errors, type Adapter, type AdapterConstructor, type AdapterPayload } from "oidc-provider";
 import pg from "pg";
 
+import { logFault } from "./faults.js";
 import { LoginExpired, type LoginTokens } from "./galaxy-login.js";
 
 /** A site authorized with the user's API key, or by signing in to the site's login provider. */
@@ -96,7 +97,7 @@ export async function createStore(
   if ([encryption, ...previous, lookup].some((key) => key.length !== 32))
     throw new Error("Broker encryption key must contain 32 bytes.");
   const pool = new pg.Pool({ connectionString, max: 10, connectionTimeoutMillis: 5000 });
-  pool.on("error", () => console.error("Broker database connection failed."));
+  pool.on("error", (error) => logFault("database connection", error));
   try {
     await pool.query(`
     CREATE TABLE IF NOT EXISTS galaxy_broker_models (

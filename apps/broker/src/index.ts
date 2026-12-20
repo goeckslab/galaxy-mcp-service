@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 
 import { createBroker } from "./broker.js";
+import { describeFault } from "./faults.js";
 import { parseGalaxyLogins } from "./galaxy-login.js";
 
 const requiredNames = [
@@ -77,7 +78,7 @@ try {
   console.error(
     error instanceof MissingConfiguration
       ? error.message
-      : "Broker startup failed. Check required configuration and database connectivity.",
+      : `Broker startup failed: ${describeFault(error)}. Check the configuration and the database.`,
   );
   process.exitCode = 1;
 }

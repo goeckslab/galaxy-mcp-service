@@ -3,12 +3,14 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { errors, type Provider } from "oidc-provider";
 
 import { isClaudeMetadataUrl } from "./clients.js";
-import { readForm, showProblem, type Context } from "./http.js";
+import { logFault } from "./faults.js";
+import { isExpected, readForm, showProblem, type Context } from "./http.js";
 import {
   ConnectionProblem,
   connectionsPage,
   editPage,
   linkExpiredPage,
+  problemPage,
   managementInfoPage,
   methodLabel,
   openManagementPage,
@@ -61,6 +63,20 @@ export function createManagement(deps: {
     ctx.status = 400;
     ctx.type = "html";
     ctx.body = linkExpiredPage();
+  };
+  /** A spent or forged link is expected; anything else is our fault and is not passed off as one. */
+  const failed = (ctx: Context, error: unknown) => {
+    if (isExpected(error)) {
+      linkExpired(ctx);
+      return;
+    }
+    logFault("management", error);
+    ctx.status = 500;
+    ctx.type = "html";
+    ctx.body = problemPage(
+      new ConnectionProblem("Try again in a few minutes.", "Something went wrong on our side"),
+      "",
+    );
   };
   const actionToken = async (action: Action) => {
     const token = randomBytes(32).toString("base64url");
@@ -199,8 +215,11 @@ export function createManagement(deps: {
         300,
       );
       ctx.body = { url: `${deps.issuerOrigin}/connections/${value}`, expires_in: 300 };
-    } catch {
-      linkExpired(ctx);
+    } catch (error) {
+      // The service only reads the status; no page for it.
+      const expected = isExpected(error);
+      if (!expected) logFault("management ticket", error);
+      ctx.status = expected ? 400 : 500;
     }
   };
 
@@ -221,8 +240,8 @@ export function createManagement(deps: {
       ctx.set("Referrer-Policy", "same-origin");
       ctx.type = "html";
       ctx.body = openManagementPage(value);
-    } catch {
-      linkExpired(ctx);
+    } catch (error) {
+      failed(ctx, error);
     }
   };
 
@@ -279,8 +298,8 @@ export function createManagement(deps: {
           // A save token belongs to /connections/save.
           throw new errors.InvalidRequest("Invalid management request.");
       }
-    } catch {
-      linkExpired(ctx);
+    } catch (error) {
+      failed(ctx, error);
     }
   };
 
@@ -345,10 +364,16 @@ export function createManagement(deps: {
       else await applyChanges(ctx, managed, apiKeys);
     } catch (error) {
       if (!back) {
-        linkExpired(ctx);
+        failed(ctx, error);
         return;
       }
-      showProblem(ctx, error, "The change was not saved. Go back to try again.", back);
+      showProblem(
+        ctx,
+        "management",
+        error,
+        "The change was not saved. Go back to try again.",
+        back,
+      );
     }
   };
 

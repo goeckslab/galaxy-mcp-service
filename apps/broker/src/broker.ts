@@ -10,6 +10,7 @@ import { isAllowedMetadataClient, isClaudeMetadataUrl } from "./clients.js";
 import { checkConfig, type BrokerConfig } from "./config.js";
 import { createConsent } from "./consent.js";
 import { createGalaxyLogins } from "./galaxy-login.js";
+import { logFault } from "./faults.js";
 import { pageCsp } from "./http.js";
 import { createManagement, type Action } from "./management.js";
 import { createSignIn, type Managed, type SignIn } from "./sign-in.js";
@@ -185,7 +186,7 @@ export async function createBroker(config: BrokerConfig) {
   provider.proxy = config.trustProxy === true;
   provider.maxIpsCount = 1;
   provider.silent = true;
-  provider.on("server_error", () => console.error("Broker request failed."));
+  provider.on("server_error", (_ctx, error) => logFault("OAuth request", error));
   provider.use(async (ctx, next) => {
     ctx.set("Cache-Control", "no-store");
     ctx.set("X-Content-Type-Options", "nosniff");
@@ -295,7 +296,7 @@ export async function createBroker(config: BrokerConfig) {
     throw error;
   }
   const cleanup = setInterval(() => {
-    void store.cleanup().catch(() => console.error("Broker cleanup failed."));
+    void store.cleanup().catch((error: unknown) => logFault("cleanup", error));
   }, 60000);
   cleanup.unref();
   return {
