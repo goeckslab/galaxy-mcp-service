@@ -2,7 +2,10 @@ import { z } from "zod";
 
 import { basicAuthorization, secureUrl } from "./web.js";
 
-/** A Galaxy site whose users can sign in through an OpenID provider (such as auth.usegalaxy.org) instead of pasting an API key. */
+/**
+ * A Galaxy site whose users can sign in through an OpenID provider (such as auth.usegalaxy.org)
+ * instead of pasting an API key.
+ */
 export interface GalaxyLoginConfig {
   issuer: string;
   client_id: string;
@@ -143,9 +146,10 @@ export function createGalaxyLogins(
       sites.get(instance)?.sign_in_button ?? "Sign in with Keycloak",
     /**
      * Keycloak 26.1 and later end a login session whose first request asks for offline_access
-     * (https://www.keycloak.org/docs/latest/upgrading/#migrating-to-26-1-0),
-     * so the browser would have to sign in again to link the account on the Galaxy site. Such sites take two steps: an
-     * interactive sign-in that only opens the session (response_type=none), then a silent one with offline_access.
+     * (https://www.keycloak.org/docs/latest/upgrading/#migrating-to-26-1-0), so the browser would
+     * have to sign in again to link the account on the Galaxy site. Such sites take two steps: an
+     * interactive sign-in that only opens the session (response_type=none), then a silent one
+     * with offline_access.
      */
     offline,
     async authorizationUrl(

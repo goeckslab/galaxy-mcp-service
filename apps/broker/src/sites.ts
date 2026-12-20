@@ -102,7 +102,7 @@ export function createSites(
         throw new ConnectionProblem(
           `${address} is not one of the Galaxy sites this service connects to.`,
           "Site not available",
-          { href: requestUrl, text: "Request a site" },
+          { action: { href: requestUrl, text: "Request a site" } },
         );
       }
       const apiKey = (form.get("other_key") ?? "").trim();

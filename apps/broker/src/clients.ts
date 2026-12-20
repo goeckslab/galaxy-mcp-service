@@ -44,11 +44,11 @@ export function isAllowedMetadataClient(client: {
   );
 }
 
-// Public registrations use documented callbacks, not a wildcard or open DCR.
-// URL client IDs let native clients use their published identity automatically.
-// Claude Code omits OIDC's application_type; VS Code also declares device_code.
-// Register their code flow explicitly instead of changing vendor metadata or
-// enabling another grant. PKCE and user consent remain required for every client.
+// AI clients registered here, each with the callbacks it documents; there is no open dynamic
+// registration. The URL-shaped IDs are the clients' published metadata documents, registered here
+// with only their code flow: Claude Code omits OIDC's application_type and VS Code also declares
+// device_code. Only Claude's documents are fetched (see isAllowedMetadataClient). PKCE and the
+// user's consent are required for every client.
 const publicClients: ClientMetadata[] = [
   {
     client_id: "https://chatgpt.com/oauth/codex/client.json",

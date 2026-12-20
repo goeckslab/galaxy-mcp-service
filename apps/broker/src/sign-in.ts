@@ -25,7 +25,10 @@ export type Progress = ({ uid: string } | { manage: Managed }) & {
 export type SignIn = Progress &
   (
     | {
-        /** At the provider. "session" is the interactive sign-in of a two-step site, "authorize" the one whose code is exchanged. */
+        /**
+         * At the provider. "session" is the interactive sign-in of a two-step site, "authorize"
+         * the one whose code is exchanged.
+         */
         step: "session" | "authorize";
         verifier: string;
       }
@@ -100,7 +103,10 @@ export function createSignIn(deps: {
       if ("manage" in pending) manage = pending.manage;
       else back = `/interaction/${encodeURIComponent(pending.uid)}`;
     };
-    /** Asks Galaxy whose sign-in this is and carries on; one it has not linked yet is kept ten minutes while the person links it. */
+    /**
+     * Asks Galaxy whose sign-in this is and carries on. One it has not linked yet is kept ten
+     * minutes while the person links it.
+     */
     const signedIn = async (pending: Progress, login: LoginTokens) => {
       const instance = pending.remaining[0]!;
       const baseUrl = sites.url(instance);
@@ -118,11 +124,12 @@ export function createSignIn(deps: {
         throw new ConnectionProblem(
           "A one-time step before you can connect.",
           `Link your ${host} account`,
-          undefined,
           {
-            host,
-            href: `${baseUrl}/authnz/keycloak/login?redirect=true`,
-            button: logins.signInButton(instance),
+            link: {
+              host,
+              href: `${baseUrl}/authnz/keycloak/login?redirect=true`,
+              button: logins.signInButton(instance),
+            },
           },
         );
       }

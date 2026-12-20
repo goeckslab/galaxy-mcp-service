@@ -18,15 +18,24 @@ export const escapeHtml = (value: string) =>
       })[character]!,
   );
 
-/** A connection failure the person connecting can act on; its message is shown to them. */
+/**
+ * A connection failure the person connecting can act on; its message is shown to them. `action`
+ * adds a button that opens a page; `link` turns the page into the steps of linking a sign-in.
+ */
 export class ConnectionProblem extends Error {
+  readonly action: { href: string; text: string } | undefined;
+  readonly link: { host: string; href: string; button: string } | undefined;
   constructor(
     message: string,
     readonly title = "Galaxy is not connected yet",
-    readonly action?: { href: string; text: string },
-    readonly link?: { host: string; href: string; button: string },
+    extra: {
+      action?: ConnectionProblem["action"];
+      link?: ConnectionProblem["link"];
+    } = {},
   ) {
     super(message);
+    this.action = extra.action;
+    this.link = extra.link;
   }
 }
 
