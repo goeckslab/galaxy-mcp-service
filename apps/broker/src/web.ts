@@ -18,7 +18,9 @@ export function secureUrl(value: string, allowLoopback: boolean, { query = false
     url.hash
   ) {
     throw new BrokerError(
-      "A configured URL is not HTTPS, or has credentials, a fragment or a query.",
+      query
+        ? "A provider endpoint is not HTTPS, or has credentials or a fragment."
+        : "A configured URL is not HTTPS, or has credentials, a query or a fragment.",
     );
   }
   return url;

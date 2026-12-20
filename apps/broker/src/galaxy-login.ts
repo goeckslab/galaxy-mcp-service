@@ -76,7 +76,7 @@ export function createGalaxyLogins(
         instance,
         {
           ...value,
-          issuer: secureUrl(value.issuer, allowLoopback, { query: true }).href.replace(/\/$/, ""),
+          issuer: secureUrl(value.issuer, allowLoopback).href.replace(/\/$/, ""),
         },
       ];
     }),
