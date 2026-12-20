@@ -32,7 +32,7 @@ C="sudo docker compose --project-name galaxy-mcp --env-file data/lightsail.env -
 
 ## 2. Tag the release
 
-1. The commit is on `main`, reviewed, and its [checks](client-compatibility.md#checks) pass.
+1. The commit is on `main`, reviewed, its [checks](../CONTRIBUTING.md#before-each-commit) pass, and it passed the [manual test](manual-test.md).
 2. Name: `release-YYYYMMDD[letter]-NAME`, such as `release-20261213-run-status`. Never reuse a name, even after a failed release.
 3. Tag and push:
 

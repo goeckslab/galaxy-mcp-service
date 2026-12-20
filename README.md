@@ -96,6 +96,6 @@ Logs hold protocol metadata only: never credentials, authorization headers, user
 - [Credential broker](docs/broker.md): OAuth, client registration, Galaxy sites.
 - [AWS deployment](docs/aws-deployment.md): first setup of the hosted stack.
 - [Operations](docs/operations.md): releases, rollback, monitoring.
-- [Client compatibility](docs/client-compatibility.md): checks and client acceptance.
+- [Manual test](docs/manual-test.md): what to check on a staging server before each release.
 - [Contributing](CONTRIBUTING.md): checks, commits, review, changes that touch the plugin.
 - [Security](SECURITY.md): reporting a vulnerability.
