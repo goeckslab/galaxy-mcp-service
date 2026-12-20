@@ -9,5 +9,4 @@
 data
 artifacts
 .env
-to-do.md
-AGENTS.md
+.env.*
