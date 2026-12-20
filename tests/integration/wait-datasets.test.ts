@@ -72,15 +72,21 @@ describe("waiting for datasets", () => {
     });
     expect(queries).toHaveLength(2);
     expect(queries[0]!.get("v")).toBe("dev");
+    // Galaxy filters by id, so a dataset far back in a long history is found too.
     expect([queries[0]!.getAll("q"), queries[0]!.getAll("qv")]).toEqual([
-      ["deleted", "history_content_type"],
-      ["false", "dataset"],
+      ["deleted", "history_content_type", "type_id-in"],
+      ["false", "dataset", "dataset-d1,dataset-d2"],
     ]);
   }, 15_000);
 
   it("reports what is still processing when the wait ends, and tells the assistant to keep waiting", async () => {
-    const { call } = await service([[cycle(3, "queued"), cycle(2, "upload"), cycle(1, "ok")]]);
+    const { queries, call } = await service([
+      [cycle(3, "queued"), cycle(2, "upload"), cycle(1, "ok")],
+    ]);
     const waited = await call({ historyId: "h1", timeoutSeconds: 1 });
+    // Without ids, Galaxy returns only what is still processing.
+    expect(queries[0]!.getAll("q").at(-1)).toBe("state-in");
+    expect(queries[0]!.getAll("qv").at(-1)?.split(",")).toContain("running");
     expect(waited.structuredContent.data).toMatchObject({
       done: false,
       ready: 0,
@@ -122,9 +128,11 @@ describe("waiting for datasets", () => {
   });
 
   it("points out ids that look like history item numbers", async () => {
-    const { call } = await service([[cycle(1, "ok")]]);
+    const { queries, call } = await service([[cycle(1, "ok")]]);
     const waited = await call({ historyId: "h1", datasetIds: ["d1", "3"], timeoutSeconds: 5 });
     expect(waited.structuredContent.data).toMatchObject({ missing: ["3"] });
+    // Not sent: Galaxy would refuse the whole request for an id it cannot decode.
+    expect(queries[0]!.getAll("qv").at(-1)).toBe("dataset-d1");
     expect(waited.structuredContent.message).toContain("history item numbers (hid)");
   });
 });

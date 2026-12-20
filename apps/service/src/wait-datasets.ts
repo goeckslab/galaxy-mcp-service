@@ -15,7 +15,8 @@ import {
  */
 
 const PENDING = new Set(["new", "upload", "queued", "running", "setting_metadata"]);
-const SCAN_LIMIT = 1000;
+/** Most datasets read at once; the tool waits for at most 200 by id. */
+const READ_LIMIT = 1000;
 const LISTED = 50;
 
 const input = z
@@ -98,11 +99,20 @@ function sleep(ms: number, signal: AbortSignal) {
 /** Galaxy holds no history under the id: 404, or 400 for an id it could not decode. */
 const NO_HISTORY = "no history";
 
+/**
+ * The history's datasets with the given ids, or, without ids, the ones still processing. Galaxy
+ * filters them, so a dataset far back in a long history is still found.
+ */
 async function readDatasets(
   historyId: string,
+  ids: string[] | undefined,
   connection: GalaxyConnection,
   signal: AbortSignal,
 ): Promise<Item[] | typeof NO_HISTORY | undefined> {
+  if (ids?.length === 0) return [];
+  const [field, value] = ids
+    ? ["type_id-in", ids.map((id) => `dataset-${id}`).join(",")]
+    : ["state-in", [...PENDING].join(",")];
   const galaxy = createRequestGalaxyContext(
     connection,
     AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
@@ -114,10 +124,10 @@ async function readDatasets(
         query: {
           v: "dev",
           order: "hid-dsc",
-          limit: SCAN_LIMIT,
+          limit: READ_LIMIT,
           keys: "id,hid,name,state",
-          q: ["deleted", "history_content_type"],
-          qv: ["false", "dataset"],
+          q: ["deleted", "history_content_type", field],
+          qv: ["false", "dataset", value],
         },
       },
     })
@@ -192,7 +202,10 @@ async function waitForDatasets(
   // Without ids, keep watching the datasets that were processing at the start, so newly added ones do not extend the wait.
   let wanted = args.datasetIds;
   for (;;) {
-    const datasets = await readDatasets(args.historyId, connection, signal);
+    // Galaxy refuses the whole request for an id it cannot decode, such as a history item number;
+    // those are reported missing without asking.
+    const ids = wanted?.filter((id) => /^[0-9a-f]+$/i.test(id) && !looksLikeHid(id));
+    const datasets = await readDatasets(args.historyId, ids, connection, signal);
     const waited = Math.round((Date.now() - started) / 1000);
     if (datasets === NO_HISTORY) {
       return result({
