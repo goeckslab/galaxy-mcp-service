@@ -2,10 +2,11 @@
 #   ansible-playbook -i HOST, deploy/server/release.yml -e tag=release-YYYYMMDD-NAME
 # It checks the tag is on main and that GitHub built and signed its image, then runs the deploy
 # command on the server, which switches the containers and restores the old ones on failure.
-# Needs SSH and sudo on the server, and gh signed in on your machine. Slack gets the result when the
+# Needs your SSH key on the server's ubuntu user, and gh signed in on your machine. Slack gets the result when the
 # server has a webhook in /etc/galaxy-mcp/slack.env.
 - name: Release
   hosts: all
+  remote_user: ubuntu
   gather_facts: false
   vars:
     deploy_command: /usr/local/sbin/galaxy-mcp-deploy
@@ -108,3 +109,5 @@
         RESULT: "{{ deployed.stdout_lines | last }}"
       become: true
       changed_when: false
+      # The release has gone out; a Slack failure shows here and must not read as a failed release.
+      ignore_errors: true

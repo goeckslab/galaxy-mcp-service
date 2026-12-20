@@ -5,6 +5,7 @@
 # Releases then go through release.yml. Tag: systemd (starting the timer).
 - name: Set up the server
   hosts: all
+  remote_user: ubuntu
   become: true
   vars:
     deploy_command: /usr/local/sbin/galaxy-mcp-deploy
