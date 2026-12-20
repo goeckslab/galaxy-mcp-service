@@ -10,7 +10,7 @@ Run the checks with no live Galaxy credentials in your environment:
 env -u GALAXY_URL -u GALAXY_API_KEY pnpm check:all
 ```
 
-- `pnpm check` alone covers lint, formatting, types and the service tests; `check:all` adds the deploy-script and broker tests (Docker needed), as CI runs them.
+- `pnpm check` alone covers lint, formatting, types and the service tests; `check:all` adds the Python lint and format check ([ruff](https://docs.astral.sh/ruff/), for example in a virtualenv), the deploy-script tests and the broker tests (Docker needed), as CI runs them.
 - The container build runs `pnpm check` too, so a release with a failing lint, format, type or service test does not build. `pnpm format` fixes the formatting. The broker and deploy tests run only here and in CI.
 - A change to a tool's name, schema or description usually needs `tests/contract` and `tests/integration` updated.
 

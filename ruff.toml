@@ -1,0 +1,9 @@
+# Python here: the report reader the service runs, the deploy and report scripts, and their tests.
+line-length = 100
+target-version = "py311"
+extend-include = ["deploy/galaxy-mcp-deploy"]
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+# The formatter sets the line length; it leaves long strings and comments alone.
+ignore = ["E501"]

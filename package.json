@@ -17,6 +17,7 @@
     "lint": "eslint .",
     "format": "prettier --write \"**/*.{ts,mjs}\"",
     "format:check": "prettier --check \"**/*.{ts,mjs}\"",
+    "lint:python": "ruff check . && ruff format --check .",
     "start": "node apps/service/dist/index.js",
     "typecheck": "tsc -b --pretty false && tsc -p tsconfig.tests.json --pretty false",
     "test": "pnpm test:unit && pnpm test:contract && pnpm test:integration",
@@ -25,7 +26,7 @@
     "test:integration": "vitest run tests/integration",
     "test:broker": "vitest run tests/broker",
     "test:deploy": "python3 -B -m unittest discover -s tests/deploy",
-    "check:all": "pnpm check && pnpm test:deploy && pnpm test:broker",
+    "check:all": "pnpm check && pnpm lint:python && pnpm test:deploy && pnpm test:broker",
     "start:broker": "node apps/broker/dist/index.js"
   },
   "devDependencies": {
