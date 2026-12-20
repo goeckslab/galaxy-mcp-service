@@ -183,6 +183,22 @@ export async function createBroker(config: BrokerConfig) {
     signInNext: signIn.next,
   });
 
+  /** The broker's own page for a request; undefined for the OAuth provider's routes. */
+  const pageFor = (ctx: KoaContextWithOIDC) => {
+    const { path } = ctx;
+    if (path === "/connections" && ctx.method === "GET") return () => management.info(ctx);
+    const ticket = /^\/connections\/([A-Za-z0-9_-]{43})$/.exec(path)?.[1];
+    if (ticket) return () => management.open(ctx, ticket);
+    if (path === "/connections/start" || path === "/connections/action")
+      return () => management.action(ctx);
+    if (path === "/connections/save") return () => management.save(ctx);
+    if (path === "/interaction/keycloak/callback" || path === "/interaction/keycloak/linked")
+      return () => signIn.returned(ctx);
+    const interaction = /^\/interaction\/([A-Za-z0-9_-]+)(\/galaxy-login)?$/.exec(path);
+    if (interaction) return () => consent(ctx, interaction[1]!, Boolean(interaction[2]));
+    return undefined;
+  };
+
   provider.proxy = config.trustProxy === true;
   provider.maxIpsCount = 1;
   provider.silent = true;
@@ -222,23 +238,7 @@ export async function createBroker(config: BrokerConfig) {
 
     const oidcCtx = ctx as KoaContextWithOIDC;
     if (ctx.path === "/management/ticket") return management.ticket(oidcCtx);
-    const ticket = /^\/connections\/([A-Za-z0-9_-]{43})$/.exec(ctx.path)?.[1];
-    const interaction = /^\/interaction\/([A-Za-z0-9_-]+)(\/galaxy-login)?$/.exec(ctx.path);
-    const page =
-      ctx.path === "/connections" && ctx.method === "GET"
-        ? () => management.info(oidcCtx)
-        : ticket
-          ? () => management.open(oidcCtx, ticket)
-          : ctx.path === "/connections/start" || ctx.path === "/connections/action"
-            ? () => management.action(oidcCtx)
-            : ctx.path === "/connections/save"
-              ? () => management.save(oidcCtx)
-              : ctx.path === "/interaction/keycloak/callback" ||
-                  ctx.path === "/interaction/keycloak/linked"
-                ? () => signIn.returned(oidcCtx)
-                : interaction
-                  ? () => consent(oidcCtx, interaction[1]!, Boolean(interaction[2]))
-                  : undefined;
+    const page = pageFor(oidcCtx);
     if (page) {
       ctx.set("Content-Security-Policy", pageCsp);
       await page();

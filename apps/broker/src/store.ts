@@ -173,8 +173,7 @@ export async function createStore(
     }
   }
   /** Deletes a grant's credential and every token issued under it. */
-  const revoke = (grant: string, db?: pg.PoolClient) =>
-    db ? deleteGrant(db, grant) : transaction((client) => deleteGrant(client, grant));
+  const revoke = (grant: string) => transaction((db) => deleteGrant(db, grant));
   async function deleteGrant(db: pg.PoolClient, grant: string) {
     await db.query("DELETE FROM galaxy_broker_models WHERE grant_id = $1", [grant]);
     await db.query("DELETE FROM galaxy_broker_credentials WHERE grant_id = $1", [grant]);
@@ -424,7 +423,7 @@ export async function createStore(
         const connections = current.filter((connection) => connection.instance !== instance);
         if (connections.length === current.length) return false;
         if (connections.length) await writeConnections(db, row.grant_id, value, connections);
-        else await revoke(row.grant_id, db);
+        else await deleteGrant(db, row.grant_id);
         return true;
       });
     },

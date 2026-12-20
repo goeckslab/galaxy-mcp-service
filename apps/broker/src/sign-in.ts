@@ -38,8 +38,9 @@ export type SignIn = Progress &
         login: LoginTokens;
       }
     | {
-        /** Signed in; waiting for the browser to return to the consent page. */
+        /** Signed in; waiting for the browser to return to the consent page it came from. */
         step: "returned";
+        uid: string;
       }
   );
 
@@ -146,7 +147,7 @@ export function createSignIn(deps: {
           await deps.applyChanges(ctx, pending.manage, [...progress.apiKeys, ...progress.signedIn]);
         return;
       }
-      const resume = await signIns.add({ ...progress, step: "returned" });
+      const resume = await signIns.add({ ...progress, uid: pending.uid, step: "returned" });
       // The interaction cookie is scoped to the interaction's path, so the same browser has to return there.
       ctx.status = 303;
       ctx.redirect(

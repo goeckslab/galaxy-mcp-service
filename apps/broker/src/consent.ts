@@ -112,7 +112,6 @@ export function createConsent(deps: {
           !pending ||
           pending.consumed ||
           pending.step !== "returned" ||
-          !("uid" in pending) ||
           pending.uid !== details.uid
         )
           throw new errors.InvalidRequest("Invalid sign-in.");
