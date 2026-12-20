@@ -1,5 +1,22 @@
-# Security reports
+# Security policy
 
-Please report suspected vulnerabilities in the Galaxy MCP service privately through the [support contact form](https://mcp.galaxyproject.org/support#private-contact). Include the affected endpoint or feature, expected and observed behavior, and a minimal reproduction if possible. Redact API keys, OAuth tokens, passwords, private datasets, and personal information from reports and logs.
+## Reporting a vulnerability
 
-Do not open a public GitHub issue for a security report. We will use the reply address you provide to follow up and coordinate a fix and disclosure. For urgent account protection, revoke the affected API key in your Galaxy account.
+Please report security issues privately, not in a public issue or pull request.
+
+The preferred route is GitHub's private vulnerability reporting: open the
+[Security tab](https://github.com/galaxyproject/galaxy-mcp-service/security/advisories/new) of this
+repository and choose "Report a vulnerability". If that does not work for you, email
+galaxy-committers@lists.galaxyproject.org with `[SECURITY]` in the subject, as described in the
+[Galaxy security policy](https://github.com/galaxyproject/galaxy/blob/dev/SECURITY.md), or use the
+service's [private contact form](https://mcp.galaxyproject.org/support#private-contact).
+
+Include what you found, where (the endpoint or file), and how to reproduce it. Leave API keys, OAuth
+tokens, passwords and private data out of reports and logs. We will acknowledge the report and work
+out a fix and its disclosure with you.
+
+To protect an account at once, revoke the affected API key in Galaxy.
+
+## Supported versions
+
+Fixes go into the service running at mcp.galaxyproject.org.
