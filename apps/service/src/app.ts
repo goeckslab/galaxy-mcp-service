@@ -243,13 +243,14 @@ export function createApp(options: AppOptions = {}) {
 
   const errors: ErrorRequestHandler = (error, req, res, next) => {
     if (res.headersSent) return next(error);
+    // The body parser's errors carry the client error's status (400, 413, 415); anything else is
+    // a failure on our side.
+    const reported =
+      typeof error === "object" && error !== null && "status" in error ? error.status : undefined;
+    const status =
+      typeof reported === "number" && reported >= 400 && reported < 500 ? reported : 500;
     const parseError = error instanceof SyntaxError && "body" in error;
-    const tooLarge =
-      typeof error === "object" &&
-      error !== null &&
-      "type" in error &&
-      error.type === "entity.too.large";
-    const code = parseError ? -32700 : -32600;
+    const code = parseError ? -32700 : status === 500 ? -32603 : -32600;
     res.locals.jsonrpc_error_code = code;
     metadataLog(
       {
@@ -261,16 +262,18 @@ export function createApp(options: AppOptions = {}) {
       },
       log,
     );
-    res.status(tooLarge ? 413 : 400).json({
+    res.status(status).json({
       jsonrpc: "2.0",
       id: null,
       error: {
         code,
         message: parseError
           ? "Parse error"
-          : tooLarge
+          : status === 413
             ? "Request body too large"
-            : "Invalid request",
+            : status === 500
+              ? "Internal error"
+              : "Invalid request",
       },
     });
   };
