@@ -1,7 +1,6 @@
 {
   "files": [],
   "references": [
-    { "path": "packages/protocol" },
     { "path": "apps/service" },
     { "path": "apps/broker" }
   ]

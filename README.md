@@ -75,7 +75,7 @@ This shared-key mode is for one trusted user on loopback only. To run the broker
 | Home, support, privacy and terms pages | [`apps/service/public/`](apps/service/public), wrapped by [`public-pages.ts`](apps/service/src/public-pages.ts) |
 | HTTP routes, Host checks, health | [`app.ts`](apps/service/src/app.ts) |
 | How `mcp` checks tokens and picks a site | [`auth.ts`](apps/service/src/auth.ts), [`galaxy-connection.ts`](apps/service/src/galaxy-connection.ts) |
-| Request logging and redaction | [`packages/protocol/src/index.ts`](packages/protocol/src/index.ts) |
+| Request logging and redaction | [`request-log.ts`](apps/service/src/request-log.ts) |
 | Usage counts | [`usage.ts`](apps/service/src/usage.ts); report: [`deploy/usage-report.py`](deploy/usage-report.py) |
 | OAuth server setup and routes | [`broker.ts`](apps/broker/src/broker.ts) |
 | Consent page, signing in to several sites, connection management | [`consent.ts`](apps/broker/src/consent.ts), [`sign-in.ts`](apps/broker/src/sign-in.ts), [`management.ts`](apps/broker/src/management.ts) |

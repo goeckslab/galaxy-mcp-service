@@ -13,7 +13,7 @@ import {
   metadataLog,
   requestId,
   requireModernProtocolHeader,
-} from "@galaxy-mcp-service/protocol";
+} from "./request-log.js";
 
 import type { UniversalAuth } from "./auth.js";
 import { createGalaxyMcpHandler, type GalaxyConnection } from "./mcp.js";

@@ -9,11 +9,9 @@ RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig*.json ./
 COPY apps/service/package.json apps/service/package.json
 COPY apps/broker/package.json apps/broker/package.json
-COPY packages/protocol/package.json packages/protocol/package.json
 RUN pnpm install --frozen-lockfile
 
 COPY apps apps
-COPY packages packages
 COPY tests tests
 COPY deploy deploy
 COPY .prettierrc.json eslint.config.mjs vitest.config.ts ./
@@ -27,7 +25,6 @@ RUN corepack enable && chown node:node /app
 COPY --chown=node:node LICENSE package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY --chown=node:node apps/service/package.json apps/service/package.json
 COPY --chown=node:node apps/broker/package.json apps/broker/package.json
-COPY --chown=node:node packages/protocol/package.json packages/protocol/package.json
 
 USER node
 RUN pnpm install --prod --frozen-lockfile
@@ -36,7 +33,6 @@ COPY --chown=node:node --from=build /app/apps/service/dist apps/service/dist
 COPY --chown=node:node --from=build /app/apps/service/src/report-reader.py apps/service/dist/report-reader.py
 COPY --chown=node:node --from=build /app/apps/service/public apps/service/public
 COPY --chown=node:node --from=build /app/apps/broker/dist apps/broker/dist
-COPY --chown=node:node --from=build /app/packages/protocol/dist packages/protocol/dist
 # Where the service keeps its usage counts (USAGE_DIR); a mounted volume takes this owner.
 RUN mkdir usage
 

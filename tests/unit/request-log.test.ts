@@ -7,7 +7,7 @@ import {
   extractRequestMetadata,
   redactSecrets,
   requireModernProtocolHeader,
-} from "../../packages/protocol/src/index.js";
+} from "../../apps/service/src/request-log.js";
 
 const body = {
   jsonrpc: "2.0",
