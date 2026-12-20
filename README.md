@@ -72,7 +72,7 @@ This shared-key mode is for one trusted user on loopback only. To run the broker
 | Reading reports | [`report-reader.ts`](apps/service/src/report-reader.ts), [`report-reader.py`](apps/service/src/report-reader.py) |
 | Uploads, collections, user-defined tools, waiting, purpose notes | [`local-upload.ts`](apps/service/src/local-upload.ts), [`collections.ts`](apps/service/src/collections.ts), [`user-tools.ts`](apps/service/src/user-tools.ts), [`wait-datasets.ts`](apps/service/src/wait-datasets.ts), [`run-purpose.ts`](apps/service/src/run-purpose.ts) |
 | Cards and the Galaxy panel | [`history-summary-ui.ts`](apps/service/src/history-summary-ui.ts) |
-| Home, support, privacy and terms pages | [`public-pages.ts`](apps/service/src/public-pages.ts) |
+| Home, support, privacy and terms pages | [`apps/service/public/`](apps/service/public), wrapped by [`public-pages.ts`](apps/service/src/public-pages.ts) |
 | HTTP routes, Host checks, health | [`app.ts`](apps/service/src/app.ts) |
 | How `mcp` checks tokens and picks a site | [`auth.ts`](apps/service/src/auth.ts), [`galaxy-connection.ts`](apps/service/src/galaxy-connection.ts) |
 | Request logging and redaction | [`packages/protocol/src/index.ts`](packages/protocol/src/index.ts) |

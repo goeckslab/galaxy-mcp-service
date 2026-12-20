@@ -68,7 +68,10 @@ describe("HTTP MCP service", () => {
           .toString(),
       ).toBe("WEBP");
     }
-    const home = await (await fetch(`${baseUrl}/`)).text();
+    // Line breaks in the page files carry no meaning.
+    const page = async (path: string) =>
+      (await (await fetch(`${baseUrl}${path}`)).text()).replace(/\s+/g, " ");
+    const home = await page("/");
     expect(home).toContain('<img src="/conversation-demo.webp"');
     expect(home).toContain(
       'srcset="/conversation-still.webp" media="(prefers-reduced-motion: reduce)"',
@@ -80,11 +83,11 @@ describe("HTTP MCP service", () => {
     expect(home).toContain('href="https://galaxy.cfdeworkspace.org"');
     expect(home).toContain('href="https://mcp.galaxyproject.org/connections"');
     expect(home).toContain("<code>https://mcp.galaxyproject.org/mcp</code>");
-    expect(home).toContain("<code>/plugin marketplace add galaxyproject/galaxy-hosted-plugin\n");
+    expect(home).toContain("<code>/plugin marketplace add galaxyproject/galaxy-hosted-plugin ");
     expect(home).toContain('href="https://github.com/galaxyproject/galaxy-hosted-plugin#install"');
     expect(home).toContain("manage my Galaxy connections");
     expect(home).not.toContain("one selected instance per authorization");
-    const support = await (await fetch(`${baseUrl}/support`)).text();
+    const support = await page("/support");
     expect(support).toContain('id="request-site"');
     expect(support).toContain(
       'href="https://github.com/galaxyproject/galaxy-hosted-plugin/issues"',
@@ -93,7 +96,7 @@ describe("HTTP MCP service", () => {
       'href="https://docs.google.com/forms/d/e/1FAIpQLScT1Wdt9Zc4Jp1uXTj4gEHyKL7jF7gTCBApI16ojtzljYZlGA/viewform"';
     expect(support).toContain(privateContact);
     expect(support).toContain('id="private-contact"');
-    const privacy = await (await fetch(`${baseUrl}/privacy`)).text();
+    const privacy = await page("/privacy");
     expect(privacy).toContain(privateContact);
     expect(privacy).toContain("Google Forms");
     expect(privacy).toContain("not shown to other respondents");

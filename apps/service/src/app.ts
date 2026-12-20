@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import express, { type ErrorRequestHandler, type Request, type RequestHandler } from "express";
 import {
   createMcpExpressApp,
@@ -19,8 +18,7 @@ import {
 import type { UniversalAuth } from "./auth.js";
 import { createGalaxyMcpHandler, type GalaxyConnection } from "./mcp.js";
 import type { Usage } from "./usage.js";
-import { publicPage, publicPageCsp, publicPagePaths } from "./public-pages.js";
-import { galaxyIconPng } from "./brand-icon.js";
+import { publicFile, publicPage, publicPageCsp, publicPagePaths } from "./public-pages.js";
 
 export interface AppOptions {
   auth?: UniversalAuth;
@@ -149,6 +147,7 @@ export function createApp(options: AppOptions = {}) {
     }).disable("x-powered-by"),
   );
 
+  const galaxyIconPng = publicFile("galaxy-icon.png");
   app.get(["/favicon.ico", "/favicon.png"], (_req, res) => {
     res
       .set({ "Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff" })
@@ -157,7 +156,7 @@ export function createApp(options: AppOptions = {}) {
   });
 
   for (const name of ["conversation-demo.webp", "conversation-still.webp"]) {
-    const image = readFileSync(new URL(`./${name}`, import.meta.url));
+    const image = publicFile(name);
     app.get(`/${name}`, (_req, res) => {
       res
         .set({ "Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff" })
