@@ -96,7 +96,7 @@ export function createConsent(deps: {
               instance: connections[0]!.instance,
               connections,
             },
-            grant.exp! * 1000,
+            grant.exp * 1000,
           );
           await finish({ login: { accountId, remember: false }, consent: { grantId } });
         } catch (error) {
@@ -170,10 +170,10 @@ export function createConsent(deps: {
       // Verify every key before creating any grant or signing in; a failed site never yields partial consent.
       const users = Object.fromEntries(
         await Promise.all(
-          apiKeys.map(async ({ instance, baseUrl, apiKey }) => [
-            instance,
-            await sites.user(baseUrl, { "x-api-key": apiKey }, instance),
-          ]),
+          apiKeys.map(
+            async ({ instance, baseUrl, apiKey }) =>
+              [instance, await sites.user(baseUrl, { "x-api-key": apiKey }, instance)] as const,
+          ),
         ),
       );
       if (signIns.length)

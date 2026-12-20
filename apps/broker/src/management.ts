@@ -335,10 +335,10 @@ export function createManagement(deps: {
       // Verify every key before signing in or saving anything.
       const users = Object.fromEntries(
         await Promise.all(
-          apiKeys.map(async ({ instance: name, baseUrl, apiKey }) => [
-            name,
-            await sites.user(baseUrl, { "x-api-key": apiKey }, name),
-          ]),
+          apiKeys.map(
+            async ({ instance: name, baseUrl, apiKey }) =>
+              [name, await sites.user(baseUrl, { "x-api-key": apiKey }, name)] as const,
+          ),
         ),
       );
       if (signIns.length)

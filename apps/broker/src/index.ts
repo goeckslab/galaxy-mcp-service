@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 
-import { createBroker } from "./broker.js";
+import { createBroker, type BrokerConfig } from "./broker.js";
 import { BrokerError, describeFault } from "./faults.js";
 import { parseGalaxyLogins } from "./galaxy-login.js";
 
@@ -30,6 +30,9 @@ function encryptionKey(value: string) {
   return Buffer.from(value, "base64");
 }
 
+/** A JSON setting; createBroker checks what it needs of it. */
+const json = <T>(value: string) => JSON.parse(value) as T;
+
 try {
   const missing = requiredNames.filter((name) => !process.env[name]);
   if (missing.length)
@@ -47,20 +50,20 @@ try {
       .filter((value) => value.trim())
       .map((value) => encryptionKey(value.trim())),
     lookupKey: lookupKey ? encryptionKey(lookupKey) : undefined,
-    cookieKeys: JSON.parse(required("BROKER_COOKIE_KEYS_JSON")),
-    jwks: JSON.parse(required("BROKER_JWKS_JSON")),
-    clients: JSON.parse(required("BROKER_CLIENTS_JSON")),
+    cookieKeys: json<BrokerConfig["cookieKeys"]>(required("BROKER_COOKIE_KEYS_JSON")),
+    jwks: json<BrokerConfig["jwks"]>(required("BROKER_JWKS_JSON")),
+    clients: json<BrokerConfig["clients"]>(required("BROKER_CLIENTS_JSON")),
     resourceClientId: required("BROKER_RESOURCE_CLIENT_ID"),
     resourceClientSecret: required("BROKER_RESOURCE_CLIENT_SECRET"),
-    instances: JSON.parse(required("GALAXY_INSTANCES_JSON")),
+    instances: json<BrokerConfig["instances"]>(required("GALAXY_INSTANCES_JSON")),
     galaxyLogins: parseGalaxyLogins(process.env.BROKER_GALAXY_LOGINS_JSON),
     hiddenSites: process.env.BROKER_HIDDEN_SITES_JSON
-      ? JSON.parse(process.env.BROKER_HIDDEN_SITES_JSON)
+      ? json<NonNullable<BrokerConfig["hiddenSites"]>>(process.env.BROKER_HIDDEN_SITES_JSON)
       : undefined,
     allowLoopback: process.env.BROKER_ALLOW_LOOPBACK === "1",
     trustProxy: process.env.BROKER_TRUST_PROXY === "1",
   });
-  const server = createServer(broker.callback);
+  const server = createServer((req, res) => void broker.callback(req, res));
   server.requestTimeout = 15000;
   server.headersTimeout = 10000;
   server.listen(Number(process.env.PORT || 8081), process.env.HOST || "127.0.0.1", () => {

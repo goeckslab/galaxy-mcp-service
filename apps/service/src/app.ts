@@ -196,13 +196,13 @@ export function createApp(options: AppOptions = {}) {
     req.headers["x-request-id"] = id;
     res.setHeader("x-request-id", id);
     res.on("finish", () => {
-      const body = req.path === "/mcp" ? req.body : undefined;
+      const body: unknown = req.path === "/mcp" ? req.body : undefined;
       metadataLog(
         {
           event: "request_complete",
           ...extractRequestMetadata(body, requestHeaders(req), req.method, id),
           http_status: res.statusCode,
-          ...(res.locals.jsonrpc_error_code !== undefined && {
+          ...(typeof res.locals.jsonrpc_error_code === "number" && {
             jsonrpc_error_code: res.locals.jsonrpc_error_code,
           }),
         },
@@ -245,8 +245,7 @@ export function createApp(options: AppOptions = {}) {
     if (res.headersSent) return next(error);
     // The body parser's errors carry the client error's status (400, 413, 415); anything else is
     // a failure on our side.
-    const reported =
-      typeof error === "object" && error !== null && "status" in error ? error.status : undefined;
+    const { status: reported } = (error ?? {}) as { status?: unknown };
     const status =
       typeof reported === "number" && reported >= 400 && reported < 500 ? reported : 500;
     const parseError = error instanceof SyntaxError && "body" in error;

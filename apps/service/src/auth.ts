@@ -14,10 +14,10 @@ export interface UniversalAuth {
   resourceServerUrl: URL;
   scopes: string[];
   verifier: OAuthTokenVerifier;
-  createManagementLink(
+  createManagementLink: (
     token: string,
     signal?: AbortSignal,
-  ): Promise<{ url: string; expiresIn: number }>;
+  ) => Promise<{ url: string; expiresIn: number }>;
 }
 
 interface UniversalAuthConfig {
@@ -271,11 +271,11 @@ export async function loadUniversalAuth(config: UniversalAuthConfig): Promise<Un
   };
 
   return {
-    oauthMetadata: metadata.data as OAuthMetadata,
+    oauthMetadata: metadata.data,
     resourceServerUrl,
     scopes: [GALAXY_SCOPE],
     verifier,
-    async createManagementLink(token, signal) {
+    createManagementLink: async (token, signal) => {
       let response: Response;
       try {
         response = await fetchImpl(managementEndpoint, {

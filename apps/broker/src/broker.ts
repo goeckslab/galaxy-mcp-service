@@ -241,18 +241,18 @@ export async function createBroker(config: BrokerConfig) {
     const page = pageFor(oidcCtx);
     if (page) {
       ctx.set("Content-Security-Policy", pageCsp);
-      await page();
-      return;
+      return page();
     }
 
     await next();
     const oidc = oidcCtx.oidc;
+    const body: unknown = ctx.body;
     if (
       oidc?.route === "introspection" &&
-      ctx.body &&
-      typeof ctx.body === "object" &&
-      "active" in ctx.body &&
-      ctx.body.active === true
+      typeof body === "object" &&
+      body !== null &&
+      "active" in body &&
+      body.active === true
     ) {
       const token = oidc.accessToken;
       const credential = token?.grantId ? await store.freshCredential(token.grantId) : undefined;
@@ -273,7 +273,7 @@ export async function createBroker(config: BrokerConfig) {
       ) {
         ctx.body = { active: false };
       } else {
-        Object.assign(ctx.body, {
+        Object.assign(body, {
           galaxy_connections: connections!.map((value) =>
             value.tokenType === "bearer"
               ? { instance: value.instance, access_token: value.apiKey, url: value.baseUrl }

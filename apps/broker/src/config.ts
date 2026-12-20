@@ -23,7 +23,7 @@ export interface BrokerConfig {
   /** Sites whose users can sign in through the site's login provider instead of pasting an API key. */
   galaxyLogins?: Record<string, GalaxyLoginConfig>;
   /** Sites added by address instead of listed; with emails, only those Galaxy accounts can connect. */
-  hiddenSites?: Record<string, { name: string; emails?: string[] }>;
+  hiddenSites?: Record<string, { name: string; emails?: string[] }> | undefined;
   allowLoopback?: boolean;
   trustProxy?: boolean;
 }

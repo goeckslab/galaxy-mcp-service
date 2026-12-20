@@ -1,37 +1,31 @@
 import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 
+// Rules that read types run on the code that stays here: the broker and the service's own
+// layer (HTTP app, sign-in checking, connections, logging, public pages, usage). The tools and
+// cards are moving to galaxyproject/galaxy-mcp, where they are linted.
+const typeChecked = [
+  "apps/broker/src/**/*.ts",
+  "apps/service/src/{app,auth,galaxy-connection,index,public-pages,request-log,usage}.ts",
+];
+
 export default tseslint.config(
-  {
-    ignores: [
-      "**/dist/**",
-      "**/node_modules/**",
-      ".pnpm-store/**",
-      ".venv/**",
-      ".venv-ansible/**",
-      "artifacts/**",
-      "data/**",
-    ],
-  },
+  { ignores: ["**/dist/**", "**/node_modules/**"] },
+  { linterOptions: { reportUnusedDisableDirectives: "error" } },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
     files: ["**/*.ts"],
-    languageOptions: {
-      globals: {
-        AbortSignal: "readonly",
-        Headers: "readonly",
-        Request: "readonly",
-        Response: "readonly",
-        URL: "readonly",
-        console: "readonly",
-        fetch: "readonly",
-        process: "readonly",
-      },
-    },
     rules: {
       "@typescript-eslint/consistent-type-imports": "error",
       "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_" }],
+    },
+  },
+  {
+    files: typeChecked,
+    extends: [tseslint.configs.recommendedTypeCheckedOnly],
+    languageOptions: {
+      parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
     },
   },
 );

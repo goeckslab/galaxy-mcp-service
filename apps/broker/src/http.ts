@@ -16,8 +16,8 @@ export const pageCsp =
 export async function readForm(req: IncomingMessage, allowed: ReadonlySet<string>) {
   let bytes = 0;
   const chunks: Buffer[] = [];
-  for await (const chunk of req) {
-    const buffer = Buffer.from(chunk);
+  for await (const chunk of req as AsyncIterable<Buffer>) {
+    const buffer = chunk;
     bytes += buffer.length;
     if (bytes > 65536) throw new errors.InvalidRequest("Form is too large.");
     chunks.push(buffer);
