@@ -9,7 +9,11 @@ export const modernMeta = {
   "io.modelcontextprotocol/clientCapabilities": {},
 };
 
-export function modernRequest(method: string, params: Record<string, unknown> = {}, id: string | number = 1) {
+export function modernRequest(
+  method: string,
+  params: Record<string, unknown> = {},
+  id: string | number = 1,
+) {
   const body = { jsonrpc: "2.0", id, method, params: { ...params, _meta: modernMeta } };
   const headers = new Headers({
     accept: "application/json, text/event-stream",
@@ -21,7 +25,9 @@ export function modernRequest(method: string, params: Record<string, unknown> = 
   return { body, headers };
 }
 
-export async function startTestService(options: Pick<AppOptions, "auth" | "galaxy" | "publicBaseUrl" | "usage"> = {}) {
+export async function startTestService(
+  options: Pick<AppOptions, "auth" | "galaxy" | "publicBaseUrl" | "usage"> = {},
+) {
   const logs: string[] = [];
   const service = createApp({ ...options, host: "127.0.0.1", log: (line) => logs.push(line) });
   const server = service.app.listen(0, "127.0.0.1");
@@ -47,5 +53,9 @@ export async function postModern(
   id: string | number = 1,
 ): Promise<Response> {
   const request = modernRequest(method, params, id);
-  return fetch(`${baseUrl}/mcp`, { method: "POST", headers: request.headers, body: JSON.stringify(request.body) });
+  return fetch(`${baseUrl}/mcp`, {
+    method: "POST",
+    headers: request.headers,
+    body: JSON.stringify(request.body),
+  });
 }

@@ -18,12 +18,22 @@ export const getUserToolOp: Operation<typeof input, Record<string, unknown>> = {
   summary: "Get one user-defined tool by its uuid, with its full representation.",
   input,
   async run({ uuid }, ctx) {
-    if (!isUuid(uuid)) throw new GalaxyNotFoundError(`No user-defined tool found with UUID '${uuid}': that is not a UUID. Nothing was sent to Galaxy.`);
+    if (!isUuid(uuid))
+      throw new GalaxyNotFoundError(
+        `No user-defined tool found with UUID '${uuid}': that is not a UUID. Nothing was sent to Galaxy.`,
+      );
     // Not in galaxy-ops 0.1.0's typed client, so read untyped.
-    const get = ctx.client.GET as unknown as (path: string, init: unknown) => Promise<{ data?: Record<string, unknown>; error?: unknown; response: Response }>;
-    const { data, error, response } = await get("/api/unprivileged_tools/{uuid}", { params: { path: { uuid } } });
+    const get = ctx.client.GET as unknown as (
+      path: string,
+      init: unknown,
+    ) => Promise<{ data?: Record<string, unknown>; error?: unknown; response: Response }>;
+    const { data, error, response } = await get("/api/unprivileged_tools/{uuid}", {
+      params: { path: { uuid } },
+    });
     if (error || data == null) throw classifyHttp(response.status, error);
     return data;
   },
-  project: (out, { uuid }) => ({ message: `Retrieved user-defined tool '${typeof out.tool_id === "string" && out.tool_id ? out.tool_id : uuid}' (UUID: ${uuid})` }),
+  project: (out, { uuid }) => ({
+    message: `Retrieved user-defined tool '${typeof out.tool_id === "string" && out.tool_id ? out.tool_id : uuid}' (UUID: ${uuid})`,
+  }),
 };

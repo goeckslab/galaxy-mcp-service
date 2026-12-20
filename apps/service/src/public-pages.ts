@@ -83,9 +83,12 @@ footer .wrap{display:flex;justify-content:space-between;gap:12px 24px;flex-wrap:
 @media(max-width:480px){.stage{padding:14px;border-radius:20px}.panel{padding:18px 8px 10px}.tile{padding:20px}}
 `;
 
-const issues = '<a href="https://github.com/galaxyproject/galaxy-hosted-plugin/issues">GitHub Issues</a>';
-const contact = '<a href="https://docs.google.com/forms/d/e/1FAIpQLScT1Wdt9Zc4Jp1uXTj4gEHyKL7jF7gTCBApI16ojtzljYZlGA/viewform">private contact form</a>';
-const connections = '<a href="https://mcp.galaxyproject.org/connections">manage Galaxy connections</a>';
+const issues =
+  '<a href="https://github.com/galaxyproject/galaxy-hosted-plugin/issues">GitHub Issues</a>';
+const contact =
+  '<a href="https://docs.google.com/forms/d/e/1FAIpQLScT1Wdt9Zc4Jp1uXTj4gEHyKL7jF7gTCBApI16ojtzljYZlGA/viewform">private contact form</a>';
+const connections =
+  '<a href="https://mcp.galaxyproject.org/connections">manage Galaxy connections</a>';
 const pages = {
   "/": {
     title: "Galaxy — Your analyses, in conversation",

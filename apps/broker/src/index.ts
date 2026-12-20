@@ -4,14 +4,22 @@ import { createBroker } from "./broker.js";
 import { parseGalaxyLogins } from "./galaxy-login.js";
 
 const requiredNames = [
-  "BROKER_ISSUER", "BROKER_RESOURCE", "BROKER_DATABASE_URL", "BROKER_ENCRYPTION_KEY", "BROKER_COOKIE_KEYS_JSON", "BROKER_JWKS_JSON",
-  "BROKER_CLIENTS_JSON", "BROKER_RESOURCE_CLIENT_ID", "BROKER_RESOURCE_CLIENT_SECRET", "GALAXY_INSTANCES_JSON",
+  "BROKER_ISSUER",
+  "BROKER_RESOURCE",
+  "BROKER_DATABASE_URL",
+  "BROKER_ENCRYPTION_KEY",
+  "BROKER_COOKIE_KEYS_JSON",
+  "BROKER_JWKS_JSON",
+  "BROKER_CLIENTS_JSON",
+  "BROKER_RESOURCE_CLIENT_ID",
+  "BROKER_RESOURCE_CLIENT_SECRET",
+  "GALAXY_INSTANCES_JSON",
 ] as const;
 
 /** Names the unset variables; names are not secret, values are never printed. */
 class MissingConfiguration extends Error {}
 
-function required(name: typeof requiredNames[number]) {
+function required(name: (typeof requiredNames)[number]) {
   return process.env[name]!;
 }
 
@@ -22,15 +30,21 @@ function encryptionKey(value: string) {
 }
 
 try {
-  const missing = requiredNames.filter(name => !process.env[name]);
-  if (missing.length) throw new MissingConfiguration(`Required broker configuration is missing: ${missing.join(", ")}.`);
+  const missing = requiredNames.filter((name) => !process.env[name]);
+  if (missing.length)
+    throw new MissingConfiguration(
+      `Required broker configuration is missing: ${missing.join(", ")}.`,
+    );
   const lookupKey = process.env.BROKER_LOOKUP_KEY;
   const broker = await createBroker({
     issuer: required("BROKER_ISSUER"),
     resource: required("BROKER_RESOURCE"),
     databaseUrl: required("BROKER_DATABASE_URL"),
     encryptionKey: encryptionKey(required("BROKER_ENCRYPTION_KEY")),
-    previousEncryptionKeys: (process.env.BROKER_PREVIOUS_ENCRYPTION_KEYS ?? "").split(",").filter(value => value.trim()).map(value => encryptionKey(value.trim())),
+    previousEncryptionKeys: (process.env.BROKER_PREVIOUS_ENCRYPTION_KEYS ?? "")
+      .split(",")
+      .filter((value) => value.trim())
+      .map((value) => encryptionKey(value.trim())),
     lookupKey: lookupKey ? encryptionKey(lookupKey) : undefined,
     cookieKeys: JSON.parse(required("BROKER_COOKIE_KEYS_JSON")),
     jwks: JSON.parse(required("BROKER_JWKS_JSON")),
@@ -39,7 +53,9 @@ try {
     resourceClientSecret: required("BROKER_RESOURCE_CLIENT_SECRET"),
     instances: JSON.parse(required("GALAXY_INSTANCES_JSON")),
     galaxyLogins: parseGalaxyLogins(process.env.BROKER_GALAXY_LOGINS_JSON),
-    hiddenSites: process.env.BROKER_HIDDEN_SITES_JSON ? JSON.parse(process.env.BROKER_HIDDEN_SITES_JSON) : undefined,
+    hiddenSites: process.env.BROKER_HIDDEN_SITES_JSON
+      ? JSON.parse(process.env.BROKER_HIDDEN_SITES_JSON)
+      : undefined,
     allowLoopback: process.env.BROKER_ALLOW_LOOPBACK === "1",
     trustProxy: process.env.BROKER_TRUST_PROXY === "1",
   });
@@ -51,11 +67,17 @@ try {
   });
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.once(signal, () => {
-      server.close(() => { void broker.close().then(() => process.exit(0)); });
+      server.close(() => {
+        void broker.close().then(() => process.exit(0));
+      });
       server.closeIdleConnections();
     });
   }
 } catch (error) {
-  console.error(error instanceof MissingConfiguration ? error.message : "Broker startup failed. Check required configuration and database connectivity.");
+  console.error(
+    error instanceof MissingConfiguration
+      ? error.message
+      : "Broker startup failed. Check required configuration and database connectivity.",
+  );
   process.exitCode = 1;
 }

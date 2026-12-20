@@ -45,7 +45,9 @@ function allowedHostnames(publicBaseUrl?: string): string[] {
     url.search !== "" ||
     url.hash !== ""
   ) {
-    throw new Error("PUBLIC_BASE_URL must be an HTTP(S) origin without credentials, a path, query, or fragment");
+    throw new Error(
+      "PUBLIC_BASE_URL must be an HTTP(S) origin without credentials, a path, query, or fragment",
+    );
   }
   hostnames.add(url.hostname);
   return [...hostnames];
@@ -84,35 +86,51 @@ export function createApp(options: AppOptions = {}) {
     options.auth && new URL(options.auth.oauthMetadata.issuer).origin,
     options.usage,
   );
-  const nodeHandler = toNodeHandler({
-    async fetch(request, handlerOptions) {
-      const response = await mcpHandler.fetch(request, handlerOptions);
-      if (response.status >= 400 && response.headers.get("content-type")?.includes("application/json")) {
-        try {
-          const payload: unknown = await response.clone().json();
-          const error = payload !== null && typeof payload === "object" && "error" in payload ? payload.error : undefined;
-          const code = error !== null && typeof error === "object" && "code" in error ? error.code : undefined;
-          if (typeof code === "number") {
-            metadataLog(
-              {
-                timestamp: new Date().toISOString(),
-                event: "mcp_response_error",
-                request_id: requestId(request.headers.get("x-request-id")),
-                http_status: response.status,
-                jsonrpc_error_code: code,
-              },
-              log,
-            );
+  const nodeHandler = toNodeHandler(
+    {
+      async fetch(request, handlerOptions) {
+        const response = await mcpHandler.fetch(request, handlerOptions);
+        if (
+          response.status >= 400 &&
+          response.headers.get("content-type")?.includes("application/json")
+        ) {
+          try {
+            const payload: unknown = await response.clone().json();
+            const error =
+              payload !== null && typeof payload === "object" && "error" in payload
+                ? payload.error
+                : undefined;
+            const code =
+              error !== null && typeof error === "object" && "code" in error
+                ? error.code
+                : undefined;
+            if (typeof code === "number") {
+              metadataLog(
+                {
+                  timestamp: new Date().toISOString(),
+                  event: "mcp_response_error",
+                  request_id: requestId(request.headers.get("x-request-id")),
+                  http_status: response.status,
+                  jsonrpc_error_code: code,
+                },
+                log,
+              );
+            }
+          } catch {
+            // A non-JSON error body is still recorded by request_complete.
           }
-        } catch {
-          // A non-JSON error body is still recorded by request_complete.
         }
-      }
-      return response;
+        return response;
+      },
     },
-  }, {
-    onerror: (error) => metadataLog({ timestamp: new Date().toISOString(), event: "adapter_error", error_name: error.name }, log),
-  });
+    {
+      onerror: (error) =>
+        metadataLog(
+          { timestamp: new Date().toISOString(), event: "adapter_error", error_name: error.name },
+          log,
+        ),
+    },
+  );
   const app = express();
   app.disable("x-powered-by");
   app.use((req, res, next) => {
@@ -123,32 +141,43 @@ export function createApp(options: AppOptions = {}) {
     }
     next();
   });
-  app.use(createMcpExpressApp({
-    host: options.host ?? "127.0.0.1",
-    allowedHosts,
-    jsonLimit: "256kb",
-  }).disable("x-powered-by"));
+  app.use(
+    createMcpExpressApp({
+      host: options.host ?? "127.0.0.1",
+      allowedHosts,
+      jsonLimit: "256kb",
+    }).disable("x-powered-by"),
+  );
 
   app.get(["/favicon.ico", "/favicon.png"], (_req, res) => {
-    res.set({ "Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff" }).type("png").send(galaxyIconPng);
+    res
+      .set({ "Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff" })
+      .type("png")
+      .send(galaxyIconPng);
   });
 
   for (const name of ["conversation-demo.webp", "conversation-still.webp"]) {
     const image = readFileSync(new URL(`./${name}`, import.meta.url));
     app.get(`/${name}`, (_req, res) => {
-      res.set({ "Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff" }).type("webp").send(image);
+      res
+        .set({ "Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff" })
+        .type("webp")
+        .send(image);
     });
   }
 
   app.get(publicPagePaths, (req, res) => {
     const page = publicPage(req.path);
     if (page === undefined) return res.sendStatus(404);
-    res.set({
-      "Content-Security-Policy": publicPageCsp,
-      "Referrer-Policy": "no-referrer",
-      "X-Content-Type-Options": "nosniff",
-      "Cache-Control": "public, max-age=300",
-    }).type("html").send(page);
+    res
+      .set({
+        "Content-Security-Policy": publicPageCsp,
+        "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "public, max-age=300",
+      })
+      .type("html")
+      .send(page);
   });
 
   if (options.auth !== undefined) {
@@ -173,7 +202,9 @@ export function createApp(options: AppOptions = {}) {
           event: "request_complete",
           ...extractRequestMetadata(body, requestHeaders(req), req.method, id),
           http_status: res.statusCode,
-          ...(res.locals.jsonrpc_error_code !== undefined && { jsonrpc_error_code: res.locals.jsonrpc_error_code }),
+          ...(res.locals.jsonrpc_error_code !== undefined && {
+            jsonrpc_error_code: res.locals.jsonrpc_error_code,
+          }),
         },
         log,
       );
@@ -186,7 +217,10 @@ export function createApp(options: AppOptions = {}) {
       const mismatch = requireModernProtocolHeader(req.body, req.header("mcp-protocol-version"));
       if (mismatch !== undefined) {
         res.locals.jsonrpc_error_code = mismatch.code;
-        const id = req.body !== null && typeof req.body === "object" && "id" in req.body ? req.body.id : null;
+        const id =
+          req.body !== null && typeof req.body === "object" && "id" in req.body
+            ? req.body.id
+            : null;
         res.status(400).json({ jsonrpc: "2.0", id, error: mismatch });
         return;
       }
@@ -210,7 +244,11 @@ export function createApp(options: AppOptions = {}) {
   const errors: ErrorRequestHandler = (error, req, res, next) => {
     if (res.headersSent) return next(error);
     const parseError = error instanceof SyntaxError && "body" in error;
-    const tooLarge = typeof error === "object" && error !== null && "type" in error && error.type === "entity.too.large";
+    const tooLarge =
+      typeof error === "object" &&
+      error !== null &&
+      "type" in error &&
+      error.type === "entity.too.large";
     const code = parseError ? -32700 : -32600;
     res.locals.jsonrpc_error_code = code;
     metadataLog(
@@ -226,7 +264,14 @@ export function createApp(options: AppOptions = {}) {
     res.status(tooLarge ? 413 : 400).json({
       jsonrpc: "2.0",
       id: null,
-      error: { code, message: parseError ? "Parse error" : tooLarge ? "Request body too large" : "Invalid request" },
+      error: {
+        code,
+        message: parseError
+          ? "Parse error"
+          : tooLarge
+            ? "Request body too large"
+            : "Invalid request",
+      },
     });
   };
   app.use(errors);

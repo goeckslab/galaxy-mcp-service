@@ -1,5 +1,13 @@
 import { createHmac } from "node:crypto";
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync } from "node:fs";
+import {
+  appendFileSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  unlinkSync,
+} from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -64,7 +72,12 @@ export function createUsage(dir: string, key: Buffer, clock: () => Date = () => 
       mkdirSync(lock);
     } catch {
       // Another process is closing periods; a lock left by a crash is cleared for the next round.
-      try { if (now.getTime() - statSync(lock).mtimeMs > STALE_LOCK_MS) rmSync(lock, { recursive: true, force: true }); } catch { /* gone already */ }
+      try {
+        if (now.getTime() - statSync(lock).mtimeMs > STALE_LOCK_MS)
+          rmSync(lock, { recursive: true, force: true });
+      } catch {
+        /* gone already */
+      }
       return;
     }
     try {
@@ -79,10 +92,10 @@ export function createUsage(dir: string, key: Buffer, clock: () => Date = () => 
         const hashes = unique(readFileSync(path, "utf8"));
         const entry: Record<string, unknown> = { period, users: hashes.size };
         if (kind === "day") {
-          const fresh = [...hashes].filter(hash => !seen.has(hash));
+          const fresh = [...hashes].filter((hash) => !seen.has(hash));
           entry.new_users = fresh.length;
           if (fresh.length) appendFileSync(seenPath, fresh.join("\n") + "\n");
-          fresh.forEach(hash => seen.add(hash));
+          fresh.forEach((hash) => seen.add(hash));
         }
         appendFileSync(join(dir, `${kind}s.jsonl`), JSON.stringify(entry) + "\n");
         unlinkSync(path);
@@ -93,14 +106,29 @@ export function createUsage(dir: string, key: Buffer, clock: () => Date = () => 
   }
 
   close();
-  const timer = setInterval(() => {
-    try { close(); } catch (error) { console.error(JSON.stringify({ event: "usage_close_failed", error_name: (error as Error).name })); }
-  }, 60 * 60 * 1000);
+  const timer = setInterval(
+    () => {
+      try {
+        close();
+      } catch (error) {
+        console.error(
+          JSON.stringify({ event: "usage_close_failed", error_name: (error as Error).name }),
+        );
+      }
+    },
+    60 * 60 * 1000,
+  );
   timer.unref();
   return {
     record(call) {
       // Counting never stands in the way of a tool call.
-      try { record(call); } catch (error) { console.error(JSON.stringify({ event: "usage_record_failed", error_name: (error as Error).name })); }
+      try {
+        record(call);
+      } catch (error) {
+        console.error(
+          JSON.stringify({ event: "usage_record_failed", error_name: (error as Error).name }),
+        );
+      }
     },
     close,
     stop: () => clearInterval(timer),

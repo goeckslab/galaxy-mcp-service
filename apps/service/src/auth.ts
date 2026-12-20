@@ -14,7 +14,10 @@ export interface UniversalAuth {
   resourceServerUrl: URL;
   scopes: string[];
   verifier: OAuthTokenVerifier;
-  createManagementLink(token: string, signal?: AbortSignal): Promise<{ url: string; expiresIn: number }>;
+  createManagementLink(
+    token: string,
+    signal?: AbortSignal,
+  ): Promise<{ url: string; expiresIn: number }>;
 }
 
 interface UniversalAuthConfig {
@@ -48,19 +51,40 @@ const activeTokenSchema = z
     client_id: z.string().min(1),
     exp: z.number().int(),
     // Each site carries the user's API key, or the access token of their sign-in to that site.
-    galaxy_connections: z.array(z.union([
-      z.object({ instance: z.string().min(1), api_key: z.string().min(1), url: z.string().min(1) }).strict(),
-      z.object({ instance: z.string().min(1), access_token: z.string().min(1), url: z.string().min(1) }).strict(),
-    ])).max(10),
+    galaxy_connections: z
+      .array(
+        z.union([
+          z
+            .object({
+              instance: z.string().min(1),
+              api_key: z.string().min(1),
+              url: z.string().min(1),
+            })
+            .strict(),
+          z
+            .object({
+              instance: z.string().min(1),
+              access_token: z.string().min(1),
+              url: z.string().min(1),
+            })
+            .strict(),
+        ]),
+      )
+      .max(10),
     // Sites whose sign-in has ended; the user renews them from the connection-management page.
-    galaxy_sign_in_needed: z.array(z.object({ instance: z.string().min(1), url: z.string().min(1) }).strict()).max(10).optional(),
+    galaxy_sign_in_needed: z
+      .array(z.object({ instance: z.string().min(1), url: z.string().min(1) }).strict())
+      .max(10)
+      .optional(),
     iss: z.string().min(1),
     scope: z.union([z.string(), z.array(z.string())]),
     sub: z.string().min(1),
   })
   .passthrough();
 
-const managementLinkSchema = z.object({ url: z.string().url(), expires_in: z.number().int().min(1).max(300) }).strict();
+const managementLinkSchema = z
+  .object({ url: z.string().url(), expires_in: z.number().int().min(1).max(300) })
+  .strict();
 
 function secureUrl(value: string, label: string, allowLocalHttp = false): URL {
   const url = new URL(value);
@@ -83,7 +107,9 @@ function galaxyInstances(raw: string): Map<string, string> {
   } catch {
     throw new Error("GALAXY_INSTANCES_JSON must be a JSON object");
   }
-  const parsed = z.record(z.string().regex(/^[A-Za-z0-9._-]{1,64}$/), z.string().min(1)).safeParse(value);
+  const parsed = z
+    .record(z.string().regex(/^[A-Za-z0-9._-]{1,64}$/), z.string().min(1))
+    .safeParse(value);
   if (!parsed.success || Object.keys(parsed.data).length === 0) {
     throw new Error("GALAXY_INSTANCES_JSON must map at least one instance id to a Galaxy URL");
   }
@@ -121,11 +147,18 @@ export async function loadUniversalAuth(config: UniversalAuthConfig): Promise<Un
     throw new Error("OAuth metadata must advertise the authorization code response type");
   }
   // The connector can use CIMD, dynamic registration, or a pre-registered client.
-  if (!metadata.data.token_endpoint_auth_methods_supported.some((method) =>
-    ["none", "private_key_jwt", "client_secret_basic", "client_secret_post"].includes(method))) {
-    throw new Error("OAuth metadata must advertise a ChatGPT-compatible token endpoint authentication method");
+  if (
+    !metadata.data.token_endpoint_auth_methods_supported.some((method) =>
+      ["none", "private_key_jwt", "client_secret_basic", "client_secret_post"].includes(method),
+    )
+  ) {
+    throw new Error(
+      "OAuth metadata must advertise a ChatGPT-compatible token endpoint authentication method",
+    );
   }
-  if (!metadata.data.introspection_endpoint_auth_methods_supported.includes("client_secret_basic")) {
+  if (
+    !metadata.data.introspection_endpoint_auth_methods_supported.includes("client_secret_basic")
+  ) {
     throw new Error("OAuth introspection must support client_secret_basic");
   }
   if (!metadata.data.scopes_supported.includes(GALAXY_SCOPE)) {
@@ -134,7 +167,11 @@ export async function loadUniversalAuth(config: UniversalAuthConfig): Promise<Un
   secureUrl(metadata.data.issuer, "OAuth issuer", true);
   secureUrl(metadata.data.authorization_endpoint, "OAuth authorization endpoint", true);
   secureUrl(metadata.data.token_endpoint, "OAuth token endpoint", true);
-  const introspectionUrl = secureUrl(metadata.data.introspection_endpoint, "OAuth introspection endpoint", true);
+  const introspectionUrl = secureUrl(
+    metadata.data.introspection_endpoint,
+    "OAuth introspection endpoint",
+    true,
+  );
   const managementEndpoint = new URL("/management/ticket", metadata.data.issuer);
   const resourceAuthorization = `Basic ${Buffer.from(
     `${basicCredential(config.introspectionClientId)}:${basicCredential(config.introspectionClientSecret)}`,
@@ -156,7 +193,10 @@ export async function loadUniversalAuth(config: UniversalAuthConfig): Promise<Un
           signal: AbortSignal.timeout(10_000),
         });
       } catch {
-        throw new OAuthError(OAuthErrorCode.ServerError, "The authorization server is unavailable.");
+        throw new OAuthError(
+          OAuthErrorCode.ServerError,
+          "The authorization server is unavailable.",
+        );
       }
       if (!response.ok) {
         throw new OAuthError(OAuthErrorCode.ServerError, "Token introspection failed.");
@@ -166,13 +206,19 @@ export async function loadUniversalAuth(config: UniversalAuthConfig): Promise<Un
       try {
         payload = await response.json();
       } catch {
-        throw new OAuthError(OAuthErrorCode.ServerError, "Token introspection returned invalid JSON.");
+        throw new OAuthError(
+          OAuthErrorCode.ServerError,
+          "Token introspection returned invalid JSON.",
+        );
       }
-      if (z.object({ active: z.boolean() }).passthrough().safeParse(payload).data?.active !== true) {
+      if (
+        z.object({ active: z.boolean() }).passthrough().safeParse(payload).data?.active !== true
+      ) {
         throw new OAuthError(OAuthErrorCode.InvalidToken, "The access token is inactive.");
       }
       const parsed = activeTokenSchema.safeParse(payload);
-      if (!parsed.success) throw new OAuthError(OAuthErrorCode.InvalidToken, "The access token is incomplete.");
+      if (!parsed.success)
+        throw new OAuthError(OAuthErrorCode.InvalidToken, "The access token is incomplete.");
 
       const scopes = Array.isArray(parsed.data.scope)
         ? parsed.data.scope
@@ -185,15 +231,27 @@ export async function loadUniversalAuth(config: UniversalAuthConfig): Promise<Un
         parsed.data.iss !== metadata.data.issuer ||
         !audiences.includes(resourceServerUrl.href) ||
         parsed.data.exp <= Date.now() / 1000 ||
-        !sites.length || sites.length > 10 ||
-        new Set(sites.map(value => value.instance)).size !== sites.length ||
-        sites.some(value => !instances.has(value.instance) || value.url !== instances.get(value.instance))
+        !sites.length ||
+        sites.length > 10 ||
+        new Set(sites.map((value) => value.instance)).size !== sites.length ||
+        sites.some(
+          (value) => !instances.has(value.instance) || value.url !== instances.get(value.instance),
+        )
       ) {
-        throw new OAuthError(OAuthErrorCode.InvalidToken, "The access token is not valid for this service.");
+        throw new OAuthError(
+          OAuthErrorCode.InvalidToken,
+          "The access token is not valid for this service.",
+        );
       }
 
-      const connections = values.map(value => ({ instance: value.instance, baseUrl: instances.get(value.instance)!, fetchImpl,
-        ...("access_token" in value ? { apiKey: value.access_token, tokenType: "bearer" as const } : { apiKey: value.api_key }) }));
+      const connections = values.map((value) => ({
+        instance: value.instance,
+        baseUrl: instances.get(value.instance)!,
+        fetchImpl,
+        ...("access_token" in value
+          ? { apiKey: value.access_token, tokenType: "bearer" as const }
+          : { apiKey: value.api_key }),
+      }));
       return {
         token,
         clientId: parsed.data.client_id,
@@ -203,7 +261,10 @@ export async function loadUniversalAuth(config: UniversalAuthConfig): Promise<Un
         extra: {
           subject: parsed.data.sub,
           galaxies: connections,
-          signInNeeded: signInNeeded.map(({ instance }) => ({ instance, url: instances.get(instance)! })),
+          signInNeeded: signInNeeded.map(({ instance }) => ({
+            instance,
+            url: instances.get(instance)!,
+          })),
         },
       };
     },
@@ -219,10 +280,16 @@ export async function loadUniversalAuth(config: UniversalAuthConfig): Promise<Un
       try {
         response = await fetchImpl(managementEndpoint, {
           method: "POST",
-          headers: { accept: "application/json", authorization: resourceAuthorization, "content-type": "application/x-www-form-urlencoded" },
+          headers: {
+            accept: "application/json",
+            authorization: resourceAuthorization,
+            "content-type": "application/x-www-form-urlencoded",
+          },
           body: new URLSearchParams({ token }),
           redirect: "error",
-          signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10_000)]) : AbortSignal.timeout(10_000),
+          signal: signal
+            ? AbortSignal.any([signal, AbortSignal.timeout(10_000)])
+            : AbortSignal.timeout(10_000),
         });
       } catch {
         throw new Error("Connection management is temporarily unavailable.");
@@ -231,7 +298,11 @@ export async function loadUniversalAuth(config: UniversalAuthConfig): Promise<Un
       const parsed = managementLinkSchema.safeParse(await response.json().catch(() => undefined));
       if (!parsed.success) throw new Error("Connection management returned an invalid link.");
       const url = secureUrl(parsed.data.url, "Connection management link", true);
-      if (url.origin !== new URL(metadata.data.issuer).origin || !/^\/connections\/[A-Za-z0-9_-]{43}$/.test(url.pathname) || url.search) {
+      if (
+        url.origin !== new URL(metadata.data.issuer).origin ||
+        !/^\/connections\/[A-Za-z0-9_-]{43}$/.test(url.pathname) ||
+        url.search
+      ) {
         throw new Error("Connection management returned an invalid link.");
       }
       return { url: url.href, expiresIn: parsed.data.expires_in };

@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const lightsail = JSON.parse(readFileSync(new URL("../../deploy/lightsail.compose.json", import.meta.url), "utf8"));
+const lightsail = JSON.parse(
+  readFileSync(new URL("../../deploy/lightsail.compose.json", import.meta.url), "utf8"),
+);
 
 describe("AWS deployment boundary", () => {
   it("keeps the Lightsail database and app ports private with mandatory Universal OAuth inputs", () => {
@@ -27,22 +29,36 @@ describe("AWS deployment boundary", () => {
       expect(backend.environment).not.toHaveProperty("BROKER_ALLOW_LOOPBACK");
       expect(backend.environment.GALAXY_INSTANCES_JSON).toContain(":?");
     }
-    expect(mcp.environment.OAUTH_INTROSPECTION_CLIENT_SECRET).toBe(broker.environment.BROKER_RESOURCE_CLIENT_SECRET);
-    expect(mcp.environment.OAUTH_INTROSPECTION_CLIENT_ID).toBe(broker.environment.BROKER_RESOURCE_CLIENT_ID);
+    expect(mcp.environment.OAUTH_INTROSPECTION_CLIENT_SECRET).toBe(
+      broker.environment.BROKER_RESOURCE_CLIENT_SECRET,
+    );
+    expect(mcp.environment.OAUTH_INTROSPECTION_CLIENT_ID).toBe(
+      broker.environment.BROKER_RESOURCE_CLIENT_ID,
+    );
     expect(broker.environment.BROKER_RESOURCE).toBe(`${mcp.environment.PUBLIC_BASE_URL}/mcp`);
-    expect(mcp.environment.OAUTH_METADATA_URL).toBe(`${broker.environment.BROKER_ISSUER}/.well-known/oauth-authorization-server`);
+    expect(mcp.environment.OAUTH_METADATA_URL).toBe(
+      `${broker.environment.BROKER_ISSUER}/.well-known/oauth-authorization-server`,
+    );
     expect(broker.environment.BROKER_ISSUER).toBe(mcp.environment.PUBLIC_BASE_URL);
     expect(broker.environment.BROKER_GALAXY_LOGINS_JSON).toBe("${BROKER_GALAXY_LOGINS_JSON:-}");
-    for (const key of ["BROKER_ENCRYPTION_KEY", "BROKER_JWKS_JSON", "BROKER_COOKIE_KEYS_JSON", "BROKER_CLIENTS_JSON"])
+    for (const key of [
+      "BROKER_ENCRYPTION_KEY",
+      "BROKER_JWKS_JSON",
+      "BROKER_COOKIE_KEYS_JSON",
+      "BROKER_CLIENTS_JSON",
+    ])
       expect(broker.environment[key]).toContain(":?");
     // Keys for a rotation are optional and passed through.
-    for (const key of ["BROKER_PREVIOUS_ENCRYPTION_KEYS", "BROKER_LOOKUP_KEY"]) expect(broker.environment[key]).toBe(`\${${key}:-}`);
+    for (const key of ["BROKER_PREVIOUS_ENCRYPTION_KEYS", "BROKER_LOOKUP_KEY"])
+      expect(broker.environment[key]).toBe(`\${${key}:-}`);
     for (const sidecar of [proxy, postgres]) expect(sidecar.image).toMatch(/@sha256:[a-f0-9]{64}$/);
     expect(postgres.volumes).toEqual(["postgres-data:/var/lib/postgresql/data"]);
     // Usage counts live on their own volume, with a key that must persist: a new key would count every returning user as new.
     expect(mcp.volumes).toEqual(["usage-data:/app/usage"]);
     expect(mcp.environment.USAGE_DIR).toBe("/app/usage");
-    expect(mcp.environment.USAGE_HASH_KEY).toBe("${USAGE_HASH_KEY:?Set the persistent usage hash key}");
+    expect(mcp.environment.USAGE_HASH_KEY).toBe(
+      "${USAGE_HASH_KEY:?Set the persistent usage hash key}",
+    );
     expect(broker).not.toHaveProperty("volumes");
     const proxyConfig = readFileSync(new URL("../../deploy/Caddyfile", import.meta.url), "utf8");
     expect(proxyConfig).toContain("admin off");
@@ -51,11 +67,18 @@ describe("AWS deployment boundary", () => {
     expect(proxyConfig).toContain("dir https://acme-v02.api.letsencrypt.org/directory");
     expect(proxyConfig).not.toContain("tls_insecure_skip_verify");
     const shared = /\{\$MCP_HOST\} \{\n\t@broker path ([^\n]+)/.exec(proxyConfig)![1]!.split(" ");
-    for (const path of ["/.well-known/oauth-authorization-server", "/auth", "/token", "/jwks", "/interaction/*", "/connections/*", "/management/*"])
+    for (const path of [
+      "/.well-known/oauth-authorization-server",
+      "/auth",
+      "/token",
+      "/jwks",
+      "/interaction/*",
+      "/connections/*",
+      "/management/*",
+    ])
       expect(shared).toContain(path);
     for (const path of ["/", "/mcp", "/readyz", "/support"]) expect(shared).not.toContain(path);
     expect(proxyConfig).not.toContain("openai-apps-challenge");
     expect(proxyConfig).not.toContain("/review/");
   });
-
 });

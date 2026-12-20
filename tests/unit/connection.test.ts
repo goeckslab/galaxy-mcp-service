@@ -3,7 +3,11 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { authenticatedGalaxies, createRequestGalaxyContext, currentConnection } from "../../apps/service/src/galaxy-connection.js";
+import {
+  authenticatedGalaxies,
+  createRequestGalaxyContext,
+  currentConnection,
+} from "../../apps/service/src/galaxy-connection.js";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -14,39 +18,54 @@ async function listen(server: Server): Promise<string> {
 }
 
 async function close(server: Server): Promise<void> {
-  await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  await new Promise<void>((resolve, reject) =>
+    server.close((error) => (error ? reject(error) : resolve())),
+  );
 }
 
 describe("request-scoped Galaxy connection", () => {
-  it.each(["MCP", "HTTP request", "deadline"])("cancels an in-flight fetch on %s cancellation", async (source) => {
-    const mcp = new AbortController();
-    const http = new AbortController();
-    const deadline = new AbortController();
-    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
-    let dispatched!: () => void;
-    const entered = new Promise<void>((resolve) => { dispatched = resolve; });
-    const fetchImpl: typeof fetch = (input, init) => {
-      const request = new Request(input, init);
-      expect(request.redirect).toBe("error");
-      expect(request.headers.get("x-api-key")).toBe("fixture-key");
-      dispatched();
-      return new Promise<Response>((_resolve, reject) => {
-        request.signal.addEventListener("abort", () => reject(request.signal.reason), { once: true });
+  it.each(["MCP", "HTTP request", "deadline"])(
+    "cancels an in-flight fetch on %s cancellation",
+    async (source) => {
+      const mcp = new AbortController();
+      const http = new AbortController();
+      const deadline = new AbortController();
+      const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+      let dispatched!: () => void;
+      const entered = new Promise<void>((resolve) => {
+        dispatched = resolve;
       });
-    };
-    const galaxy = createRequestGalaxyContext(
-      { baseUrl: "https://galaxy.example.test", apiKey: "fixture-key", fetchImpl },
-      mcp.signal,
-    );
-    const pending = galaxy.client.GET("/api/histories", { signal: http.signal, redirect: "follow" });
-    await entered;
-    expect(timeout).toHaveBeenCalledWith(60_000);
-    expect(galaxy.poll.timeoutMs).toBeGreaterThan(60_000);
-    const controller = source === "MCP" ? mcp : source === "HTTP request" ? http : deadline;
-    const reason = new DOMException(source, source === "deadline" ? "TimeoutError" : "AbortError");
-    controller.abort(reason);
-    await expect(pending).rejects.toBe(reason);
-  });
+      const fetchImpl: typeof fetch = (input, init) => {
+        const request = new Request(input, init);
+        expect(request.redirect).toBe("error");
+        expect(request.headers.get("x-api-key")).toBe("fixture-key");
+        dispatched();
+        return new Promise<Response>((_resolve, reject) => {
+          request.signal.addEventListener("abort", () => reject(request.signal.reason), {
+            once: true,
+          });
+        });
+      };
+      const galaxy = createRequestGalaxyContext(
+        { baseUrl: "https://galaxy.example.test", apiKey: "fixture-key", fetchImpl },
+        mcp.signal,
+      );
+      const pending = galaxy.client.GET("/api/histories", {
+        signal: http.signal,
+        redirect: "follow",
+      });
+      await entered;
+      expect(timeout).toHaveBeenCalledWith(60_000);
+      expect(galaxy.poll.timeoutMs).toBeGreaterThan(60_000);
+      const controller = source === "MCP" ? mcp : source === "HTTP request" ? http : deadline;
+      const reason = new DOMException(
+        source,
+        source === "deadline" ? "TimeoutError" : "AbortError",
+      );
+      controller.abort(reason);
+      await expect(pending).rejects.toBe(reason);
+    },
+  );
 
   it("starts a fresh HTTP deadline on each poll and refuses already-cancelled dispatch", async () => {
     const timeout = vi.spyOn(AbortSignal, "timeout");
@@ -79,7 +98,10 @@ describe("request-scoped Galaxy connection", () => {
     });
     const baseUrl = await listen(redirect);
     try {
-      const galaxy = createRequestGalaxyContext({ baseUrl, apiKey: "fixture-key" }, new AbortController().signal);
+      const galaxy = createRequestGalaxyContext(
+        { baseUrl, apiKey: "fixture-key" },
+        new AbortController().signal,
+      );
       await expect(galaxy.client.GET("/api/histories", { redirect: "follow" })).rejects.toThrow();
       expect(receivedApiKey).toBe("fixture-key");
       expect(destinationRequests).toBe(0);
@@ -91,12 +113,24 @@ describe("request-scoped Galaxy connection", () => {
 
 describe("access for work after the reply", () => {
   const signIn = (subject: string, expiresIn: number, sites: Record<string, string>) => ({
-    token: `t-${Math.random()}`, clientId: "claude", scopes: ["galaxy:full"], expiresAt: Math.floor(Date.now() / 1000) + expiresIn,
-    extra: { subject, galaxies: Object.entries(sites).map(([instance, apiKey]) => ({ instance, baseUrl: `https://${instance}/`, apiKey })) },
+    token: `t-${Math.random()}`,
+    clientId: "claude",
+    scopes: ["galaxy:full"],
+    expiresAt: Math.floor(Date.now() / 1000) + expiresIn,
+    extra: {
+      subject,
+      galaxies: Object.entries(sites).map(([instance, apiKey]) => ({
+        instance,
+        baseUrl: `https://${instance}/`,
+        apiKey,
+      })),
+    },
   });
 
   it("follows the identity's latest access token, and has none once a site is removed or every token has expired", () => {
-    const [us] = authenticatedGalaxies(signIn("ana", 600, { "usegalaxy.org": "key-1", "usegalaxy.eu": "key-eu" }));
+    const [us] = authenticatedGalaxies(
+      signIn("ana", 600, { "usegalaxy.org": "key-1", "usegalaxy.eu": "key-eu" }),
+    );
     expect(currentConnection(us!)?.apiKey).toBe("key-1");
     // Someone else's later sign-in changes nothing.
     authenticatedGalaxies(signIn("ben", 900, { "usegalaxy.org": "key-ben" }));
@@ -124,7 +158,9 @@ describe("access for work after the reply", () => {
       // Back before the expiry, as a clock change could put it: the credentials are gone anyway.
       vi.setSystemTime(Date.now() - 10_000);
       expect(currentConnection(quiet!)).toBeUndefined();
-    } finally { vi.useRealTimers(); }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("keeps the operator's own Galaxy, which no sign-in grants", () => {
