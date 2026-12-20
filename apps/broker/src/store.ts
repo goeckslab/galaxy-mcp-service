@@ -134,19 +134,26 @@ export async function createStore(
     }
     throw failure;
   }
-  async function revoke(grant: string) {
+  async function transaction<T>(work: (db: pg.PoolClient) => Promise<T>): Promise<T> {
     const db = await pool.connect();
     try {
       await db.query("BEGIN");
-      await db.query("DELETE FROM galaxy_broker_models WHERE grant_id = $1", [grant]);
-      await db.query("DELETE FROM galaxy_broker_credentials WHERE grant_id = $1", [grant]);
+      const result = await work(db);
       await db.query("COMMIT");
+      return result;
     } catch (error) {
       await db.query("ROLLBACK");
       throw error;
     } finally {
       db.release();
     }
+  }
+  /** Deletes a grant's credential and every token issued under it. */
+  const revoke = (grant: string, db?: pg.PoolClient) =>
+    db ? deleteGrant(db, grant) : transaction((client) => deleteGrant(client, grant));
+  async function deleteGrant(db: pg.PoolClient, grant: string) {
+    await db.query("DELETE FROM galaxy_broker_models WHERE grant_id = $1", [grant]);
+    await db.query("DELETE FROM galaxy_broker_credentials WHERE grant_id = $1", [grant]);
   }
   class PostgresAdapter implements Adapter {
     constructor(private readonly name: string) {}
@@ -224,40 +231,58 @@ export async function createStore(
   const binding = (grant: string, value: Omit<Credential, "connections">) =>
     JSON.stringify([grant, value.accountId, value.clientId, value.instance, value.audience]);
   type CredentialRow = {
+    grant_id: string;
     account_id: string;
     client_id: string;
     instance: string;
     audience: string;
     payload: Buffer;
+    expires_at: string;
   };
-  const rowValue = (row: CredentialRow) => ({
-    accountId: row.account_id,
-    clientId: row.client_id,
-    instance: row.instance,
-    audience: row.audience,
-  });
+  /** A credential row with its connections decrypted. */
+  const readRow = (row: CredentialRow) => {
+    const value = {
+      accountId: row.account_id,
+      clientId: row.client_id,
+      instance: row.instance,
+      audience: row.audience,
+    };
+    const { connections } = decrypt<Pick<Credential, "connections">>(
+      row.payload,
+      binding(row.grant_id, value),
+    );
+    return { value, connections };
+  };
+  /** Locks an unexpired credential row for the rest of the transaction. */
+  const lockRow = async (db: pg.PoolClient, grant: string, accountId?: string) =>
+    (
+      await db.query<CredentialRow>(
+        `SELECT * FROM galaxy_broker_credentials WHERE grant_id=$1 AND expires_at>$2${accountId === undefined ? "" : " AND account_id=$3"} FOR UPDATE`,
+        accountId === undefined ? [grant, Date.now()] : [grant, Date.now(), accountId],
+      )
+    ).rows[0];
+  /** Stores new connections; `instance` is the first site's, as part of the encryption binding. */
+  const writeConnections = async (
+    db: pg.PoolClient,
+    grant: string,
+    value: Omit<Credential, "connections">,
+    connections: Connection[],
+  ) => {
+    const next = { ...value, instance: connections[0]!.instance };
+    await db.query(
+      "UPDATE galaxy_broker_credentials SET instance=$1,payload=$2 WHERE grant_id=$3",
+      [next.instance, encrypt({ connections }, binding(grant, next)), grant],
+    );
+  };
   /**
    * Refreshes the sign-ins of a grant that are about to expire. The row lock makes concurrent
    * requests wait for one refresh: the provider accepts each refresh token only once.
    */
-  async function refreshLogins(grant: string): Promise<Connection[] | undefined> {
-    const db = await pool.connect();
-    try {
-      await db.query("BEGIN");
-      const result = await db.query<CredentialRow>(
-        "SELECT * FROM galaxy_broker_credentials WHERE grant_id=$1 AND expires_at>$2 FOR UPDATE",
-        [grant, Date.now()],
-      );
-      const row = result.rows[0];
-      if (!row) {
-        await db.query("ROLLBACK");
-        return undefined;
-      }
-      const value = rowValue(row);
-      const { connections } = decrypt<Pick<Credential, "connections">>(
-        row.payload,
-        binding(grant, value),
-      );
+  function refreshLogins(grant: string): Promise<Connection[] | undefined> {
+    return transaction(async (db) => {
+      const row = await lockRow(db, grant);
+      if (!row) return undefined;
+      const { value, connections } = readRow(row);
       let changed = false;
       for (const [index, connection] of connections.entries()) {
         if (!refresh || !needsRefresh(connection) || !("login" in connection)) continue;
@@ -280,14 +305,8 @@ export async function createStore(
           encrypt({ connections }, binding(grant, value)),
           grant,
         ]);
-      await db.query("COMMIT");
       return connections;
-    } catch (error) {
-      await db.query("ROLLBACK");
-      throw error;
-    } finally {
-      db.release();
-    }
+    });
   }
   return {
     adapter: PostgresAdapter as AdapterConstructor,
@@ -316,11 +335,8 @@ export async function createStore(
       );
       const row = result.rows[0];
       if (!row) return undefined;
-      const value = rowValue(row);
-      return {
-        ...value,
-        ...decrypt<Pick<Credential, "connections">>(row.payload, binding(grant, value)),
-      };
+      const { value, connections } = readRow(row);
+      return { ...value, connections };
     },
     /** The grant's credential with sign-ins refreshed when they are about to expire. */
     async freshCredential(grantId: string): Promise<Credential | undefined> {
@@ -340,36 +356,17 @@ export async function createStore(
       accountId: string,
       grantId: string,
     ): Promise<ManagedCredential | undefined> {
-      const grant = hash(`grant:${grantId}`);
-      const result = await pool.query<{
-        grant_id: string;
-        account_id: string;
-        client_id: string;
-        instance: string;
-        audience: string;
-        payload: Buffer;
-        expires_at: string;
-      }>(
+      const result = await pool.query<CredentialRow>(
         "SELECT * FROM galaxy_broker_credentials WHERE grant_id=$1 AND account_id=$2 AND expires_at>$3",
-        [grant, accountId, Date.now()],
+        [hash(`grant:${grantId}`), accountId, Date.now()],
       );
       const row = result.rows[0];
       if (!row) return undefined;
-      const value = {
-        accountId: row.account_id,
-        clientId: row.client_id,
-        instance: row.instance,
-        audience: row.audience,
-      };
-      const payload = decrypt<Pick<Credential, "connections">>(
-        row.payload,
-        binding(row.grant_id, value),
-      );
       return {
         grantId: row.grant_id,
         clientId: row.client_id,
         expiresAt: Number(row.expires_at),
-        connections: payload.connections.map((connection) => ({
+        connections: readRow(row).connections.map((connection) => ({
           instance: connection.instance,
           baseUrl: connection.baseUrl,
           method: "login" in connection ? ("login" as const) : ("key" as const),
@@ -380,102 +377,33 @@ export async function createStore(
     /**
      * Adds sites to a connection or replaces how existing sites are connected, keeping the grant.
      */
-    async updateConnections(accountId: string, grantId: string, changes: Connection[]) {
-      const db = await pool.connect();
-      try {
-        await db.query("BEGIN");
-        const result = await db.query<CredentialRow & { grant_id: string }>(
-          "SELECT * FROM galaxy_broker_credentials WHERE grant_id=$1 AND account_id=$2 AND expires_at>$3 FOR UPDATE",
-          [grantId, accountId, Date.now()],
-        );
-        const row = result.rows[0];
-        if (!row) {
-          await db.query("ROLLBACK");
-          return false;
-        }
-        const value = rowValue(row);
-        const { connections: current } = decrypt<Pick<Credential, "connections">>(
-          row.payload,
-          binding(row.grant_id, value),
-        );
+    updateConnections(accountId: string, grantId: string, changes: Connection[]) {
+      return transaction(async (db) => {
+        const row = await lockRow(db, grantId, accountId);
+        if (!row) return false;
+        const { value, connections: current } = readRow(row);
         const replaced = new Set(changes.map((change) => change.instance));
         const connections = [
           ...current.filter((connection) => !replaced.has(connection.instance)),
           ...changes,
         ].sort((a, b) => a.instance.localeCompare(b.instance));
-        if (!changes.length || connections.length > MAX_CONNECTIONS) {
-          await db.query("ROLLBACK");
-          return false;
-        }
-        const next = { ...value, instance: connections[0]!.instance };
-        await db.query(
-          "UPDATE galaxy_broker_credentials SET instance=$1,payload=$2 WHERE grant_id=$3",
-          [next.instance, encrypt({ connections }, binding(row.grant_id, next)), grantId],
-        );
-        await db.query("COMMIT");
+        if (!changes.length || connections.length > MAX_CONNECTIONS) return false;
+        await writeConnections(db, row.grant_id, value, connections);
         return true;
-      } catch (error) {
-        await db.query("ROLLBACK");
-        throw error;
-      } finally {
-        db.release();
-      }
+      });
     },
-    async removeConnection(accountId: string, grantId: string, instance: string) {
-      const db = await pool.connect();
-      try {
-        await db.query("BEGIN");
-        const result = await db.query<{
-          grant_id: string;
-          account_id: string;
-          client_id: string;
-          instance: string;
-          audience: string;
-          payload: Buffer;
-        }>(
-          "SELECT * FROM galaxy_broker_credentials WHERE grant_id=$1 AND account_id=$2 AND expires_at>$3 FOR UPDATE",
-          [grantId, accountId, Date.now()],
-        );
-        const row = result.rows[0];
-        if (!row) {
-          await db.query("ROLLBACK");
-          return false;
-        }
-        const value = {
-          accountId: row.account_id,
-          clientId: row.client_id,
-          instance: row.instance,
-          audience: row.audience,
-        };
-        const payload = decrypt<Pick<Credential, "connections">>(
-          row.payload,
-          binding(row.grant_id, value),
-        );
-        const connections = payload.connections.filter(
-          (connection) => connection.instance !== instance,
-        );
-        if (connections.length === payload.connections.length) {
-          await db.query("ROLLBACK");
-          return false;
-        }
-        if (!connections.length) {
-          await db.query("DELETE FROM galaxy_broker_models WHERE grant_id=$1", [grantId]);
-          await db.query("DELETE FROM galaxy_broker_credentials WHERE grant_id=$1", [grantId]);
-        } else {
-          const next = { ...value, instance: connections[0]!.instance };
-          await db.query(
-            "UPDATE galaxy_broker_credentials SET instance=$1,payload=$2 WHERE grant_id=$3",
-            [next.instance, encrypt({ connections }, binding(row.grant_id, next)), grantId],
-          );
-        }
-        await db.query("COMMIT");
+    /** Removes one site; removing the last one revokes the whole connection. */
+    removeConnection(accountId: string, grantId: string, instance: string) {
+      return transaction(async (db) => {
+        const row = await lockRow(db, grantId, accountId);
+        if (!row) return false;
+        const { value, connections: current } = readRow(row);
+        const connections = current.filter((connection) => connection.instance !== instance);
+        if (connections.length === current.length) return false;
+        if (connections.length) await writeConnections(db, row.grant_id, value, connections);
+        else await revoke(row.grant_id, db);
         return true;
-      } catch (error) {
-        await db.query("ROLLBACK");
-        throw error;
-      } finally {
-        db.release();
-      }
+      });
     },
     async revokeCredential(accountId: string, grantId: string) {
       const owned = await pool.query(
