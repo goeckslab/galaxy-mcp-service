@@ -1,5 +1,7 @@
-FROM node:22-bookworm-slim AS base
-RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-pil poppler-utils fonts-dejavu-core && apt-get clean
+# Pinned by digest; Dependabot proposes updates.
+FROM node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS base
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-pil poppler-utils fonts-dejavu-core \
+  && rm -rf /var/lib/apt/lists/*
 
 FROM base AS build
 
