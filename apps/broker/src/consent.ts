@@ -1,13 +1,13 @@
 import { createHash, randomBytes } from "node:crypto";
 
-import { errors, type Adapter, type Provider } from "oidc-provider";
+import { errors, type Provider } from "oidc-provider";
 
 import { isClaudeMetadataUrl } from "./clients.js";
 import { readForm, showContinue, type Context } from "./http.js";
 import { ConnectionProblem, connectPage, problemPage, siteFields } from "./pages.js";
 import type { Progress, SignIn } from "./sign-in.js";
 import type { Sites } from "./sites.js";
-import { MAX_CONNECTIONS, type Connection, type createStore } from "./store.js";
+import { MAX_CONNECTIONS, type Connection, type createStore, type Records } from "./store.js";
 
 /**
  * The consent page of an authorization: the person picks Galaxy sites and how to reach each, the
@@ -17,8 +17,8 @@ export function createConsent(deps: {
   provider: Provider;
   store: Awaited<ReturnType<typeof createStore>>;
   sites: Sites;
-  formStore: Adapter;
-  signInStore: Adapter;
+  forms: Records<{ uid: string }>;
+  signIns: Records<SignIn>;
   issuerOrigin: string;
   resource: string;
   resourceClientId: string;
@@ -106,32 +106,33 @@ export function createConsent(deps: {
       if (signedIn) {
         // Back from a site's login provider, in the browser that started connecting.
         const state = new URLSearchParams(ctx.querystring).get("state") || "";
-        const pending = (await deps.signInStore.find(state)) as
-          (SignIn & { consumed?: number }) | undefined;
+        const pending = await deps.signIns.find(state);
         if (
           !pending ||
           pending.consumed ||
           pending.step !== "returned" ||
+          !("uid" in pending) ||
           pending.uid !== details.uid
         )
           throw new errors.InvalidRequest("Invalid sign-in.");
-        await deps.signInStore.consume(state);
-        const progress = {
-          uid: pending.uid,
-          apiKeys: pending.apiKeys,
-          signedIn: pending.signedIn,
-          users: pending.users,
-          remaining: pending.remaining,
-        };
-        if (progress.remaining.length) await deps.signInNext(ctx, progress);
-        else await complete([...progress.apiKeys, ...progress.signedIn], progress.users);
+        await deps.signIns.consume(state);
+        const { apiKeys, signedIn: done, users, remaining } = pending;
+        if (remaining.length)
+          await deps.signInNext(ctx, {
+            uid: pending.uid,
+            apiKeys,
+            signedIn: done,
+            users,
+            remaining,
+          });
+        else await complete([...apiKeys, ...done], users);
         return;
       }
       if (ctx.method === "GET") {
         // Native form POSTs need a non-null Origin; still send no referrer cross-origin.
         ctx.set("Referrer-Policy", "same-origin");
         const csrf = randomBytes(32).toString("base64url");
-        await deps.formStore.upsert(csrf, { uid: details.uid }, 600);
+        await deps.forms.put(csrf, { uid: details.uid }, 600);
         ctx.type = "html";
         ctx.body = connectPage({
           uid: details.uid,
@@ -150,9 +151,9 @@ export function createConsent(deps: {
         new Set(["csrf", "consent", "action", ...sites.formFields]),
       );
       const csrf = form.get("csrf") || "";
-      if ((await deps.formStore.find(csrf))?.uid !== details.uid)
+      if ((await deps.forms.find(csrf))?.uid !== details.uid)
         throw new errors.InvalidRequest("Invalid form token.");
-      await deps.formStore.consume(csrf);
+      await deps.forms.consume(csrf);
       if (form.get("action") === "cancel") {
         await finish({ error: "access_denied" });
         return;

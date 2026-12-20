@@ -60,6 +60,20 @@ export interface ManagedCredential {
 export const MAX_CONNECTIONS = 10;
 
 /**
+ * One kind of the broker's own short-lived state (a form token, a sign-in in progress), stored
+ * encrypted next to the OAuth provider's models. The broker writes every record it reads back.
+ */
+export function records<T extends object>(adapter: Adapter) {
+  return {
+    put: (id: string, value: T, seconds: number) =>
+      adapter.upsert(id, value as unknown as AdapterPayload, seconds),
+    find: async (id: string) => (await adapter.find(id)) as (T & { consumed?: number }) | undefined,
+    consume: (id: string) => adapter.consume(id),
+  };
+}
+export type Records<T extends object> = ReturnType<typeof records<T>>;
+
+/**
  * Keys for stored state. New state is encrypted with `encryption`; `previous` keys still decrypt
  * state written before a rotation. Lookup IDs use `lookup`, which stays the same across rotations.
  */

@@ -11,10 +11,10 @@ import { checkConfig, type BrokerConfig } from "./config.js";
 import { createConsent } from "./consent.js";
 import { createGalaxyLogins } from "./galaxy-login.js";
 import { pageCsp } from "./http.js";
-import { createManagement } from "./management.js";
-import { createSignIn } from "./sign-in.js";
+import { createManagement, type Action } from "./management.js";
+import { createSignIn, type Managed, type SignIn } from "./sign-in.js";
 import { createSites } from "./sites.js";
-import { createStore, usableConnections } from "./store.js";
+import { createStore, records, usableConnections } from "./store.js";
 
 export type { BrokerConfig } from "./config.js";
 
@@ -141,15 +141,15 @@ export async function createBroker(config: BrokerConfig) {
     throw error;
   }
 
-  const signInStore = new store.adapter("GalaxySignIn");
+  const signIns = records<SignIn>(new store.adapter("GalaxySignIn"));
   // The two flows call into each other: a change on the management page may need sign-ins, and the
   // last sign-in of such a change saves it there.
   const management = createManagement({
     provider,
     store,
     sites,
-    ticketStore: new store.adapter("ManagementTicket"),
-    actionStore: new store.adapter("ManagementAction"),
+    tickets: records<Managed>(new store.adapter("ManagementTicket")),
+    actions: records<Action>(new store.adapter("ManagementAction")),
     issuerOrigin: issuer.origin,
     resource,
     resourceClient: { id: config.resourceClientId, secret: config.resourceClientSecret },
@@ -161,7 +161,7 @@ export async function createBroker(config: BrokerConfig) {
   const signIn = createSignIn({
     logins,
     sites,
-    signInStore,
+    signIns,
     issuerOrigin: issuer.origin,
     // Under /interaction/, which the proxy already sends to the broker.
     loginCallback: `${issuer.origin}/interaction/keycloak/callback`,
@@ -173,8 +173,8 @@ export async function createBroker(config: BrokerConfig) {
     provider,
     store,
     sites,
-    formStore: new store.adapter("LoginForm"),
-    signInStore,
+    forms: records<{ uid: string }>(new store.adapter("LoginForm")),
+    signIns,
     issuerOrigin: issuer.origin,
     resource,
     resourceClientId: config.resourceClientId,

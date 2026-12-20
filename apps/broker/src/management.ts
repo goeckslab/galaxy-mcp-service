@@ -1,6 +1,6 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 
-import { errors, type Adapter, type Provider } from "oidc-provider";
+import { errors, type Provider } from "oidc-provider";
 
 import { isClaudeMetadataUrl } from "./clients.js";
 import { readForm, showProblem, type Context } from "./http.js";
@@ -16,7 +16,7 @@ import {
 } from "./pages.js";
 import type { Managed, Progress } from "./sign-in.js";
 import type { Sites } from "./sites.js";
-import { MAX_CONNECTIONS, type Connection, type createStore } from "./store.js";
+import { MAX_CONNECTIONS, type Connection, type createStore, type Records } from "./store.js";
 
 function sameSecret(actual: string, expected: string): boolean {
   const left = Buffer.from(actual);
@@ -28,6 +28,15 @@ function basicCredential(value: string): string {
   return new URLSearchParams({ value }).toString().slice("value=".length);
 }
 
+/** One button on the management pages, saved for ten minutes under a one-time token. */
+export type Action = Managed &
+  (
+    | { operation: "view" | "revoke" }
+    | { operation: "edit"; instance?: string }
+    | { operation: "remove"; instance: string }
+    | { operation: "save"; sites: string; instance?: string }
+  );
+
 /**
  * The connection-management pages. The service asks for a one-time management link with the
  * user's access token; every page after that carries its own one-time action tokens, so no browser
@@ -37,8 +46,8 @@ export function createManagement(deps: {
   provider: Provider;
   store: Awaited<ReturnType<typeof createStore>>;
   sites: Sites;
-  ticketStore: Adapter;
-  actionStore: Adapter;
+  tickets: Records<Managed>;
+  actions: Records<Action>;
   issuerOrigin: string;
   resource: string;
   resourceClient: { id: string; secret: string };
@@ -53,9 +62,9 @@ export function createManagement(deps: {
     ctx.type = "html";
     ctx.body = linkExpiredPage();
   };
-  const actionToken = async (payload: Record<string, string>) => {
+  const actionToken = async (action: Action) => {
     const token = randomBytes(32).toString("base64url");
-    await deps.actionStore.upsert(token, payload, 600);
+    await deps.actions.put(token, action, 600);
     return token;
   };
   const clientLabelFor = (clientId: string) =>
@@ -184,7 +193,7 @@ export function createManagement(deps: {
         return;
       }
       const value = randomBytes(32).toString("base64url");
-      await deps.ticketStore.upsert(
+      await deps.tickets.put(
         value,
         { accountId: access.accountId, sourceGrant: access.grantId },
         300,
@@ -204,7 +213,7 @@ export function createManagement(deps: {
   /** GET /connections/:ticket: the landing page of a management link. */
   const open = async (ctx: Context, value: string) => {
     try {
-      if (ctx.method !== "GET" || !(await deps.ticketStore.find(value))) {
+      if (ctx.method !== "GET" || !(await deps.tickets.find(value))) {
         linkExpired(ctx);
         return;
       }
@@ -234,11 +243,9 @@ export function createManagement(deps: {
       if (ctx.path === "/connections/start") {
         const form = await readForm(ctx.req, new Set(["ticket"]));
         const value = form.get("ticket") || "";
-        const saved = (await deps.ticketStore.find(value)) as
-          { accountId?: unknown; sourceGrant?: unknown } | undefined;
-        if (typeof saved?.accountId !== "string" || typeof saved.sourceGrant !== "string")
-          throw new errors.InvalidRequest("Invalid management request.");
-        await deps.ticketStore.consume(value);
+        const saved = await deps.tickets.find(value);
+        if (!saved) throw new errors.InvalidRequest("Invalid management request.");
+        await deps.tickets.consume(value);
         await renderConnections(ctx, {
           accountId: saved.accountId,
           sourceGrant: saved.sourceGrant,
@@ -247,43 +254,31 @@ export function createManagement(deps: {
       }
       const form = await readForm(ctx.req, new Set(["action_token"]));
       const token = form.get("action_token") || "";
-      const saved = (await deps.actionStore.find(token)) as
-        | {
-            accountId?: unknown;
-            sourceGrant?: unknown;
-            operation?: unknown;
-            instance?: unknown;
-          }
-        | undefined;
-      if (
-        typeof saved?.accountId !== "string" ||
-        typeof saved.sourceGrant !== "string" ||
-        typeof saved.operation !== "string"
-      )
-        throw new errors.InvalidRequest("Invalid management request.");
-      await deps.actionStore.consume(token);
+      const saved = await deps.actions.find(token);
+      if (!saved) throw new errors.InvalidRequest("Invalid management request.");
+      await deps.actions.consume(token);
       const managed = { accountId: saved.accountId, sourceGrant: saved.sourceGrant };
-      if (saved.operation === "view") {
-        await renderConnections(ctx, managed);
-        return;
+      switch (saved.operation) {
+        case "view":
+          await renderConnections(ctx, managed);
+          return;
+        case "edit":
+          await renderEdit(ctx, managed, saved.instance);
+          return;
+        case "remove":
+          if (!(await store.removeConnection(saved.accountId, saved.sourceGrant, saved.instance)))
+            throw new errors.InvalidRequest("Connection is no longer available.");
+          await renderConnections(ctx, managed, "Galaxy site removed.");
+          return;
+        case "revoke":
+          if (!(await store.revokeCredential(saved.accountId, saved.sourceGrant)))
+            throw new errors.InvalidRequest("Connection is no longer available.");
+          await renderConnections(ctx, managed, "Connection revoked.");
+          return;
+        case "save":
+          // A save token belongs to /connections/save.
+          throw new errors.InvalidRequest("Invalid management request.");
       }
-      const instance = typeof saved.instance === "string" ? saved.instance : undefined;
-      if (saved.operation === "edit") {
-        await renderEdit(ctx, managed, instance);
-        return;
-      }
-      const changed =
-        saved.operation === "revoke"
-          ? await store.revokeCredential(saved.accountId, saved.sourceGrant)
-          : saved.operation === "remove" && instance
-            ? await store.removeConnection(saved.accountId, saved.sourceGrant, instance)
-            : false;
-      if (!changed) throw new errors.InvalidRequest("Connection is no longer available.");
-      await renderConnections(
-        ctx,
-        managed,
-        saved.operation === "remove" ? "Galaxy site removed." : "Connection revoked.",
-      );
     } catch {
       linkExpired(ctx);
     }
@@ -299,25 +294,12 @@ export function createManagement(deps: {
         new Set(["action_token", "consent", ...sites.formFields]),
       );
       const token = form.get("action_token") || "";
-      const saved = (await deps.actionStore.find(token)) as
-        | {
-            accountId?: unknown;
-            sourceGrant?: unknown;
-            operation?: unknown;
-            sites?: unknown;
-            instance?: unknown;
-          }
-        | undefined;
-      if (
-        saved?.operation !== "save" ||
-        typeof saved.accountId !== "string" ||
-        typeof saved.sourceGrant !== "string" ||
-        typeof saved.sites !== "string"
-      )
+      const saved = await deps.actions.find(token);
+      if (saved?.operation !== "save")
         throw new errors.InvalidRequest("Invalid management request.");
-      await deps.actionStore.consume(token);
+      await deps.actions.consume(token);
       const managed = { accountId: saved.accountId, sourceGrant: saved.sourceGrant };
-      const instance = typeof saved.instance === "string" ? saved.instance : undefined;
+      const { instance } = saved;
       back = {
         token: await actionToken({
           ...managed,
@@ -354,7 +336,6 @@ export function createManagement(deps: {
       );
       if (signIns.length)
         await deps.signInNext(ctx, {
-          uid: "",
           manage: managed,
           apiKeys,
           signedIn: [],
