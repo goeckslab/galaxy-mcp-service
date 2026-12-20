@@ -3,6 +3,7 @@
 
 import { MAX_CONNECTIONS } from "./store.js";
 import type { Sites } from "./sites.js";
+import { isLoopback } from "./web.js";
 
 export const escapeHtml = (value: string) =>
   value.replace(
@@ -337,7 +338,7 @@ export function connectPage(options: {
 }) {
   const client = escapeHtml(options.client);
   const host = escapeHtml(options.callbackHost);
-  const loopback = ["127.0.0.1", "localhost", "[::1]"].includes(options.callbackHost);
+  const loopback = isLoopback(options.callbackHost);
   return page(
     "Connect Galaxy",
     cardStyle + formStyle,

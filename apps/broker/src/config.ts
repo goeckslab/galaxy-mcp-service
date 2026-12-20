@@ -2,6 +2,7 @@ import type { ClientMetadata, JWKS } from "oidc-provider";
 
 import { applicationClients } from "./clients.js";
 import type { GalaxyLoginConfig } from "./galaxy-login.js";
+import { secureUrl } from "./web.js";
 
 export interface BrokerConfig {
   issuer: string;
@@ -24,21 +25,6 @@ export interface BrokerConfig {
   hiddenSites?: Record<string, { name: string; emails?: string[] }>;
   allowLoopback?: boolean;
   trustProxy?: boolean;
-}
-
-export function secureUrl(value: string, allowLoopback: boolean) {
-  const url = new URL(value);
-  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-  if (
-    (url.protocol !== "https:" && !(allowLoopback && loopback && url.protocol === "http:")) ||
-    url.username ||
-    url.password ||
-    url.search ||
-    url.hash
-  ) {
-    throw new Error("Broker URLs must use HTTPS without credentials, query or fragment.");
-  }
-  return url;
 }
 
 /** Checks the configuration and derives what the broker runs on. Throws on anything unusable. */

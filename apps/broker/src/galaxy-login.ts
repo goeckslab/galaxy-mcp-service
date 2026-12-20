@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { basicAuthorization, secureUrl } from "./web.js";
+
 /** A Galaxy site whose users can sign in through an OpenID provider (such as auth.usegalaxy.org) instead of pasting an API key. */
 export interface GalaxyLoginConfig {
   issuer: string;
@@ -55,20 +57,6 @@ const tokenSchema = z
   })
   .passthrough();
 
-function secureUrl(value: string, allowLoopback: boolean) {
-  const url = new URL(value);
-  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-  if (
-    (url.protocol !== "https:" && !(allowLoopback && loopback && url.protocol === "http:")) ||
-    url.username ||
-    url.password ||
-    url.hash
-  ) {
-    throw new Error("Galaxy sign-in URLs must use HTTPS without credentials or a fragment.");
-  }
-  return url;
-}
-
 async function boundedJson(response: Response): Promise<unknown> {
   const text = await response.text();
   if (text.length > 65536) throw new Error("Galaxy sign-in response is too large.");
@@ -94,7 +82,10 @@ export function createGalaxyLogins(
         throw new Error("Galaxy sign-in is configured for a site that is not enabled.");
       return [
         instance,
-        { ...value, issuer: secureUrl(value.issuer, allowLoopback).href.replace(/\/$/, "") },
+        {
+          ...value,
+          issuer: secureUrl(value.issuer, allowLoopback, { query: true }).href.replace(/\/$/, ""),
+        },
       ];
     }),
   );
@@ -120,8 +111,8 @@ export function createGalaxyLogins(
         ) {
           throw new Error("Galaxy sign-in provider metadata does not match its configuration.");
         }
-        secureUrl(metadata.authorization_endpoint, allowLoopback);
-        secureUrl(metadata.token_endpoint, allowLoopback);
+        secureUrl(metadata.authorization_endpoint, allowLoopback, { query: true });
+        secureUrl(metadata.token_endpoint, allowLoopback, { query: true });
         return metadata;
       })();
       pending.catch(() => discovered.delete(instance));
@@ -132,7 +123,6 @@ export function createGalaxyLogins(
   async function token(instance: string, form: Record<string, string>): Promise<LoginTokens> {
     const site = sites.get(instance)!;
     const metadata = await discover(instance);
-    const credential = (value: string) => encodeURIComponent(value);
     const response = await fetchImpl(metadata.token_endpoint, {
       method: "POST",
       redirect: "error",
@@ -140,7 +130,7 @@ export function createGalaxyLogins(
       headers: {
         accept: "application/json",
         "content-type": "application/x-www-form-urlencoded",
-        authorization: `Basic ${Buffer.from(`${credential(site.client_id)}:${credential(site.client_secret)}`).toString("base64")}`,
+        authorization: basicAuthorization(site.client_id, site.client_secret),
       },
       body: new URLSearchParams(form),
     });

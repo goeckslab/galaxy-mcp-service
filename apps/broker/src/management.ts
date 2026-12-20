@@ -18,16 +18,13 @@ import {
 } from "./pages.js";
 import type { Managed, Progress } from "./sign-in.js";
 import type { Sites } from "./sites.js";
+import { basicAuthorization } from "./web.js";
 import { MAX_CONNECTIONS, type Connection, type createStore, type Records } from "./store.js";
 
 function sameSecret(actual: string, expected: string): boolean {
   const left = Buffer.from(actual);
   const right = Buffer.from(expected);
   return left.length === right.length && timingSafeEqual(left, right);
-}
-
-function basicCredential(value: string): string {
-  return new URLSearchParams({ value }).toString().slice("value=".length);
 }
 
 /** One button on the management pages, saved for ten minutes under a one-time token. */
@@ -185,13 +182,8 @@ export function createManagement(deps: {
         ctx.status = 405;
         return;
       }
-      const credentials = `${basicCredential(deps.resourceClient.id)}:${basicCredential(deps.resourceClient.secret)}`;
-      if (
-        !sameSecret(
-          ctx.get("authorization"),
-          `Basic ${Buffer.from(credentials).toString("base64")}`,
-        )
-      ) {
+      const authorization = basicAuthorization(deps.resourceClient.id, deps.resourceClient.secret);
+      if (!sameSecret(ctx.get("authorization"), authorization)) {
         ctx.status = 401;
         return;
       }
