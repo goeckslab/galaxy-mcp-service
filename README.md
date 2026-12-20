@@ -77,7 +77,9 @@ This shared-key mode is for one trusted user on loopback only. To run the broker
 | How `mcp` checks tokens and picks a site | [`auth.ts`](apps/service/src/auth.ts), [`galaxy-connection.ts`](apps/service/src/galaxy-connection.ts) |
 | Request logging and redaction | [`packages/protocol/src/index.ts`](packages/protocol/src/index.ts) |
 | Usage counts | [`usage.ts`](apps/service/src/usage.ts); report: [`deploy/usage-report.py`](deploy/usage-report.py) |
-| OAuth, consent and connection pages, built-in clients, site names | [`broker.ts`](apps/broker/src/broker.ts) |
+| OAuth server setup and routes | [`broker.ts`](apps/broker/src/broker.ts) |
+| Consent page, signing in to several sites, connection management | [`consent.ts`](apps/broker/src/consent.ts), [`sign-in.ts`](apps/broker/src/sign-in.ts), [`management.ts`](apps/broker/src/management.ts) |
+| Built-in clients, site names, page HTML | [`clients.ts`](apps/broker/src/clients.ts), [`sites.ts`](apps/broker/src/sites.ts), [`pages.ts`](apps/broker/src/pages.ts) |
 | Broker storage and encryption | [`store.ts`](apps/broker/src/store.ts) |
 | Signing in to a Galaxy site | [`galaxy-login.ts`](apps/broker/src/galaxy-login.ts) |
 | Broker settings | [`apps/broker/src/index.ts`](apps/broker/src/index.ts) |

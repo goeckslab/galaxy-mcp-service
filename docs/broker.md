@@ -4,7 +4,7 @@ The OAuth server that holds users' Galaxy credentials; the MCP service gets them
 
 ## How a connection works
 
-Every request below to `mcp` or the broker passes through Caddy on the one public hostname. Code: `apps/broker/src/broker.ts` for the broker steps, `apps/service/src/auth.ts` and `galaxy-connection.ts` for the MCP steps.
+Every request below to `mcp` or the broker passes through Caddy on the one public hostname. Code: `apps/broker/src/` for the broker steps (`broker.ts` wires them together), `apps/service/src/auth.ts` and `galaxy-connection.ts` for the MCP steps.
 
 ```mermaid
 sequenceDiagram
@@ -111,7 +111,7 @@ Changing `BROKER_LOOKUP_KEY` ends every connection. If the current key may have 
 ## Register an AI client
 
 - Claude's hosted clients (web, desktop, mobile, Cowork): choose **Use Claude's published identity**. Dynamic registration is off: never choose **Register automatically**.
-- Built in ([`broker.ts`](../apps/broker/src/broker.ts), with their callbacks); a `BROKER_CLIENTS_JSON` entry with the same ID overrides one:
+- Built in ([`clients.ts`](../apps/broker/src/clients.ts), with their callbacks); a `BROKER_CLIENTS_JSON` entry with the same ID overrides one:
 
   | Client | Client ID |
   | --- | --- |

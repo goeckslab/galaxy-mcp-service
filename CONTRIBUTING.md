@@ -38,5 +38,5 @@ The [Galaxy plugin](https://github.com/galaxyproject/galaxy-hosted-plugin) depen
 | --- | --- |
 | Add a Galaxy site | [Add a Galaxy site](docs/operations.md#add-a-galaxy-site), which includes the supported-site list in the plugin README. |
 | Rename or remove a tool | Update the plugin's skill and release it first, then release the service. Users with the old skill would otherwise call a missing tool. |
-| Change a built-in client ID or callback (`galaxy-claude-code`, `galaxy-chatgpt`, `galaxy-grok-build`) | Installed plugins use these IDs. Add a new ID here and release it before the plugin switches to it; remove an old one only when no installed plugin uses it. They are in `publicClients` in `apps/broker/src/broker.ts` and the [broker guide](docs/broker.md#register-an-ai-client). |
+| Change a built-in client ID or callback (`galaxy-claude-code`, `galaxy-chatgpt`, `galaxy-grok-build`) | Installed plugins use these IDs. Add a new ID here and release it before the plugin switches to it; remove an old one only when no installed plugin uses it. They are in `publicClients` in `apps/broker/src/clients.ts` and the [broker guide](docs/broker.md#register-an-ai-client). |
 | Change the hosted URL or the `/support`, `/privacy` or `/terms` pages | Check the plugin's manifests and README, which link to them. |

@@ -245,7 +245,7 @@ Never change `USAGE_HASH_KEY`: every returning user would count as new.
 1. Check that the site is public HTTPS Galaxy and its API works with the service. Requests arrive as [GitHub issues](https://mcp.galaxyproject.org/support#request-site).
 2. In one commit:
    - `deploy/galaxy-instances.json`: add `"alias": "https://canonical.url"` (up to 64 of `a-z`, `0-9`, `_`, `-`, starting with a letter or digit). Never change or remove an existing line.
-   - `apps/broker/src/broker.ts`: add the display name to `knownSites`.
+   - `apps/broker/src/sites.ts`: add the display name to `knownSites`.
    - `apps/service/src/public-pages.ts`: add the site to the home page list and the `/support` sentence.
 3. Add it to the supported sites in the [galaxy-hosted-plugin](https://github.com/galaxyproject/galaxy-hosted-plugin) README.
 4. Release. Then add the entries to `GALAXY_INSTANCES_JSON` in `data/lightsail.env` as a [configuration change](#change-the-configuration), recreating broker then mcp: only add, keep the value one line of single-quoted JSON.
