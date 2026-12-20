@@ -30,16 +30,22 @@ export async function readForm(req: IncomingMessage, allowed: ReadonlySet<string
   return form;
 }
 
-/** A failure the person caused or can act on, as opposed to a fault on our side. */
-export const isExpected = (error: unknown) =>
-  error instanceof ConnectionProblem ||
-  error instanceof errors.OIDCProviderError ||
-  error instanceof LoginExpired;
-
 /**
- * Answers with the problem page; see `problemPage`. A fault on our side is logged under `what`
- * and answered with 500, with the same page and its way back.
+ * 400 for a failure the person caused or can act on. Anything else is a fault on our side: it is
+ * logged under `what` and gets 500.
  */
+export function failureStatus(what: string, error: unknown) {
+  if (
+    error instanceof ConnectionProblem ||
+    error instanceof errors.OIDCProviderError ||
+    error instanceof LoginExpired
+  )
+    return 400;
+  logFault(what, error);
+  return 500;
+}
+
+/** Answers with the problem page (see `problemPage`) and the status from `failureStatus`. */
 export function showProblem(
   ctx: Context,
   what: string,
@@ -48,9 +54,7 @@ export function showProblem(
   back?: string | { token: string },
   retry?: string,
 ) {
-  const expected = isExpected(error);
-  if (!expected) logFault(what, error);
-  ctx.status = expected ? 400 : 500;
+  ctx.status = failureStatus(what, error);
   ctx.type = "html";
   // A way back to the management page is a form POST, which needs a non-null Origin.
   if (back && typeof back !== "string") ctx.set("Referrer-Policy", "same-origin");

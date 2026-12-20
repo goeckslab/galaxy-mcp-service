@@ -1,4 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+
+import { describe, expect, it, vi } from "vitest";
 
 import {
   Browser,
@@ -244,6 +248,41 @@ describe("Connecting Galaxy sites on the consent page", () => {
     const onceOnly = await authorization();
     expect((await consent(onceOnly)).status).toBe(200);
     expect((await consent(onceOnly)).status).toBe(400);
+  });
+
+  it("answers a fault on our side with 500, logs it, and keeps the way back", async () => {
+    // A site whose server is down: connecting fails, but not because of anything the person did.
+    const down = createServer();
+    down.listen(0, "127.0.0.1");
+    await once(down, "listening");
+    const url = `http://127.0.0.1:${(down.address() as AddressInfo).port}`;
+    await new Promise((resolve) => down.close(resolve));
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    await restartBroker({ ...config, instances: { ...config.instances, down: url } });
+    try {
+      const auth = await authorization();
+      const response = await auth.browser.request(auth.location, {
+        method: "POST",
+        headers: { origin: config.issuer, "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams(
+          ticked({
+            csrf: auth.csrf,
+            "api_key.down": "fixture-down-key",
+            consent: "yes",
+            action: "connect",
+          }),
+        ),
+      });
+      expect(response.status).toBe(500);
+      expect(await response.text()).toContain("Back to Connect Galaxy");
+      expect(logged).toHaveBeenCalledWith(
+        expect.stringMatching(/^Broker consent failed: TypeError/),
+      );
+      expect(JSON.stringify(logged.mock.calls)).not.toContain("fixture-down-key");
+    } finally {
+      logged.mockRestore();
+      await restartBroker();
+    }
   });
 
   it("enforces the persisted interaction rate limit", async () => {

@@ -3,8 +3,8 @@ import { timingSafeEqual } from "node:crypto";
 import { errors, type Provider } from "oidc-provider";
 
 import { isClaudeMetadataUrl } from "./clients.js";
-import { ConnectionProblem, logFault } from "./faults.js";
-import { isExpected, readForm, showProblem, type Context } from "./http.js";
+import { ConnectionProblem } from "./faults.js";
+import { failureStatus, readForm, showProblem, type Context } from "./http.js";
 import {
   connectionsPage,
   editPage,
@@ -62,17 +62,18 @@ export function createManagement(deps: {
   };
   /** A spent or forged link is expected; anything else is our fault and is not passed off as one. */
   const failed = (ctx: Context, error: unknown) => {
-    if (isExpected(error)) {
-      linkExpired(ctx);
-      return;
-    }
-    logFault("management", error);
-    ctx.status = 500;
+    ctx.status = failureStatus("management", error);
     ctx.type = "html";
-    ctx.body = problemPage(
-      new ConnectionProblem("Try again in a few minutes.", "Something went wrong on our side"),
-      "",
-    );
+    ctx.body =
+      ctx.status === 400
+        ? linkExpiredPage()
+        : problemPage(
+            new ConnectionProblem(
+              "Try again in a few minutes.",
+              "Something went wrong on our side",
+            ),
+            "",
+          );
   };
   const actionToken = (action: Action) => deps.actions.add(action);
 
@@ -206,9 +207,7 @@ export function createManagement(deps: {
       };
     } catch (error) {
       // The service only reads the status; no page for it.
-      const expected = isExpected(error);
-      if (!expected) logFault("management ticket", error);
-      ctx.status = expected ? 400 : 500;
+      ctx.status = failureStatus("management ticket", error);
     }
   };
 
