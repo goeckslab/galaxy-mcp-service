@@ -17,6 +17,8 @@ import {
 const PENDING = new Set(["new", "upload", "queued", "running", "setting_metadata"]);
 /** Most datasets read at once; the tool waits for at most 200 by id. */
 const READ_LIMIT = 1000;
+/** Ids per request: Galaxy's sites refuse a query string of about 300 ids. */
+const IDS_PER_READ = 100;
 const LISTED = 50;
 
 const input = z
@@ -100,10 +102,29 @@ function sleep(ms: number, signal: AbortSignal) {
 const NO_HISTORY = "no history";
 
 /**
- * The history's datasets with the given ids, or, without ids, the ones still processing. Galaxy
- * filters them, so a dataset far back in a long history is still found.
+ * The history's datasets with the given ids, read in groups of `IDS_PER_READ`, or, without ids,
+ * the ones still processing. Galaxy filters them, so a dataset far back in a long history is still
+ * found.
  */
 async function readDatasets(
+  historyId: string,
+  ids: string[] | undefined,
+  connection: GalaxyConnection,
+  signal: AbortSignal,
+): Promise<Item[] | typeof NO_HISTORY | undefined> {
+  if (!ids) return readSome(historyId, undefined, connection, signal);
+  const groups = [];
+  for (let start = 0; start < ids.length; start += IDS_PER_READ)
+    groups.push(ids.slice(start, start + IDS_PER_READ));
+  const reads = await Promise.all(
+    groups.map((group) => readSome(historyId, group, connection, signal)),
+  );
+  if (reads.includes(NO_HISTORY)) return NO_HISTORY;
+  if (reads.includes(undefined)) return undefined;
+  return (reads as Item[][]).flat();
+}
+
+async function readSome(
   historyId: string,
   ids: string[] | undefined,
   connection: GalaxyConnection,
@@ -202,9 +223,9 @@ async function waitForDatasets(
   // Without ids, keep watching the datasets that were processing at the start, so newly added ones do not extend the wait.
   let wanted = args.datasetIds;
   for (;;) {
-    // Galaxy refuses the whole request for an id it cannot decode, such as a history item number;
-    // those are reported missing without asking.
-    const ids = wanted?.filter((id) => /^[0-9a-f]+$/i.test(id) && !looksLikeHid(id));
+    // Galaxy refuses the whole request for an id it cannot decode, such as a history item number
+    // or a cut-off id; anything shorter than its 16 hex digits is reported missing without asking.
+    const ids = wanted?.filter((id) => /^[0-9a-f]{16,}$/i.test(id));
     const datasets = await readDatasets(args.historyId, ids, connection, signal);
     const waited = Math.round((Date.now() - started) / 1000);
     if (datasets === NO_HISTORY) {

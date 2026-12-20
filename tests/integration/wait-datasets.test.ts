@@ -11,6 +11,9 @@ afterEach(async () => {
 
 type Dataset = { id: string; hid: number; name: string; state: string };
 
+/** A dataset id the way Galaxy encodes one: 16 hex digits. */
+const id = (n: number) => `f2db41e1fa${String(n).padStart(6, "0")}`;
+
 /** A Galaxy whose history returns each listed page in turn, then keeps returning the last one. */
 async function service(pages: Dataset[][]) {
   const queries: URLSearchParams[] = [];
@@ -23,7 +26,12 @@ async function service(pages: Dataset[][]) {
         const url = new URL(request.url);
         if (request.method === "GET" && url.pathname === "/api/histories/h1/contents") {
           queries.push(url.searchParams);
-          return Response.json(pages[Math.min(queries.length - 1, pages.length - 1)]);
+          const page = pages[Math.min(queries.length - 1, pages.length - 1)]!;
+          // Like Galaxy, return only the datasets a type_id-in filter names.
+          const named = url.searchParams.getAll("q").indexOf("type_id-in");
+          if (named < 0) return Response.json(page);
+          const wanted = url.searchParams.getAll("qv")[named]!.split(",");
+          return Response.json(page.filter((dataset) => wanted.includes(`dataset-${dataset.id}`)));
         }
         return Response.json({ err_msg: "Unexpected request" }, { status: 404 });
       },
@@ -43,7 +51,7 @@ async function service(pages: Dataset[][]) {
 }
 
 const cycle = (n: number, state: string): Dataset => ({
-  id: `d${n}`,
+  id: id(n),
   hid: n,
   name: `cycle-${n}.tif`,
   state,
@@ -55,7 +63,7 @@ describe("waiting for datasets", () => {
       [cycle(2, "running"), cycle(1, "ok")],
       [cycle(2, "ok"), cycle(1, "ok")],
     ]);
-    const waited = await call({ historyId: "h1", datasetIds: ["d1", "d2"], timeoutSeconds: 10 });
+    const waited = await call({ historyId: "h1", datasetIds: [id(1), id(2)], timeoutSeconds: 10 });
     expect(waited.structuredContent).toEqual({
       success: true,
       galaxy,
@@ -75,7 +83,7 @@ describe("waiting for datasets", () => {
     // Galaxy filters by id, so a dataset far back in a long history is found too.
     expect([queries[0]!.getAll("q"), queries[0]!.getAll("qv")]).toEqual([
       ["deleted", "history_content_type", "type_id-in"],
-      ["false", "dataset", "dataset-d1,dataset-d2"],
+      ["false", "dataset", `dataset-${id(1)},dataset-${id(2)}`],
     ]);
   }, 15_000);
 
@@ -93,8 +101,8 @@ describe("waiting for datasets", () => {
       processing: 2,
       failed: 0,
       items: [
-        { id: "d3", hid: 3, name: "cycle-3.tif", state: "queued" },
-        { id: "d2", hid: 2, name: "cycle-2.tif", state: "upload" },
+        { id: id(3), hid: 3, name: "cycle-3.tif", state: "queued" },
+        { id: id(2), hid: 2, name: "cycle-2.tif", state: "upload" },
       ],
     });
     expect(waited.structuredContent.message).toContain("Call wait_for_datasets again");
@@ -105,7 +113,7 @@ describe("waiting for datasets", () => {
     const { call } = await service([[cycle(2, "error"), cycle(1, "ok")]]);
     const waited = await call({
       history_id: "h1",
-      dataset_ids: ["d1", "d2", "gone"],
+      dataset_ids: [id(1), id(2), "gone"],
       timeout_seconds: 5,
     });
     expect(waited.structuredContent.data).toMatchObject({
@@ -114,7 +122,7 @@ describe("waiting for datasets", () => {
       processing: 0,
       failed: 1,
       missing: ["gone"],
-      items: [{ id: "d2", state: "error" }],
+      items: [{ id: id(2), state: "error" }],
     });
     expect(waited.structuredContent.message).toContain("failed or are paused");
   });
@@ -129,10 +137,26 @@ describe("waiting for datasets", () => {
 
   it("points out ids that look like history item numbers", async () => {
     const { queries, call } = await service([[cycle(1, "ok")]]);
-    const waited = await call({ historyId: "h1", datasetIds: ["d1", "3"], timeoutSeconds: 5 });
-    expect(waited.structuredContent.data).toMatchObject({ missing: ["3"] });
+    const waited = await call({
+      historyId: "h1",
+      datasetIds: [id(1), "3", "f9cad7b0"],
+      timeoutSeconds: 5,
+    });
+    expect(waited.structuredContent.data).toMatchObject({ missing: ["3", "f9cad7b0"] });
     // Not sent: Galaxy would refuse the whole request for an id it cannot decode.
-    expect(queries[0]!.getAll("qv").at(-1)).toBe("dataset-d1");
+    expect(queries[0]!.getAll("qv").at(-1)).toBe(`dataset-${id(1)}`);
     expect(waited.structuredContent.message).toContain("history item numbers (hid)");
+  });
+
+  it("asks for many ids in groups Galaxy accepts", async () => {
+    const all = Array.from({ length: 150 }, (_, n) => cycle(n + 1, "ok"));
+    const { queries, call } = await service([all]);
+    const waited = await call({
+      historyId: "h1",
+      datasetIds: all.map((dataset) => dataset.id),
+      timeoutSeconds: 5,
+    });
+    expect(waited.structuredContent.data).toMatchObject({ done: true, ready: 150, missing: [] });
+    expect(queries.map((query) => query.getAll("qv").at(-1)!.split(",").length)).toEqual([100, 50]);
   });
 });
