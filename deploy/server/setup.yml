@@ -1,8 +1,8 @@
-# Installs or updates what a release needs on the server: the deploy command, its sudo rule for
-# the Actions runner, the monitor and the runner's files. Run it as the operator, on the server:
-#   ansible-playbook -c local -i localhost, -e @VARS deploy/server/setup.yml
+# Installs or updates what a release needs on the server: the deploy command and the monitor.
+# Run it from your machine, or as the operator on the server with -c local -i localhost,:
+#   ansible-playbook -i HOST, -e @VARS deploy/server/setup.yml
 # It never touches the containers, the settings or the Compose project, and it can run again.
-# Tags: runner (the runner's files), systemd (starting the timer).
+# Releases then go through release.yml. Tag: systemd (starting the timer).
 - name: Set up the server
   hosts: all
   become: true
@@ -10,10 +10,6 @@
     deploy_command: /usr/local/sbin/galaxy-mcp-deploy
     image_repository: ghcr.io/goeckslab/galaxy-mcp-service
     public_repository: goeckslab/galaxy-mcp-service
-    runner_user: actions-runner
-    runner_home: /opt/actions-runner
-    runner_version: 2.339.0
-    runner_sha256: f0838d46be1acab720e7d01fdb60ff7b3b5b6c763c3de9d045aadfcbbb4a1599
     monitor:
       MIN_DISK_FREE_PCT: 15
       MIN_MEMORY_AVAILABLE_MIB: 200
@@ -107,101 +103,6 @@
         enabled: true
         state: started
       tags: [systemd]
-
-    - name: Create the runner user
-      ansible.builtin.user:
-        name: "{{ runner_user }}"
-        shell: /bin/bash
-        create_home: true
-
-    # The runner may run the deploy command with checked arguments, and nothing else, as root.
-    - name: Allow the runner the deploy command only
-      ansible.builtin.copy:
-        dest: /etc/sudoers.d/galaxy-mcp-deploy
-        content: |
-          {{ runner_user }} ALL=(root) NOPASSWD: {{ deploy_command }} ^release release-[0-9]{8}[a-z]?-[A-Za-z0-9_.-]{1,80} sha256:[0-9a-f]{64}$, \
-            {{ deploy_command }} ^rollback release-[0-9]{8}[a-z]?-[A-Za-z0-9_.-]{1,80}$, \
-            {{ deploy_command }} ^status$
-        owner: root
-        group: root
-        mode: "0440"
-        validate: visudo -cf %s
-
-    - name: Download the runner
-      ansible.builtin.get_url:
-        url: https://github.com/actions/runner/releases/download/v{{ runner_version }}/actions-runner-linux-x64-{{ runner_version }}.tar.gz
-        dest: /var/cache/actions-runner-{{ runner_version }}.tar.gz
-        checksum: sha256:{{ runner_sha256 }}
-        mode: "0644"
-      tags: [runner]
-
-    # The runner writes its own directory. Root never follows links or changes owners inside it,
-    # and never runs a file from it; its parent, /opt, only root can change.
-    - name: Create the runner directory
-      ansible.builtin.file:
-        path: "{{ runner_home }}"
-        state: directory
-        owner: "{{ runner_user }}"
-        group: "{{ runner_user }}"
-        mode: "0755"
-        follow: false
-      tags: [runner]
-
-    - name: Unpack the runner, as the runner's user
-      ansible.builtin.command:
-        cmd: runuser -u {{ runner_user }} -- tar -xzf /var/cache/actions-runner-{{ runner_version }}.tar.gz -C {{ runner_home }}
-        creates: "{{ runner_home }}/config.sh"
-      tags: [runner]
-
-    - name: Install the runner's system packages, with the script from the checked archive
-      ansible.builtin.shell:
-        cmd: >-
-          set -e; d=$(mktemp -d); trap 'rm -rf "$d"' EXIT;
-          tar -xzf /var/cache/actions-runner-{{ runner_version }}.tar.gz -C "$d" --wildcards '*bin/installdependencies.sh';
-          "$d"/bin/installdependencies.sh; touch /var/lib/galaxy-mcp-runner-dependencies
-        executable: /bin/bash
-        creates: /var/lib/galaxy-mcp-runner-dependencies
-      tags: [runner]
-
-    # Started by hand once the runner is registered: systemctl enable --now actions-runner
-    # On stop, run.sh passes the signal on to the listener (RUNNER_MANUALLY_TRAP_SIG); systemd
-    # kills only run.sh, so a deploy the runner started finishes.
-    - name: Install the runner's systemd unit
-      ansible.builtin.copy:
-        dest: /etc/systemd/system/actions-runner.service
-        content: |
-          [Unit]
-          Description=GitHub Actions runner
-          Wants=network-online.target
-          After=network-online.target
-
-          [Service]
-          User={{ runner_user }}
-          WorkingDirectory={{ runner_home }}
-          ExecStart={{ runner_home }}/run.sh
-          Environment=RUNNER_MANUALLY_TRAP_SIG=1
-          KillMode=process
-          TimeoutStopSec=5min
-          Restart=always
-          RestartSec=10
-
-          [Install]
-          WantedBy=multi-user.target
-        owner: root
-        group: root
-        mode: "0644"
-      notify: Reload systemd
-      tags: [runner]
-
-    # The runner keeps its logs in _diag without limit; systemd's daily cleanup removes old ones.
-    - name: Remove runner logs older than 14 days
-      ansible.builtin.copy:
-        dest: /etc/tmpfiles.d/actions-runner-diag.conf
-        content: "e {{ runner_home }}/_diag - - - 14d\n"
-        owner: root
-        group: root
-        mode: "0644"
-      tags: [runner]
 
   handlers:
     - name: Reload systemd

@@ -26,8 +26,8 @@ C="sudo docker compose --project-name galaxy-mcp --env-file data/lightsail.env -
 
 ## 1. Get access
 
-1. To release or roll back through the automation, ask the service owner for access.
-2. Server: an AWS console login with access to the instance. **Lightsail → Instances →** the instance **→ Connect using SSH** opens a terminal.
+1. Server: an AWS console login with access to the instance. **Lightsail → Instances →** the instance **→ Connect using SSH** opens a terminal.
+2. To release from your machine: ask the service owner to add your SSH public key to the server's `ubuntu` user (`~/.ssh/authorized_keys`), sign in to `gh`, and install Ansible in a virtualenv: `python3 -m venv .venv-ansible && .venv-ansible/bin/pip install ansible-core` (the server installs the versions in [`ansible-requirements.txt`](../deploy/server/ansible-requirements.txt)).
 3. Check with `sudo galaxy-mcp-deploy status`.
 
 ## 2. Tag the release
@@ -49,24 +49,17 @@ The [release-image workflow](../.github/workflows/release-image.yml) builds and 
 
 ## 3. Release
 
-The server does not check provenance. Verify it on your machine first:
+From your machine:
 
 ```sh
-gh attestation verify oci://ghcr.io/goeckslab/galaxy-mcp-service@sha256:DIGEST \
-  --repo goeckslab/galaxy-mcp-service \
-  --signer-workflow goeckslab/galaxy-mcp-service/.github/workflows/release-image.yml \
-  --source-ref refs/tags/release-YYYYMMDD-NAME --deny-self-hosted-runners
+.venv-ansible/bin/ansible-playbook -i SERVER, deploy/server/release.yml -e tag=release-YYYYMMDD-NAME
 ```
 
-Then on the server:
+[`release.yml`](../deploy/server/release.yml) checks that the tag is on `main` and that the release-image workflow built and signed its image from that commit; the server does not check provenance itself. It then runs `galaxy-mcp-deploy release TAG DIGEST` on the server, checks `/readyz`, and posts the result to Slack with the server's webhook. The deploy command:
 
-```sh
-sudo galaxy-mcp-deploy release release-YYYYMMDD-NAME sha256:DIGEST
-```
-
-- It refuses while another deploy runs, when the last one did not finish, and for an image that needs a higher `CONFIG_FORMAT` than the live directory: [change the configuration](#change-the-configuration) first.
-- On failure it restores the previous images. If that fails too, run `rollback TAG`.
-- It cannot be cancelled. If killed, releases refuse until [`rollback TAG`](#5-roll-back) finishes the work.
+- refuses while another deploy runs, when the last one did not finish, and for an image that needs a higher `CONFIG_FORMAT` than the live directory: [change the configuration](#change-the-configuration) first.
+- restores the previous images on failure. If that fails too, run `rollback TAG`.
+- cannot be cancelled. If killed, releases refuse until [`rollback TAG`](#5-roll-back) finishes the work.
 - Changed tool names, schemas or UI metadata may need a client catalog refresh or the [OpenAI app review flow](https://developers.openai.com/plugins/deploy/app-review#how-published-mcp-metadata-versions-work).
 
 ## 4. Verify
@@ -122,9 +115,9 @@ sudo galaxy-mcp-deploy rollback release-YYYYMMDD-NAME
    - otherwise leave it.
 6. Move `transaction.json` to `/root` and exit the shell.
 
-## 6. Release without the automation
+## 6. Release by hand
 
-Registry works: run the [Release](#3-release) commands by hand.
+Without Ansible: on your machine, verify the image as [`release.yml`](../deploy/server/release.yml) does (`gh attestation verify` with its arguments), then on the server run `sudo galaxy-mcp-deploy release release-YYYYMMDD-NAME sha256:DIGEST`.
 
 Registry or release-image workflow down (last resort: no CI, no attestation, slow on the 2 GB server). Set `T` to the tag and `R` to its commit (`git rev-list -n 1 TAG` in your clone), then on the server:
 
@@ -177,7 +170,7 @@ To undo: unpack the copy and recreate the same containers, broker and mcp on `$B
 
 ## Set up the server
 
-[`deploy/server/setup.yml`](../deploy/server/setup.yml) installs the deploy command and its configuration, the [monitor](#health-alerts), the Actions runner and its sudo rule. It touches no container or setting. Run it again after a release that changes `deploy/galaxy-mcp-deploy` or `deploy/server/`.
+[`deploy/server/setup.yml`](../deploy/server/setup.yml) installs the deploy command and its configuration and the [monitor](#health-alerts). It touches no container or setting. Run it again after a release that changes `deploy/galaxy-mcp-deploy` or `deploy/server/`.
 
 Set `T` and `R` as above, paste as one block, and at the `cat` step paste the variables (`live_dir`, `public_host`, `server_name`), then Ctrl-D:
 
@@ -194,9 +187,14 @@ sudo /opt/ansible/bin/ansible-playbook -c local -i localhost, -e @"$D/vars.yml" 
 Then:
 
 1. Put the Slack webhook in `/etc/galaxy-mcp/slack.env` (`sudo nano`) and test: `sudo bash -c 'set -a; . /etc/galaxy-mcp/monitor.env; . /etc/galaxy-mcp/slack.env; /usr/local/lib/galaxy-mcp-monitor/monitor.sh --test'`.
-2. Register the runner: create a token under **Settings → Actions → Runners → New self-hosted runner**, run `sudo -u actions-runner -H bash -c 'cd /opt/actions-runner && ./config.sh'` and paste the token at the prompt, never on the command line. Start it with `sudo systemctl enable --now actions-runner`.
+A server set up while releases went through a GitHub Actions runner still has it. Remove it once:
 
-To remove the runner: `sudo systemctl disable --now actions-runner`, then `config.sh remove` the same way with a removal token.
+```sh
+sudo systemctl disable --now actions-runner
+sudo -u actions-runner -H bash -c 'cd /opt/actions-runner && ./config.sh remove'   # paste a removal token from the runner's repository settings
+sudo rm /etc/sudoers.d/galaxy-mcp-deploy /etc/systemd/system/actions-runner.service /etc/tmpfiles.d/actions-runner-diag.conf
+sudo systemctl daemon-reload && sudo userdel -r actions-runner
+```
 
 ## Health alerts
 
@@ -212,10 +210,10 @@ GitHub turns off scheduled workflows after 60 days without repository activity (
 Rehearse release-process changes on a new, temporary Lightsail instance. Never use the production server or a snapshot of it: the copy carries users' Galaxy sign-ins and could end them or act for users.
 
 1. Create it as in the [AWS guide](aws-deployment.md) with its own hostname and address, new secrets, an empty database, one test client in `BROKER_CLIENTS_JSON`, only `test` (`https://test.galaxyproject.org`) in `GALAXY_INSTANCES_JSON`, and test Galaxy accounts only.
-2. [Set up the server](#set-up-the-server) with the test hostname as `public_host` and a test Slack webhook. Register no runner.
+2. [Set up the server](#set-up-the-server) with the test hostname as `public_host` and a test Slack webhook.
 3. Run each case, checking `sudo galaxy-mcp-deploy status` after each. Build each local image just before its release (a release removes unused images).
-   - release of a published tag;
-   - failed release that restores itself: a local image with `HEALTHCHECK CMD false`, labelled as in [6](#6-release-without-the-automation), released with `local`;
+   - release of a published tag with `release.yml`, and of a tag that does not exist (it stops before the server);
+   - failed release that restores itself: a local image with `HEALTHCHECK CMD false`, labelled as in [6](#6-release-by-hand), released with `local`;
    - Ctrl-C or closing the terminal during a release: it must finish;
    - rollback of the release;
    - `sudo kill -KILL` the pid `status` names during a release, then the rollback that finishes it;
