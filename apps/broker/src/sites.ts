@@ -1,7 +1,7 @@
 import { errors } from "oidc-provider";
 
+import { ConnectionProblem } from "./faults.js";
 import type { createGalaxyLogins } from "./galaxy-login.js";
-import { ConnectionProblem } from "./pages.js";
 
 /** Galaxy refused a sign-in it has not linked to an account yet. */
 export class NotLinked extends Error {}

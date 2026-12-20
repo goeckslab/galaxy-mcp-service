@@ -3,7 +3,7 @@ import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:
 import { errors, type Adapter, type AdapterConstructor, type AdapterPayload } from "oidc-provider";
 import pg from "pg";
 
-import { logFault } from "./faults.js";
+import { BrokerError, logFault } from "./faults.js";
 import { LoginExpired, type LoginTokens } from "./galaxy-login.js";
 
 /** A site authorized with the user's API key, or by signing in to the site's login provider. */
@@ -105,7 +105,7 @@ export async function createStore(
     lookup = encryption,
   } = Buffer.isBuffer(keys) ? { encryption: keys } : keys;
   if ([encryption, ...previous, lookup].some((key) => key.length !== 32))
-    throw new Error("Broker encryption key must contain 32 bytes.");
+    throw new BrokerError("Broker encryption key must contain 32 bytes.");
   const pool = new pg.Pool({ connectionString, max: 10, connectionTimeoutMillis: 5000 });
   pool.on("error", (error) => logFault("database connection", error));
   try {
@@ -183,7 +183,7 @@ export async function createStore(
     constructor(private readonly name: string) {}
     async upsert(id: string, payload: AdapterPayload, expiresIn?: number) {
       if (!expiresIn || !Number.isFinite(expiresIn) || expiresIn <= 0) {
-        throw new Error("Broker state must have a finite lifetime.");
+        throw new BrokerError("Broker state must have a finite lifetime.");
       }
       const lookup = hash(`${this.name}:${id}`);
       const grantId = this.name === "Grant" ? id : payload.grantId;

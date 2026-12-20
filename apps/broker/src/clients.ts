@@ -1,5 +1,7 @@
 import type { ClientMetadata } from "oidc-provider";
 
+import { BrokerError } from "./faults.js";
+
 export function isClaudeMetadataUrl(value: string): boolean {
   try {
     const url = new URL(value);
@@ -139,7 +141,7 @@ export function applicationClients(configured: ClientMetadata[], resourceClientI
     ),
   ];
   if (!configured.length || clients.some((client) => client.client_id === resourceClientId)) {
-    throw new Error("Configure distinct application and resource-server clients.");
+    throw new BrokerError("Configure distinct application and resource-server clients.");
   }
   for (const client of clients) {
     if (
@@ -147,7 +149,7 @@ export function applicationClients(configured: ClientMetadata[], resourceClientI
       client.response_types?.some((value) => value !== "code") ||
       client.grant_types?.some((value) => !["authorization_code", "refresh_token"].includes(value))
     ) {
-      throw new Error("Broker application clients must use authorization code flow.");
+      throw new BrokerError("Broker application clients must use authorization code flow.");
     }
   }
   return clients;

@@ -2,9 +2,9 @@ import type { IncomingMessage } from "node:http";
 
 import { errors, type KoaContextWithOIDC } from "oidc-provider";
 
-import { logFault } from "./faults.js";
+import { ConnectionProblem, logFault } from "./faults.js";
 import { LoginExpired } from "./galaxy-login.js";
-import { ConnectionProblem, continuePage, problemPage } from "./pages.js";
+import { continuePage, problemPage } from "./pages.js";
 
 export type Context = KoaContextWithOIDC;
 

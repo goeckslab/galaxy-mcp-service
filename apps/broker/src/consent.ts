@@ -3,8 +3,9 @@ import { createHash } from "node:crypto";
 import { errors, type Provider } from "oidc-provider";
 
 import { isClaudeMetadataUrl } from "./clients.js";
+import { ConnectionProblem } from "./faults.js";
 import { readForm, showContinue, showProblem, type Context } from "./http.js";
-import { ConnectionProblem, connectPage, siteFields } from "./pages.js";
+import { connectPage, siteFields } from "./pages.js";
 import type { Progress, SignIn } from "./sign-in.js";
 import type { Sites } from "./sites.js";
 import { MAX_CONNECTIONS, type Connection, type createStore, type Records } from "./store.js";

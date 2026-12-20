@@ -1,4 +1,5 @@
 // URL and HTTP helpers shared by the broker and its sign-in client.
+import { BrokerError } from "./faults.js";
 
 export const isLoopback = (host: string) => ["localhost", "127.0.0.1", "[::1]"].includes(host);
 
@@ -16,7 +17,9 @@ export function secureUrl(value: string, allowLoopback: boolean, { query = false
     (url.search && !query) ||
     url.hash
   ) {
-    throw new Error("A configured URL is not HTTPS, or has credentials, a fragment or a query.");
+    throw new BrokerError(
+      "A configured URL is not HTTPS, or has credentials, a fragment or a query.",
+    );
   }
   return url;
 }

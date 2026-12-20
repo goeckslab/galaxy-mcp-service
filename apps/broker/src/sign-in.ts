@@ -2,9 +2,9 @@ import { createHash } from "node:crypto";
 
 import { errors } from "oidc-provider";
 
+import { ConnectionProblem } from "./faults.js";
 import type { createGalaxyLogins, LoginTokens } from "./galaxy-login.js";
 import { readForm, showContinue, showProblem, type Context } from "./http.js";
-import { ConnectionProblem } from "./pages.js";
 import { NotLinked, type ApiKeyChoice, type Sites } from "./sites.js";
 import { newToken, type Connection, type Records } from "./store.js";
 

@@ -3,10 +3,9 @@ import { timingSafeEqual } from "node:crypto";
 import { errors, type Provider } from "oidc-provider";
 
 import { isClaudeMetadataUrl } from "./clients.js";
-import { logFault } from "./faults.js";
+import { ConnectionProblem, logFault } from "./faults.js";
 import { isExpected, readForm, showProblem, type Context } from "./http.js";
 import {
-  ConnectionProblem,
   connectionsPage,
   editPage,
   linkExpiredPage,
@@ -18,8 +17,8 @@ import {
 } from "./pages.js";
 import type { Managed, Progress } from "./sign-in.js";
 import type { Sites } from "./sites.js";
-import { basicAuthorization } from "./web.js";
 import { MAX_CONNECTIONS, type Connection, type createStore, type Records } from "./store.js";
+import { basicAuthorization } from "./web.js";
 
 function sameSecret(actual: string, expected: string): boolean {
   const left = Buffer.from(actual);

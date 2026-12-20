@@ -1,8 +1,8 @@
-// HTML for the broker's pages. Every function here takes plain data and returns a whole page or a
-// fragment; values are escaped where they are inserted.
-
-import { MAX_CONNECTIONS } from "./store.js";
+// HTML for the broker's pages. Every function here returns a whole page or a fragment; values are
+// escaped where they are inserted.
+import { ConnectionProblem } from "./faults.js";
 import type { Sites } from "./sites.js";
+import { MAX_CONNECTIONS } from "./store.js";
 import { isLoopback } from "./web.js";
 
 export const escapeHtml = (value: string) =>
@@ -17,27 +17,6 @@ export const escapeHtml = (value: string) =>
         "'": "&#39;",
       })[character]!,
   );
-
-/**
- * A connection failure the person connecting can act on; its message is shown to them. `action`
- * adds a button that opens a page; `link` turns the page into the steps of linking a sign-in.
- */
-export class ConnectionProblem extends Error {
-  readonly action: { href: string; text: string } | undefined;
-  readonly link: { host: string; href: string; button: string } | undefined;
-  constructor(
-    message: string,
-    readonly title = "Galaxy is not connected yet",
-    extra: {
-      action?: ConnectionProblem["action"];
-      link?: ConnectionProblem["link"];
-    } = {},
-  ) {
-    super(message);
-    this.action = extra.action;
-    this.link = extra.link;
-  }
-}
 
 /** Shared look of every broker page: neutral colours, one 4/8px spacing scale, thin borders instead of
  * heavy shadows, near-black primary buttons and outlined secondary ones. The colours follow the

@@ -1,6 +1,7 @@
 import type { ClientMetadata, JWKS } from "oidc-provider";
 
 import { applicationClients } from "./clients.js";
+import { BrokerError } from "./faults.js";
 import type { GalaxyLoginConfig } from "./galaxy-login.js";
 import { secureUrl } from "./web.js";
 
@@ -33,7 +34,7 @@ export function checkConfig(config: BrokerConfig) {
   const issuer = secureUrl(config.issuer, allowLoopback);
   const resource = secureUrl(config.resource, allowLoopback).href;
   if (issuer.pathname !== "/" || config.issuer.endsWith("/"))
-    throw new Error("Broker issuer must be an origin without a trailing slash.");
+    throw new BrokerError("Broker issuer must be an origin without a trailing slash.");
   if (
     !config.cookieKeys.length ||
     config.cookieKeys.some((key) => Buffer.byteLength(key) < 32) ||
@@ -41,7 +42,7 @@ export function checkConfig(config: BrokerConfig) {
     !config.resourceClientId ||
     !config.jwks.keys.some((key) => "d" in key)
   ) {
-    throw new Error(
+    throw new BrokerError(
       "Broker requires persistent strong cookie, signing, encryption and resource-client keys.",
     );
   }
@@ -49,11 +50,11 @@ export function checkConfig(config: BrokerConfig) {
   const instances = new Map(
     Object.entries(config.instances).map(([name, value]) => {
       if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(name))
-        throw new Error("Invalid Galaxy instance name.");
+        throw new BrokerError("Invalid Galaxy instance name.");
       return [name, secureUrl(value, allowLoopback).href.replace(/\/$/, "")];
     }),
   );
-  if (!instances.size) throw new Error("Configure at least one approved Galaxy instance.");
+  if (!instances.size) throw new BrokerError("Configure at least one approved Galaxy instance.");
   const hidden = new Map(
     Object.entries(config.hiddenSites ?? {}).map(([name, site]) => {
       if (
@@ -61,7 +62,7 @@ export function checkConfig(config: BrokerConfig) {
         !site?.name ||
         (site.emails !== undefined && (!Array.isArray(site.emails) || !site.emails.length))
       ) {
-        throw new Error("Invalid hidden Galaxy site.");
+        throw new BrokerError("Invalid hidden Galaxy site.");
       }
       return [
         name,

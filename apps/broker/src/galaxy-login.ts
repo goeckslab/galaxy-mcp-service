@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { BrokerError } from "./faults.js";
 import { basicAuthorization, secureUrl } from "./web.js";
 
 /**
@@ -70,7 +71,7 @@ export function createGalaxyLogins(
   const sites = new Map(
     Object.entries(configSchema.parse(config)).map(([instance, value]) => {
       if (!instances.has(instance))
-        throw new Error("Galaxy sign-in is configured for a site that is not enabled.");
+        throw new BrokerError("Galaxy sign-in is configured for a site that is not enabled.");
       return [
         instance,
         {
@@ -84,7 +85,8 @@ export function createGalaxyLogins(
   const discovered = new Map<string, Promise<z.infer<typeof discoverySchema>>>();
   function discover(instance: string) {
     const site = sites.get(instance);
-    if (!site) return Promise.reject(new Error("Galaxy sign-in is not configured for this site."));
+    if (!site)
+      return Promise.reject(new BrokerError("Galaxy sign-in is not configured for this site."));
     let pending = discovered.get(instance);
     if (!pending) {
       pending = (async () => {
@@ -93,14 +95,16 @@ export function createGalaxyLogins(
           redirect: "error",
           signal: AbortSignal.timeout(10000),
         });
-        if (!response.ok) throw new Error("Galaxy sign-in provider is unavailable.");
+        if (!response.ok) throw new BrokerError("Galaxy sign-in provider is unavailable.");
         const metadata = discoverySchema.parse(await response.json());
         if (
           metadata.issuer.replace(/\/$/, "") !== site.issuer ||
           (metadata.code_challenge_methods_supported &&
             !metadata.code_challenge_methods_supported.includes("S256"))
         ) {
-          throw new Error("Galaxy sign-in provider metadata does not match its configuration.");
+          throw new BrokerError(
+            "Galaxy sign-in provider metadata does not match its configuration.",
+          );
         }
         secureUrl(metadata.authorization_endpoint, allowLoopback, { query: true });
         secureUrl(metadata.token_endpoint, allowLoopback, { query: true });
@@ -129,7 +133,7 @@ export function createGalaxyLogins(
     if (!response.ok) {
       if (response.status === 400 && body?.error === "invalid_grant")
         throw new LoginExpired("Galaxy sign-in is no longer valid.");
-      throw new Error("Galaxy sign-in provider did not answer.");
+      throw new BrokerError("Galaxy sign-in provider did not answer.");
     }
     const parsed = tokenSchema.parse(body);
     return {

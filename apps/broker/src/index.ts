@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 
 import { createBroker } from "./broker.js";
-import { describeFault } from "./faults.js";
+import { BrokerError, describeFault } from "./faults.js";
 import { parseGalaxyLogins } from "./galaxy-login.js";
 
 const requiredNames = [
@@ -26,7 +26,7 @@ function required(name: (typeof requiredNames)[number]) {
 
 /** A base64 encoding of 32 bytes, as for BROKER_ENCRYPTION_KEY. */
 function encryptionKey(value: string) {
-  if (!/^[A-Za-z0-9+/]{43}=$/.test(value)) throw new Error("Invalid broker encryption key.");
+  if (!/^[A-Za-z0-9+/]{43}=$/.test(value)) throw new BrokerError("Invalid broker encryption key.");
   return Buffer.from(value, "base64");
 }
 
