@@ -81,7 +81,8 @@ const output = z.object({
 });
 type ReportResult = CallToolResult & { structuredContent?: z.infer<typeof output> };
 
-// ponytail: two process-local readers bound memory on the small host; use a bounded worker pool if throughput needs it.
+// At most two reports are read at once, which bounds memory on the small host; a bounded worker
+// pool would allow more.
 let activeReaders = 0;
 
 async function decode(

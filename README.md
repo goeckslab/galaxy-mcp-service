@@ -46,6 +46,7 @@ flowchart LR
 - **`broker`** ([`apps/broker`](apps/broker)) is the OAuth server. It takes a Galaxy API key or a sign-in per site, checks it, and stores it encrypted in **`postgres`**. Clients get opaque tokens, never Galaxy credentials.
 - On each tool call, `mcp` asks the broker which sites and credentials the caller's token grants, then calls the chosen site. Step by step: [How a connection works](docs/broker.md#how-a-connection-works).
 - `run_tool` and `get_tool_input_template` live in [`tool-requests.ts`](apps/service/src/tool-requests.ts) because they use Galaxy's tool request API, which galaxy-ops does not yet offer. Switch to galaxy-ops once it does.
+- The tools and cards in `apps/service` are moving into [galaxyproject/galaxy-mcp](https://github.com/galaxyproject/galaxy-mcp). Once they are there, this service will serve galaxy-mcp's tools and keep only what hosting needs: sign-in, the user's connections and these pages.
 
 ## Run locally
 
