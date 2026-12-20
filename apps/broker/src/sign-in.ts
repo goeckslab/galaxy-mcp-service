@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 
 import { errors } from "oidc-provider";
 
@@ -6,7 +6,7 @@ import type { createGalaxyLogins, LoginTokens } from "./galaxy-login.js";
 import { readForm, showContinue, showProblem, type Context } from "./http.js";
 import { ConnectionProblem } from "./pages.js";
 import { NotLinked, type ApiKeyChoice, type Sites } from "./sites.js";
-import type { Connection, Records } from "./store.js";
+import { newToken, type Connection, type Records } from "./store.js";
 
 /** The connection open on the management page: its account and grant. */
 export type Managed = { accountId: string; sourceGrant: string };
@@ -68,20 +68,18 @@ export function createSignIn(deps: {
 
   /** The provider URL for the next site's sign-in, keeping the connection in progress for ten minutes. */
   const authorize = async (pending: Progress, step?: "session" | "silent") => {
-    const state = randomBytes(32).toString("base64url");
-    const verifier = randomBytes(32).toString("base64url");
-    const target = await logins.authorizationUrl(pending.remaining[0]!, {
+    const verifier = newToken();
+    const state = await signIns.add({
+      ...pending,
+      step: step === "session" ? "session" : "authorize",
+      verifier,
+    });
+    return logins.authorizationUrl(pending.remaining[0]!, {
       state,
       redirectUri: loginCallback,
       challenge: createHash("sha256").update(verifier).digest("base64url"),
       ...(step ? { step } : {}),
     });
-    await signIns.put(
-      state,
-      { ...pending, step: step === "session" ? "session" : "authorize", verifier },
-      600,
-    );
-    return target;
   };
 
   /** Sends the browser to the next site's login provider. */
@@ -115,8 +113,7 @@ export function createSignIn(deps: {
         );
       } catch (error) {
         if (!(error instanceof NotLinked)) throw error;
-        retry = randomBytes(32).toString("base64url");
-        await signIns.put(retry, { ...pending, step: "linking", login }, 600);
+        retry = await signIns.add({ ...pending, step: "linking", login });
         const host = new URL(baseUrl).host;
         throw new ConnectionProblem(
           "A one-time step before you can connect.",
@@ -142,8 +139,7 @@ export function createSignIn(deps: {
           await deps.applyChanges(ctx, pending.manage, [...progress.apiKeys, ...progress.signedIn]);
         return;
       }
-      const resume = randomBytes(32).toString("base64url");
-      await signIns.put(resume, { ...progress, step: "returned" }, 600);
+      const resume = await signIns.add({ ...progress, step: "returned" });
       // The interaction cookie is scoped to the interaction's path, so the same browser has to return there.
       ctx.status = 303;
       ctx.redirect(

@@ -60,16 +60,26 @@ export interface ManagedCredential {
 /** Most sites one connection can hold, as on the consent page. */
 export const MAX_CONNECTIONS = 10;
 
+/** A random one-time token: 32 bytes, base64url. */
+export const newToken = () => randomBytes(32).toString("base64url");
+
 /**
  * One kind of the broker's own short-lived state (a form token, a sign-in in progress), stored
- * encrypted next to the OAuth provider's models. The broker writes every record it reads back.
+ * encrypted next to the OAuth provider's models for `seconds`, under a new one-time token. The
+ * broker writes every record it reads back.
  */
-export function records<T extends object>(adapter: Adapter) {
+export function records<T extends object>(adapter: Adapter, seconds: number) {
   return {
-    put: (id: string, value: T, seconds: number) =>
-      adapter.upsert(id, value as unknown as AdapterPayload, seconds),
-    find: async (id: string) => (await adapter.find(id)) as (T & { consumed?: number }) | undefined,
-    consume: (id: string) => adapter.consume(id),
+    seconds,
+    /** Stores a record and returns its new token. */
+    async add(value: T) {
+      const token = newToken();
+      await adapter.upsert(token, value as unknown as AdapterPayload, seconds);
+      return token;
+    },
+    find: async (token: string) =>
+      (await adapter.find(token)) as (T & { consumed?: number }) | undefined,
+    consume: (token: string) => adapter.consume(token),
   };
 }
 export type Records<T extends object> = ReturnType<typeof records<T>>;

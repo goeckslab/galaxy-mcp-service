@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 
 import { errors, type Provider } from "oidc-provider";
 
@@ -131,8 +131,7 @@ export function createConsent(deps: {
       if (ctx.method === "GET") {
         // Native form POSTs need a non-null Origin; still send no referrer cross-origin.
         ctx.set("Referrer-Policy", "same-origin");
-        const csrf = randomBytes(32).toString("base64url");
-        await deps.forms.put(csrf, { uid: details.uid }, 600);
+        const csrf = await deps.forms.add({ uid: details.uid });
         ctx.type = "html";
         ctx.body = connectPage({
           uid: details.uid,

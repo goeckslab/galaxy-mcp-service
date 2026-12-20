@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 
 import { errors, type Provider } from "oidc-provider";
 
@@ -75,11 +75,8 @@ export function createManagement(deps: {
       "",
     );
   };
-  const actionToken = async (action: Action) => {
-    const token = randomBytes(32).toString("base64url");
-    await deps.actions.put(token, action, 600);
-    return token;
-  };
+  const actionToken = (action: Action) => deps.actions.add(action);
+
   const clientLabelFor = (clientId: string) =>
     // As on the consent page: a Claude metadata URL is shown as its trusted origin.
     deps.clientNames.get(clientId) || (isClaudeMetadataUrl(clientId) ? "claude.ai" : clientId);
@@ -200,13 +197,14 @@ export function createManagement(deps: {
         ctx.status = 401;
         return;
       }
-      const value = randomBytes(32).toString("base64url");
-      await deps.tickets.put(
-        value,
-        { accountId: access.accountId, sourceGrant: access.grantId },
-        300,
-      );
-      ctx.body = { url: `${deps.issuerOrigin}/connections/${value}`, expires_in: 300 };
+      const value = await deps.tickets.add({
+        accountId: access.accountId,
+        sourceGrant: access.grantId,
+      });
+      ctx.body = {
+        url: `${deps.issuerOrigin}/connections/${value}`,
+        expires_in: deps.tickets.seconds,
+      };
     } catch (error) {
       // The service only reads the status; no page for it.
       const expected = isExpected(error);

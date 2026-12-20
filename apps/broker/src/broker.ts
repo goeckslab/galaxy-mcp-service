@@ -142,15 +142,15 @@ export async function createBroker(config: BrokerConfig) {
     throw error;
   }
 
-  const signIns = records<SignIn>(new store.adapter("GalaxySignIn"));
+  const signIns = records<SignIn>(new store.adapter("GalaxySignIn"), 600);
   // The two flows call into each other: a change on the management page may need sign-ins, and the
   // last sign-in of such a change saves it there.
   const management = createManagement({
     provider,
     store,
     sites,
-    tickets: records<Managed>(new store.adapter("ManagementTicket")),
-    actions: records<Action>(new store.adapter("ManagementAction")),
+    tickets: records<Managed>(new store.adapter("ManagementTicket"), 300),
+    actions: records<Action>(new store.adapter("ManagementAction"), 600),
     issuerOrigin: issuer.origin,
     resource,
     resourceClient: { id: config.resourceClientId, secret: config.resourceClientSecret },
@@ -174,7 +174,7 @@ export async function createBroker(config: BrokerConfig) {
     provider,
     store,
     sites,
-    forms: records<{ uid: string }>(new store.adapter("LoginForm")),
+    forms: records<{ uid: string }>(new store.adapter("LoginForm"), 600),
     signIns,
     issuerOrigin: issuer.origin,
     resource,
