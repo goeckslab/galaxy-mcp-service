@@ -10,7 +10,8 @@ const typeChecked = [
 ];
 
 export default tseslint.config(
-  { ignores: ["**/dist/**", "**/node_modules/**"] },
+  // .venv: a local virtualenv for ruff, as CONTRIBUTING suggests.
+  { ignores: ["**/dist/**", "**/node_modules/**", ".venv/**"] },
   { linterOptions: { reportUnusedDisableDirectives: "error" } },
   js.configs.recommended,
   ...tseslint.configs.recommended,
