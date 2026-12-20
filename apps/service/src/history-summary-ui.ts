@@ -1791,7 +1791,12 @@ const HTML = `<!doctype html>
  * `galaxyOrigins` are the user's authorized Galaxy sites, the only hosts the card may
  * contact itself: its Upload button sends a chosen file straight to them.
  */
-export function registerHistorySummaryResource(server: McpServer, domain?: string, authOrigin?: string, galaxyOrigins: string[] = []): void {
+export function registerHistorySummaryResource(
+  server: McpServer,
+  domain?: string,
+  authOrigin?: string,
+  galaxyOrigins: string[] = [],
+): void {
   const html = HTML.replace("__MANAGEMENT_ORIGIN__", () => JSON.stringify(authOrigin ?? ""));
   const metadata = {
     // Host-specific origins are not portable. Claude uses its default isolated origin.

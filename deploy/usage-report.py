@@ -8,13 +8,18 @@ Prints numbers only. The hashes it counts are never printed.
 """
 
 import argparse
+import json
 from collections import Counter
 from datetime import date, timedelta
-import json
 from pathlib import Path
 
-APPS = [("https://claude.ai/", "Claude"), ("https://chatgpt.com/", "ChatGPT/Codex"), ("https://vscode.dev/", "VS Code"),
-        ("galaxy-gemini-cli", "Gemini CLI"), ("galaxy-claude", "Claude (registered)")]
+APPS = [
+    ("https://claude.ai/", "Claude"),
+    ("https://chatgpt.com/", "ChatGPT/Codex"),
+    ("https://vscode.dev/", "VS Code"),
+    ("galaxy-gemini-cli", "Gemini CLI"),
+    ("galaxy-claude", "Claude (registered)"),
+]
 
 
 def app_name(client):
@@ -45,7 +50,11 @@ def report(root, days):
 
     for name, hashes in active.items():
         if name.startswith("day-"):
-            daily[name[4:14]] = {"users": len(hashes), "new_users": len(hashes - seen), "open": True}
+            daily[name[4:14]] = {
+                "users": len(hashes),
+                "new_users": len(hashes - seen),
+                "open": True,
+            }
     for name, hashes in active.items():
         if name.startswith("month-"):
             monthly[name[6:13]] = {"users": len(hashes), "open": True}
@@ -53,13 +62,18 @@ def report(root, days):
     out.append("\nMonth     users  new")
     for month, value in sorted(monthly.items()):
         new = sum(v["new_users"] for period, v in daily.items() if period.startswith(month))
-        out.append(f"{month}  {value['users']:>5}  {new:>3}" + ("  (so far)" if value.get("open") else ""))
+        out.append(
+            f"{month}  {value['users']:>5}  {new:>3}" + ("  (so far)" if value.get("open") else "")
+        )
 
     since = (date.today() - timedelta(days=days - 1)).isoformat()
     out.append(f"\nDay         users  new   (last {days} days)")
     for day, value in sorted(daily.items()):
         if day >= since:
-            out.append(f"{day}  {value['users']:>5}  {value['new_users']:>3}" + ("  (so far)" if value.get("open") else ""))
+            out.append(
+                f"{day}  {value['users']:>5}  {value['new_users']:>3}"
+                + ("  (so far)" if value.get("open") else "")
+            )
 
     calls, errors, apps, sites = Counter(), Counter(), Counter(), Counter()
     for path in sorted((root / "calls").glob("*.jsonl")):
@@ -80,8 +94,12 @@ def report(root, days):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("dir", help="the usage directory")
-    parser.add_argument("--days", type=int, default=30, help="window for daily rows and tool calls (default 30)")
+    parser.add_argument(
+        "--days", type=int, default=30, help="window for daily rows and tool calls (default 30)"
+    )
     arguments = parser.parse_args()
     print(report(arguments.dir, arguments.days))

@@ -1,0 +1,156 @@
+import type { ClientMetadata } from "oidc-provider";
+
+import { BrokerError } from "./faults.js";
+
+export function isClaudeMetadataUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (
+      url.origin === "https://claude.ai" &&
+      url.pathname.startsWith("/oauth/") &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Claude's client metadata documents are fetched and trusted only from claude.ai, and only for the
+ * code flow back to Claude's own callback.
+ */
+export function isAllowedMetadataClient(client: {
+  clientId: string;
+  clientAuthMethod?: string | undefined;
+  grantTypes?: readonly string[] | undefined;
+  responseTypes?: readonly string[] | undefined;
+  redirectUris?: readonly string[] | undefined;
+}): boolean {
+  return (
+    isClaudeMetadataUrl(client.clientId) &&
+    client.clientAuthMethod === "none" &&
+    Boolean(client.grantTypes?.includes("authorization_code")) &&
+    Boolean(
+      client.grantTypes?.every((value) => ["authorization_code", "refresh_token"].includes(value)),
+    ) &&
+    Boolean(
+      client.responseTypes?.length && client.responseTypes.every((value) => value === "code"),
+    ) &&
+    Boolean(
+      client.redirectUris?.length &&
+      client.redirectUris.every((value) => value === "https://claude.ai/api/mcp/auth_callback"),
+    )
+  );
+}
+
+// AI clients registered here, each with the callbacks it documents; there is no open dynamic
+// registration. The URL-shaped IDs are the clients' published metadata documents, registered here
+// with only their code flow: Claude Code omits OIDC's application_type and VS Code also declares
+// device_code. Only Claude's documents are fetched (see isAllowedMetadataClient). PKCE and the
+// user's consent are required for every client.
+const publicClients: ClientMetadata[] = [
+  {
+    client_id: "https://chatgpt.com/oauth/codex/client.json",
+    client_name: "Codex",
+    application_type: "native",
+    redirect_uris: ["http://127.0.0.1/callback", "http://localhost/callback"],
+    token_endpoint_auth_method: "none",
+  },
+  {
+    client_id: "https://claude.ai/oauth/claude-code-client-metadata",
+    client_name: "Claude Code",
+    application_type: "native",
+    redirect_uris: ["http://localhost/callback", "http://127.0.0.1/callback"],
+    token_endpoint_auth_method: "none",
+  },
+  {
+    client_id: "https://vscode.dev/oauth/client-metadata.json",
+    client_name: "Visual Studio Code",
+    application_type: "native",
+    redirect_uris: ["http://127.0.0.1/", "https://vscode.dev/redirect"],
+    token_endpoint_auth_method: "none",
+  },
+  {
+    client_id: "galaxy-cursor",
+    client_name: "Cursor",
+    application_type: "native",
+    redirect_uris: [
+      "http://localhost:8787/callback",
+      "https://www.cursor.com/agents/mcp/oauth/callback",
+    ],
+    token_endpoint_auth_method: "none",
+  },
+  {
+    client_id: "galaxy-gemini-cli",
+    client_name: "Gemini CLI",
+    application_type: "native",
+    redirect_uris: ["http://localhost/oauth/callback"],
+    token_endpoint_auth_method: "none",
+  },
+  {
+    client_id: "galaxy-grok-build",
+    client_name: "Grok Build",
+    application_type: "native",
+    redirect_uris: ["http://localhost/callback", "http://127.0.0.1/callback"],
+    token_endpoint_auth_method: "none",
+  },
+  {
+    client_id: "https://grok.com/oauth/mcp-client.json",
+    client_name: "Grok",
+    application_type: "web",
+    redirect_uris: [
+      "https://grok.com/connectors-oauth-exchange-code/",
+      "https://console.x.ai/connectors-oauth-exchange-code/",
+    ],
+    token_endpoint_auth_method: "none",
+  },
+  {
+    client_id: "https://antigravity.google/oauth/client-metadata.json",
+    client_name: "Google Antigravity",
+    application_type: "web",
+    redirect_uris: ["https://antigravity.google/oauth-callback"],
+    token_endpoint_auth_method: "none",
+  },
+  // The Galaxy plugin's fixed IDs: its Claude Code package listens on port 3118, and ChatGPT
+  // users enter galaxy-chatgpt with no secret (see github.com/galaxyproject/galaxy-hosted-plugin).
+  {
+    client_id: "galaxy-claude-code",
+    client_name: "Claude Code",
+    application_type: "native",
+    redirect_uris: ["http://localhost/callback", "http://127.0.0.1/callback"],
+    token_endpoint_auth_method: "none",
+  },
+  {
+    client_id: "galaxy-chatgpt",
+    client_name: "ChatGPT",
+    application_type: "web",
+    redirect_uris: ["https://chatgpt.com/connector_platform_oauth_redirect"],
+    token_endpoint_auth_method: "none",
+  },
+];
+
+/** The operator's application clients plus the built-in ones; an explicit registration wins. */
+export function applicationClients(configured: ClientMetadata[], resourceClientId: string) {
+  const clients = [
+    ...configured,
+    ...publicClients.filter(
+      (client) => !configured.some((value) => value.client_id === client.client_id),
+    ),
+  ];
+  if (!configured.length || clients.some((client) => client.client_id === resourceClientId)) {
+    throw new BrokerError("Configure distinct application and resource-server clients.");
+  }
+  for (const client of clients) {
+    if (
+      !client.redirect_uris?.length ||
+      client.response_types?.some((value) => value !== "code") ||
+      client.grant_types?.some((value) => !["authorization_code", "refresh_token"].includes(value))
+    ) {
+      throw new BrokerError("Broker application clients must use authorization code flow.");
+    }
+  }
+  return clients;
+}

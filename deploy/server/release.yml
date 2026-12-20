@@ -1,0 +1,113 @@
+# Releases a tagged, published image to the server, from your machine:
+#   ansible-playbook -i HOST, deploy/server/release.yml -e tag=release-YYYYMMDD-NAME
+# It checks the tag is on main and that GitHub built and signed its image, then runs the deploy
+# command on the server, which switches the containers and restores the old ones on failure.
+# Needs your SSH key on the server's ubuntu user, and gh signed in on your machine. Slack gets the result when the
+# server has a webhook in /etc/galaxy-mcp/slack.env.
+- name: Release
+  hosts: all
+  remote_user: ubuntu
+  gather_facts: false
+  vars:
+    deploy_command: /usr/local/sbin/galaxy-mcp-deploy
+    image_repository: ghcr.io/goeckslab/galaxy-mcp-service
+    public_repository: goeckslab/galaxy-mcp-service
+    notify_slack: /usr/local/lib/galaxy-mcp-monitor/notify-slack.py
+  tasks:
+    - name: Release, or report what stopped it
+      block:
+        - name: Check the tag's name
+          ansible.builtin.assert:
+            that: tag is match('^release-[0-9]{8}[a-z]?-[A-Za-z0-9_.-]{1,80}$')
+            fail_msg: "Pass the tag as -e tag=release-YYYYMMDD-NAME."
+            quiet: true
+
+        - name: Find the tag's commit
+          ansible.builtin.command: gh api repos/{{ public_repository }}/commits/{{ tag }} --jq .sha
+          register: commit
+          changed_when: false
+          delegate_to: localhost
+
+        - name: Check the commit is on main
+          ansible.builtin.command: >-
+            gh api repos/{{ public_repository }}/compare/{{ commit.stdout }}...main --jq .status
+          register: on_main
+          changed_when: false
+          failed_when: on_main.stdout not in ['ahead', 'identical']
+          delegate_to: localhost
+
+        - name: Get a token to read the public image
+          ansible.builtin.uri:
+            url: "https://ghcr.io/token?scope=repository:{{ image_repository | regex_replace('^ghcr.io/', '') }}:pull"
+          register: ghcr
+          delegate_to: localhost
+
+        - name: Read the image's digest
+          ansible.builtin.uri:
+            url: "https://ghcr.io/v2/{{ image_repository | regex_replace('^ghcr.io/', '') }}/manifests/{{ tag }}"
+            method: HEAD
+            headers:
+              Authorization: "Bearer {{ ghcr.json.token }}"
+              Accept: >-
+                application/vnd.oci.image.index.v1+json,
+                application/vnd.docker.distribution.manifest.list.v2+json,
+                application/vnd.oci.image.manifest.v1+json
+          register: manifest
+          failed_when: manifest.docker_content_digest is not defined or
+            manifest.docker_content_digest is not match('^sha256:[0-9a-f]{64}$')
+          delegate_to: localhost
+
+        - name: Check that the release-image workflow built and signed the image from this commit
+          ansible.builtin.command: >-
+            gh attestation verify oci://{{ image_repository }}@{{ manifest.docker_content_digest }}
+            --repo {{ public_repository }}
+            --signer-workflow {{ public_repository }}/.github/workflows/release-image.yml
+            --source-ref refs/tags/{{ tag }} --source-digest {{ commit.stdout }}
+            --deny-self-hosted-runners
+          changed_when: false
+          delegate_to: localhost
+
+        - name: Run the deploy command
+          ansible.builtin.command: "{{ deploy_command }} release {{ tag }} {{ manifest.docker_content_digest }}"
+          become: true
+          register: deployed
+
+        - name: Read the public hostname
+          ansible.builtin.slurp:
+            src: /etc/galaxy-mcp/deploy.conf
+          register: deploy_conf
+
+        - name: Check the public service
+          ansible.builtin.uri:
+            url: "https://{{ deploy_conf.content | b64decode | regex_search('(?m)^PUBLIC_HOST=(.+)$', '\\1') | first }}/readyz"
+          delegate_to: localhost
+
+      rescue:
+        - name: Tell Slack the release failed
+          ansible.builtin.shell: |
+            set -a; . /etc/galaxy-mcp/slack.env; set +a
+            [ -z "$SLACK_WEBHOOK_URL" ] || python3 {{ notify_slack }} red "Galaxy MCP — release FAILED" \
+              "Release=$TAG" "Result=stopped at: $STEP"
+          environment:
+            TAG: "{{ tag }}"
+            STEP: "{{ ansible_failed_task.name }}"
+          become: true
+          changed_when: false
+
+        - name: Stop here
+          ansible.builtin.fail:
+            msg: "The release stopped at: {{ ansible_failed_task.name }}. See the output above."
+
+    - name: Tell Slack the release went out
+      ansible.builtin.shell: |
+        set -a; . /etc/galaxy-mcp/slack.env; set +a
+        [ -z "$SLACK_WEBHOOK_URL" ] || python3 {{ notify_slack }} success "Galaxy MCP — released $TAG" \
+          "Release=$TAG" "Commit=$COMMIT" "Result=$RESULT"
+      environment:
+        TAG: "{{ tag }}"
+        COMMIT: "{{ commit.stdout[:12] }}"
+        RESULT: "{{ deployed.stdout_lines | last }}"
+      become: true
+      changed_when: false
+      # The release has gone out; a Slack failure shows here and must not read as a failed release.
+      ignore_errors: true

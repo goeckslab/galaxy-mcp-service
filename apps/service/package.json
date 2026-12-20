@@ -5,10 +5,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx --env-file-if-exists=../../.env watch src/index.ts"
+    "dev": "tsx watch --env-file-if-exists=../../.env src/index.ts"
   },
   "dependencies": {
-    "@galaxy-mcp-service/protocol": "workspace:*",
     "@galaxyproject/galaxy-ops": "0.1.0",
     "@modelcontextprotocol/core": "2.0.0",
     "@modelcontextprotocol/express": "2.0.0",

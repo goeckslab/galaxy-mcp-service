@@ -1,7 +1,5 @@
 import { randomUUID } from "node:crypto";
 
-export * from "./events.js";
-
 export const PROTOCOL_VERSION_META_KEY = "io.modelcontextprotocol/protocolVersion";
 export const CLIENT_INFO_META_KEY = "io.modelcontextprotocol/clientInfo";
 export const CLIENT_CAPABILITIES_META_KEY = "io.modelcontextprotocol/clientCapabilities";
@@ -41,7 +39,9 @@ function cleanIdentifier(value: unknown): string | undefined {
 }
 
 function cleanMethod(value: unknown): string | undefined {
-  return typeof value === "string" && value.length <= 128 && /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/.test(value)
+  return typeof value === "string" &&
+    value.length <= 128 &&
+    /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/.test(value)
     ? value
     : undefined;
 }
@@ -50,7 +50,9 @@ function cleanClientInfo(value: unknown): { name?: string; version?: string } | 
   if (!isRecord(value)) return undefined;
   const name = cleanIdentifier(value.name);
   const version = cleanIdentifier(value.version);
-  return name === undefined && version === undefined ? undefined : { ...(name && { name }), ...(version && { version }) };
+  return name === undefined && version === undefined
+    ? undefined
+    : { ...(name && { name }), ...(version && { version }) };
 }
 
 function cleanCapabilityNames(value: unknown): string[] {
@@ -78,7 +80,10 @@ export function requestId(value?: string | null): string {
  * SDK v2 validates the other modern routing headers itself. Its protocol-version
  * header is only a cross-check, while this service requires it for modern requests.
  */
-export function requireModernProtocolHeader(body: unknown, headerValue?: string): HeaderMismatch | undefined {
+export function requireModernProtocolHeader(
+  body: unknown,
+  headerValue?: string,
+): HeaderMismatch | undefined {
   const claimedVersion = requestMeta(body)?.[PROTOCOL_VERSION_META_KEY];
   if (typeof claimedVersion !== "string") return undefined;
   if (headerValue === claimedVersion) return undefined;
@@ -148,7 +153,10 @@ export function redactSecrets(value: unknown, seen = new WeakSet<object>()): unk
   if (Array.isArray(value)) return value.map((item) => redactSecrets(item, seen));
 
   return Object.fromEntries(
-    Object.entries(value).map(([key, item]) => [key, sensitiveKey.test(key) ? "[redacted]" : redactSecrets(item, seen)]),
+    Object.entries(value).map(([key, item]) => [
+      key,
+      sensitiveKey.test(key) ? "[redacted]" : redactSecrets(item, seen),
+    ]),
   );
 }
 

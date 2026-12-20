@@ -1,5 +1,7 @@
-FROM node:22-bookworm-slim AS base
-RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-pil poppler-utils fonts-dejavu-core && apt-get clean
+# Pinned by digest; Dependabot proposes updates.
+FROM node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS base
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-pil poppler-utils fonts-dejavu-core \
+  && rm -rf /var/lib/apt/lists/*
 
 FROM base AS build
 
@@ -9,14 +11,12 @@ RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig*.json ./
 COPY apps/service/package.json apps/service/package.json
 COPY apps/broker/package.json apps/broker/package.json
-COPY packages/protocol/package.json packages/protocol/package.json
 RUN pnpm install --frozen-lockfile
 
 COPY apps apps
-COPY packages packages
 COPY tests tests
 COPY deploy deploy
-COPY eslint.config.mjs vitest.config.ts ./
+COPY .prettierrc.json eslint.config.mjs vitest.config.ts ./
 RUN pnpm check
 
 FROM base AS runtime
@@ -27,16 +27,14 @@ RUN corepack enable && chown node:node /app
 COPY --chown=node:node LICENSE package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY --chown=node:node apps/service/package.json apps/service/package.json
 COPY --chown=node:node apps/broker/package.json apps/broker/package.json
-COPY --chown=node:node packages/protocol/package.json packages/protocol/package.json
 
 USER node
 RUN pnpm install --prod --frozen-lockfile
 
 COPY --chown=node:node --from=build /app/apps/service/dist apps/service/dist
 COPY --chown=node:node --from=build /app/apps/service/src/report-reader.py apps/service/dist/report-reader.py
-COPY --chown=node:node --from=build /app/apps/service/src/conversation-demo.webp /app/apps/service/src/conversation-still.webp apps/service/dist/
+COPY --chown=node:node --from=build /app/apps/service/public apps/service/public
 COPY --chown=node:node --from=build /app/apps/broker/dist apps/broker/dist
-COPY --chown=node:node --from=build /app/packages/protocol/dist packages/protocol/dist
 # Where the service keeps its usage counts (USAGE_DIR); a mounted volume takes this owner.
 RUN mkdir usage
 

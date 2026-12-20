@@ -1,5 +1,7 @@
 .git
-node_modules
+**/node_modules
+.pnpm-store
+.venv
 .venv-ansible
 **/dist
 **/._*
@@ -7,5 +9,4 @@ node_modules
 data
 artifacts
 .env
-to-do.md
-AGENTS.md
+.env.*

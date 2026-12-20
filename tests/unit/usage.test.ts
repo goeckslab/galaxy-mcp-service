@@ -7,7 +7,7 @@ import { createUsage, type Usage } from "../../apps/service/src/usage.js";
 
 const key = Buffer.alloc(32, 7);
 const started: Usage[] = [];
-afterEach(() => started.splice(0).forEach(usage => usage.stop()));
+afterEach(() => started.splice(0).forEach((usage) => usage.stop()));
 
 function setup(start: string) {
   const dir = mkdtempSync(join(tmpdir(), "usage-"));
@@ -15,11 +15,19 @@ function setup(start: string) {
   const usage = createUsage(dir, key, () => clock.now);
   started.push(usage);
   const read = (path: string) => readFileSync(join(dir, path), "utf8");
-  const lines = (path: string) => read(path).split("\n").filter(Boolean).map(line => JSON.parse(line));
+  const lines = (path: string) =>
+    read(path)
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
   // Every file the directory holds, for checking that no account appears anywhere.
-  const everything = () => readdirSync(dir, { recursive: true, withFileTypes: true })
-    .filter(entry => entry.isFile()).map(entry => readFileSync(join(entry.parentPath, entry.name), "utf8")).join("\n");
-  const call = (subject: string, tool = "get_histories", ok = true) => usage.record({ subject, client: "https://claude.ai/oauth/x", site: "us", tool, ok });
+  const everything = () =>
+    readdirSync(dir, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => readFileSync(join(entry.parentPath, entry.name), "utf8"))
+      .join("\n");
+  const call = (subject: string, tool = "get_histories", ok = true) =>
+    usage.record({ subject, client: "https://claude.ai/oauth/x", site: "us", tool, ok });
   return { dir, clock, usage, read, lines, everything, call };
 }
 
@@ -42,7 +50,10 @@ describe("usage counts", () => {
     call("carol");
     usage.close();
     expect(lines("days.jsonl")).toEqual([{ period: "2026-12-09", users: 2, new_users: 2 }]);
-    expect(readdirSync(join(dir, "active")).sort()).toEqual(["day-2026-12-10.txt", "month-2026-12.txt"]);
+    expect(readdirSync(join(dir, "active")).sort()).toEqual([
+      "day-2026-12-10.txt",
+      "month-2026-12.txt",
+    ]);
 
     clock.now = new Date("2027-01-01T01:00:00Z");
     usage.close();
@@ -84,6 +95,8 @@ describe("usage counts", () => {
   });
 
   it("refuses a short key", () => {
-    expect(() => createUsage(mkdtempSync(join(tmpdir(), "usage-")), Buffer.alloc(16))).toThrow(/32 bytes/);
+    expect(() => createUsage(mkdtempSync(join(tmpdir(), "usage-")), Buffer.alloc(16))).toThrow(
+      /32 bytes/,
+    );
   });
 });

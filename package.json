@@ -6,14 +6,18 @@
   "type": "module",
   "packageManager": "pnpm@11.19.0",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.19"
   },
   "scripts": {
-    "check": "pnpm lint && pnpm typecheck && pnpm test",
-    "build": "tsc -b && cp apps/service/src/report-reader.py apps/service/src/conversation-demo.webp apps/service/src/conversation-still.webp apps/service/dist/",
+    "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test",
+    "build": "tsc -b && cp apps/service/src/report-reader.py apps/service/dist/",
     "predev": "pnpm build",
     "dev": "pnpm --filter @galaxy-mcp-service/service dev",
+    "dev:broker": "pnpm --filter @galaxy-mcp-service/broker dev",
     "lint": "eslint .",
+    "format": "prettier --write \"**/*.{ts,mjs}\"",
+    "format:check": "prettier --check \"**/*.{ts,mjs}\"",
+    "lint:python": "ruff check . && ruff format --check .",
     "start": "node apps/service/dist/index.js",
     "typecheck": "tsc -b --pretty false && tsc -p tsconfig.tests.json --pretty false",
     "test": "pnpm test:unit && pnpm test:contract && pnpm test:integration",
@@ -21,6 +25,8 @@
     "test:contract": "vitest run tests/contract",
     "test:integration": "vitest run tests/integration",
     "test:broker": "vitest run tests/broker",
+    "test:deploy": "python3 -B -m unittest discover -s tests/deploy",
+    "check:all": "pnpm check && pnpm lint:python && pnpm test:deploy && pnpm test:broker",
     "start:broker": "node apps/broker/dist/index.js"
   },
   "devDependencies": {
@@ -31,6 +37,7 @@
     "@types/pg": "^8.15.5",
     "eslint": "^9.0.0",
     "pg": "^8.16.3",
+    "prettier": "^3.10.3",
     "tsx": "^4.0.0",
     "typescript": "^6.0.0",
     "typescript-eslint": "^8.0.0",

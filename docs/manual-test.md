@@ -1,0 +1,71 @@
+# Manual test
+
+Run this before tagging each release, after the automated checks in [CONTRIBUTING](../CONTRIBUTING.md#before-each-commit) pass. When a change adds or alters something a user sees (a tool, a page, a step of connecting or signing in), add its check here in the same change.
+
+By default, test locally. Use a [staging server](#staging-when-needed) too when the change touches what only a hosted AI client or the deployed setup can show.
+
+## Run locally
+
+```sh
+docker run -d --rm --name galaxy-broker-local -e POSTGRES_PASSWORD=local \
+  -e POSTGRES_DB=galaxy_broker -p 127.0.0.1:5433:5432 postgres:17-alpine
+mkdir -p ~/galaxy-mcp-test && node deploy/test-settings.mjs local ~/galaxy-mcp-test   # new keys
+pnpm build
+node --env-file=$HOME/galaxy-mcp-test/broker.env apps/broker/dist/index.js
+env -u GALAXY_URL -u GALAXY_API_KEY node --env-file=$HOME/galaxy-mcp-test/service.env apps/service/dist/index.js
+```
+
+Run the two `node` commands in separate terminals; the service refuses to start in this mode while `GALAXY_URL` or `GALAXY_API_KEY` is set. Then start [MCP Inspector](https://github.com/modelcontextprotocol/inspector) (`npx @modelcontextprotocol/inspector`) and connect it to `http://127.0.0.1:8080/mcp` with the client ID `test-inspector`.
+
+## Checks
+
+Use an account on test.galaxyproject.org. A connect form expires after ten minutes, and an access token after ten minutes; refresh it as a client would.
+
+| Area | Do | Expect |
+| --- | --- | --- |
+| Pages | Open `/`, `/support`, `/privacy`, `/terms`, `/favicon.png` | 200; images and styles show |
+| Connect | Submit a wrong key; a key with a space or an invisible character; a ticked site with no key; no site | 400 with a message saying which |
+| Connect | Submit the test account's key | The client gets a token; `get_galaxy_connections` lists the site |
+| Token | Refresh after ten minutes | New access token; the refresh token changes |
+| Tools | `get_user`, `get_histories`, `create_history` with a purpose | Results; the history's annotation is the purpose |
+| Tools | `upload_file_from_url`, then `wait_for_datasets` without ids | It lists the upload while it runs, then reports nothing processing |
+| Tools | `run_tool` (`cat1` on the upload) with a purpose, then `wait_for_datasets` with the output's id and `"42"` | Done; `42` reported missing with the history-item-number hint |
+| Management | `get_connection_management_link`, open it | The connection and its sites; Change, Add a Galaxy site, Remove site, Disconnect |
+| Management | Add a site with a wrong key | "API key not accepted"; "Back to the form" reopens the form |
+| Management | Open the same link again | "This link no longer works" at once |
+| Faults | The broker's and the service's output | No "failed" lines from the checks above |
+
+Then stop the two processes and the database, and delete the test histories.
+
+## Staging, when needed
+
+Hosted AI clients such as claude.ai and ChatGPT cannot reach your computer. Add a staging run when the change touches:
+
+- cards or the Galaxy panel: in claude.ai, ask for a history, and for a changed panel rescan the tools, open it in a thread and globally, switch sites, open histories and reports; clients without the panel must still work;
+- how a client registers or connects (built-in clients, client metadata documents): connect from that client;
+- the deployed setup: the Dockerfile, [`deploy/lightsail.compose.json`](../deploy/lightsail.compose.json), the [Caddyfile](../deploy/Caddyfile) or the [release playbook](../deploy/server/release.yml).
+
+To bring one up:
+
+1. Create a Lightsail instance: Ubuntu 24.04, 2 GB. As its launch script, add your SSH public key to `/home/ubuntu/.ssh/authorized_keys` and run `apt-get install -y docker.io docker-compose-v2` and `usermod -aG docker ubuntu`. Allow HTTPS (443) in its firewall.
+2. Its hostname is its IP with dashes plus `.sslip.io`, for example `3-149-250-122.sslip.io`, so Caddy gets a certificate without a DNS change.
+3. Copy the code, write new settings and start it:
+
+   ```sh
+   git archive HEAD | ssh ubuntu@IP 'mkdir -p gms/data && tar -x -C gms'
+   node deploy/test-settings.mjs staging HOST && scp lightsail.env ubuntu@IP:gms/data/ && rm lightsail.env
+   ssh ubuntu@IP 'cd gms && docker build -t galaxy-mcp-staging . && docker compose --project-name galaxy-mcp \
+     --env-file data/lightsail.env -f deploy/lightsail.compose.json up -d --wait'
+   ```
+
+4. For a change to the release process, also [set up the server](operations.md#set-up-the-server) with `live_dir=/home/ubuntu/gms` and release a published tag to it with `release.yml`, as in [Rehearse on a test server](operations.md#rehearse-on-a-test-server).
+5. Connect the client to `https://HOST/mcp`, run the checks above that the change touches, then delete the instance.
+
+## After the release
+
+Sign-in through a login provider works only in production, which the provider's callback names.
+
+1. Run [Verify](operations.md#4-verify).
+2. On usegalaxy.org, connect by signing in: once with an account that has not linked its sign-in (the two linking steps), once with one that has.
+
+Keep transcripts, account identifiers and screenshots out of public docs.

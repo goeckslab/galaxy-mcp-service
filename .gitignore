@@ -1,13 +1,10 @@
 node_modules/
 .pnpm-store/
+.venv/
 dist/
 coverage/
 data/
 artifacts/
-conversations/
-to-do.md
-AGENTS.md
-agents.md
 .env
 .env.*
 !.env.example

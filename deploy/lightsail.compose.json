@@ -6,9 +6,7 @@
       "restart": "unless-stopped",
       "ports": ["80:80", "443:443"],
       "environment": {
-        "MCP_HOST": "${MCP_HOST:?Set the owned MCP hostname}",
-        "LEGACY_MCP_HOST": "${LEGACY_MCP_HOST:?Set the original MCP hostname}",
-        "LEGACY_BROKER_HOST": "${LEGACY_BROKER_HOST:?Set the original broker hostname}"
+        "MCP_HOST": "${MCP_HOST:?Set the owned MCP hostname}"
       },
       "volumes": [
         "./Caddyfile:/etc/caddy/Caddyfile:ro",
@@ -16,7 +14,7 @@
         "caddy-config:/config"
       ],
       "networks": {
-        "app": { "aliases": ["${MCP_HOST:?Set the owned MCP hostname}", "${LEGACY_BROKER_HOST:?Set the original broker hostname}"] }
+        "app": { "aliases": ["${MCP_HOST:?Set the owned MCP hostname}"] }
       },
       "read_only": true,
       "tmpfs": ["/tmp"],
@@ -89,25 +87,6 @@
       "security_opt": ["no-new-privileges:true"],
       "mem_limit": "512m",
       "logging": { "driver": "local", "options": { "max-size": "10m", "max-file": "3" } }
-    },
-    "legacy-mcp": {
-      "extends": { "service": "mcp" },
-      "environment": {
-        "PUBLIC_BASE_URL": "https://${LEGACY_MCP_HOST:?Set the original MCP hostname}",
-        "OAUTH_METADATA_URL": "https://${LEGACY_BROKER_HOST:?Set the original broker hostname}/.well-known/oauth-authorization-server"
-      },
-      "depends_on": {
-        "legacy-broker": { "condition": "service_healthy" },
-        "proxy": { "condition": "service_started" }
-      }
-    },
-    "legacy-broker": {
-      "extends": { "service": "broker" },
-      "environment": {
-        "BROKER_ISSUER": "https://${LEGACY_BROKER_HOST:?Set the original broker hostname}",
-        "BROKER_RESOURCE": "https://${LEGACY_MCP_HOST:?Set the original MCP hostname}/mcp",
-        "BROKER_GALAXY_LOGINS_JSON": ""
-      }
     },
     "postgres": {
       "image": "postgres:17.11-alpine3.24@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73",

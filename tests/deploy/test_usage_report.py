@@ -1,9 +1,9 @@
-from datetime import date, timedelta
 import importlib.util
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from datetime import date, timedelta
+from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("usage_report", REPO / "deploy/usage-report.py")
@@ -20,13 +20,24 @@ class UsageReportTest(unittest.TestCase):
             (root / "active").mkdir()
             (root / "calls").mkdir()
             (root / "seen.txt").write_text("hash-a\nhash-b\n")
-            (root / "days.jsonl").write_text(json.dumps({"period": yesterday, "users": 2, "new_users": 2}) + "\n")
+            (root / "days.jsonl").write_text(
+                json.dumps({"period": yesterday, "users": 2, "new_users": 2}) + "\n"
+            )
             (root / "active" / f"day-{today.isoformat()}.txt").write_text("hash-a\nhash-c\n")
-            (root / "active" / f"month-{today.isoformat()[:7]}.txt").write_text("hash-a\nhash-b\nhash-c\n")
-            calls = [("run_tool", "https://claude.ai/oauth/x", "us", True), ("run_tool", "https://claude.ai/oauth/x", "us", False),
-                     ("get_histories", "https://chatgpt.com/oauth/codex/client.json", "eu", True)]
+            (root / "active" / f"month-{today.isoformat()[:7]}.txt").write_text(
+                "hash-a\nhash-b\nhash-c\n"
+            )
+            calls = [
+                ("run_tool", "https://claude.ai/oauth/x", "us", True),
+                ("run_tool", "https://claude.ai/oauth/x", "us", False),
+                ("get_histories", "https://chatgpt.com/oauth/codex/client.json", "eu", True),
+            ]
             (root / "calls" / f"{today.isoformat()}.jsonl").write_text(
-                "".join(json.dumps({"tool": t, "client": c, "site": s, "ok": ok}) + "\n" for t, c, s, ok in calls))
+                "".join(
+                    json.dumps({"tool": t, "client": c, "site": s, "ok": ok}) + "\n"
+                    for t, c, s, ok in calls
+                )
+            )
 
             text = usage_report.report(root, 30)
 

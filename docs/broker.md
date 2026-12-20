@@ -2,15 +2,70 @@
 
 The OAuth server that holds users' Galaxy credentials; the MCP service gets them by token introspection. Users connect through the [Galaxy plugin guide](https://github.com/galaxyproject/galaxy-hosted-plugin).
 
+## How a connection works
+
+Every request below to `mcp` or the broker passes through Caddy on the one public hostname. Code: `apps/broker/src/` for the broker steps (`broker.ts` wires them together), `apps/service/src/auth.ts` and `galaxy-connection.ts` for the MCP steps.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as User's browser
+  participant C as AI client
+  box Lightsail server
+    participant M as mcp
+    participant B as broker
+    participant DB as postgres
+  end
+  participant G as Galaxy site
+
+  rect rgba(76,123,217,0.10)
+    Note over C,B: Find the authorization server
+    C->>M: POST /mcp without a token
+    M-->>C: 401, with the protected-resource metadata URL
+    C->>M: GET /.well-known/oauth-protected-resource/mcp
+    C->>B: GET /.well-known/oauth-authorization-server
+  end
+
+  rect rgba(247,200,45,0.14)
+    Note over U,G: Connect Galaxy sites
+    C->>U: Open /auth (authorization code, PKCE S256)
+    U->>B: GET /auth, redirected to /interaction/{uid}
+    B-->>U: Connect page: choose sites, paste API keys, consent
+    U->>B: POST /interaction/{uid}
+    B->>G: GET /api/users/current with each key
+    B->>DB: Save the grant, keys encrypted
+    B-->>U: Continuation page to /auth/{uid}
+    U->>B: GET /auth/{uid}
+    B-->>U: Redirect to the client's registered callback with a code
+    U->>C: Code
+  end
+
+  rect rgba(126,87,194,0.10)
+    Note over C,G: Get a token and call a tool
+    C->>B: POST /token (code and PKCE verifier)
+    B-->>C: Opaque access and refresh tokens
+    C->>M: POST /mcp tools/call, Bearer access token
+    M->>B: POST /token/introspection (resource client credentials)
+    B->>DB: Read the grant
+    B-->>M: galaxy_connections: instance, url, api_key
+    M->>G: Galaxy API call with that site's key
+    M-->>C: Tool result
+  end
+```
+
+- A site set up for [Galaxy sign-in](#galaxy-sign-in) also offers a sign-in at that site's login provider instead of a key; introspection then returns `access_token` instead of `api_key`.
+- Only `mcp`, with the resource client's secret, gets credentials back from introspection; the client never sees them.
+- The token decides which sites a call may use. With more than one site, the tool's `instance` argument picks one.
+
 ## Start the broker
 
 ```sh
 pnpm install --frozen-lockfile && pnpm build
 pnpm start:broker                                   # reads the process environment, not .env
-pnpm --filter @galaxy-mcp-service/broker dev        # local development with an ignored .env
+pnpm dev:broker                                     # local development with an ignored .env
 ```
 
-In a container, run the service image with the command `node apps/broker/dist/index.js`.
+In a container, run the service image with the command `node apps/broker/dist/index.js`. If a required setting is unset, the broker exits and names it. The broker and the service read the same `.env`, including `PORT`; to run both, start the broker with `PORT=8081 pnpm dev:broker` (variables already set take precedence over the file).
 
 | Setting | Value |
 | --- | --- |
@@ -56,18 +111,20 @@ Changing `BROKER_LOOKUP_KEY` ends every connection. If the current key may have 
 ## Register an AI client
 
 - Claude's hosted clients (web, desktop, mobile, Cowork): choose **Use Claude's published identity**. Dynamic registration is off: never choose **Register automatically**.
-- Built in ([`broker.ts`](../apps/broker/src/broker.ts), with their callbacks); a `BROKER_CLIENTS_JSON` entry with the same ID overrides one:
+- Built in ([`clients.ts`](../apps/broker/src/clients.ts), with their callbacks); a `BROKER_CLIENTS_JSON` entry with the same ID overrides one:
 
   | Client | Client ID |
   | --- | --- |
   | Codex | `https://chatgpt.com/oauth/codex/client.json` |
-  | Claude Code | `https://claude.ai/oauth/claude-code-client-metadata` (existing plugin installs: `galaxy-claude-code`) |
+  | Claude Code | `https://claude.ai/oauth/claude-code-client-metadata` |
   | VS Code / GitHub Copilot | `https://vscode.dev/oauth/client-metadata.json` |
   | Cursor | `galaxy-cursor` |
   | Gemini CLI | `galaxy-gemini-cli` |
   | Grok Build | `galaxy-grok-build` |
   | Grok | `https://grok.com/oauth/mcp-client.json` |
   | Google Antigravity | `https://antigravity.google/oauth/client-metadata.json` |
+  | Claude Code with the [Galaxy plugin](https://github.com/galaxyproject/galaxy-hosted-plugin) (port 3118) | `galaxy-claude-code` |
+  | ChatGPT with the Galaxy plugin | `galaxy-chatgpt` |
 
 - When upgrading these, recheck their published identities and callbacks: [Codex](https://learn.chatgpt.com/docs/extend/mcp), [Claude](https://claude.com/docs/connectors/building/authentication), [VS Code](https://vscode.dev/oauth/client-metadata.json), [Cursor](https://cursor.com/docs/mcp), [Gemini CLI](https://geminicli.com/docs/tools/mcp-server/), [Grok](https://grok.com/oauth/mcp-client.json).
 - Any other client: add it to `BROKER_CLIENTS_JSON` with the exact redirect URI from its official docs, never a guessed one or a wildcard. A public native client:
@@ -78,7 +135,6 @@ Changing `BROKER_LOOKUP_KEY` ends every connection. If the current key may have 
   ```
 
   A confidential web client: its HTTPS callback, `"application_type": "web"`, a strong `client_secret` and `"token_endpoint_auth_method": "client_secret_basic"`.
-- Mistral: its OAuth identity and callbacks are not verified, so it is not registered.
 
 ### Connect a supported client
 
@@ -112,7 +168,6 @@ For a site whose Galaxy accepts bearer tokens from an OpenID provider, `BROKER_G
 - The client is a confidential client of that provider with PKCE and redirect URI `https://<broker host>/interaction/keycloak/callback`.
 - Its tokens must carry the audience and scope the site's Galaxy accepts; at auth.usegalaxy.org, list the client in the realm's `api_clients`. Optional `scope` is requested in addition to `openid`.
 - With `"scope": "offline_access"`, a connection lasts as long as the realm's offline sessions instead of its login sessions. [Keycloak 26.1 and later](https://www.keycloak.org/docs/latest/upgrading/#migrating-to-26-1-0) end a login session whose first request asks for `offline_access`, so the broker first opens the session with `response_type=none` and then asks for `offline_access` with `prompt=none`; the user signs in once and stays signed in to the provider for linking.
-- Set it only on the main broker; the legacy broker leaves it empty.
 - Galaxy accepts a sign-in only for an account linked to that provider. Users who are not linked yet get a button to the site's `/authnz/keycloak/login` to link once, so the site must name the provider `keycloak`. Optional `sign_in_button` is the label of that provider's button on the site's login page (default `Sign in with Keycloak`), which the page tells users to click if the site asks them to log in first. The broker keeps their sign-in for ten minutes, and continuing asks Galaxy again without signing in again.
 
 ## Connections and revocation
@@ -120,7 +175,7 @@ For a site whose Galaxy accepts bearer tokens from an OpenID provider, `BROKER_G
 - Connections last at most 30 days; access tokens 10 minutes.
 - Users manage or disconnect a connection from the link the tool `get_connection_management_link` gives.
 - To disable a Galaxy key at once, revoke it in Galaxy.
-- Run events need nothing beyond the broker and its database. The `/events/*`, `/management/ticket` and `/token/introspection` endpoints accept only the resource client's credentials.
+- The `/management/ticket` and `/token/introspection` endpoints accept only the resource client's credentials.
 - Restrict access to the broker, the MCP service, their database credentials and backups. Never log HTTP headers, form bodies, tokens or introspection bodies.
 
 ## Reproduce the integration checks

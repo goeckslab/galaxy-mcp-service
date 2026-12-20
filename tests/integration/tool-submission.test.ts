@@ -8,30 +8,43 @@ it("submits once and resumes status checks after a temporary failure", async () 
   let statusReads = 0;
   const service = await startTestService({
     galaxy: {
-      baseUrl: "https://galaxy.example.test", apiKey: "submission-test-key",
+      baseUrl: "https://galaxy.example.test",
+      apiKey: "submission-test-key",
       fetchImpl: async (input, init) => {
         const request = new Request(input, init);
         const path = new URL(request.url).pathname;
         if (request.method === "POST" && path === "/api/jobs") {
           submissions += 1;
-          const body = await request.json() as { tool_id: string };
+          const body = (await request.json()) as { tool_id: string };
           if (body.tool_id === "missing-handle") return Response.json({});
           expect(body).toMatchObject({
-            history_id: "h1", tool_id: "example-tool", strict: true,
+            history_id: "h1",
+            tool_id: "example-tool",
+            strict: true,
             inputs: { settings: { threshold: 12 }, reads: { src: "hda", id: "d1" } },
           });
           return Response.json({ tool_request_id: "r1" });
         }
         // The run's purpose note is not what this checks: Galaxy shows no outputs for it.
-        if (path === "/api/tool_requests/r1/state") return Response.json({ err_msg: "Not found" }, { status: 404 });
+        if (path === "/api/tool_requests/r1/state")
+          return Response.json({ err_msg: "Not found" }, { status: 404 });
         if (path === "/api/tool_requests/r1") {
           statusReads += 1;
           if (statusReads === 1) return Response.json({ err_msg: "Try again" }, { status: 503 });
-          return Response.json({ state: "submitted", jobs: [{ id: "j1" }], implicit_collections: [] });
+          return Response.json({
+            state: "submitted",
+            jobs: [{ id: "j1" }],
+            implicit_collections: [],
+          });
         }
-        if (path === "/api/jobs/j1") return Response.json({
-          id: "j1", state: statusReads === 2 ? "running" : "ok", tool_id: "example-tool", history_id: "h1", outputs: { result: { id: "d2", src: "hda" } },
-        });
+        if (path === "/api/jobs/j1")
+          return Response.json({
+            id: "j1",
+            state: statusReads === 2 ? "running" : "ok",
+            tool_id: "example-tool",
+            history_id: "h1",
+            outputs: { result: { id: "d2", src: "hda" } },
+          });
         if (path === "/api/tools/example-tool") return Response.json({ name: "Example tool" });
         throw new Error(`Unexpected request: ${request.method} ${path}`);
       },
@@ -40,27 +53,55 @@ it("submits once and resumes status checks after a temporary failure", async () 
   const client = new Client({ name: "submission-test", version: "1" }, { capabilities: {} });
   try {
     await client.connect(new StreamableHTTPClientTransport(new URL(`${service.baseUrl}/mcp`)));
-    const accepted = await client.callTool({ name: "run_tool", arguments: {
-      toolId: "example-tool", historyId: "h1", purpose: "Filter reads by quality",
-      inputs: { settings: { threshold: 12 }, reads: { src: "hda", id: "d1" } },
-    } });
+    const accepted = await client.callTool({
+      name: "run_tool",
+      arguments: {
+        toolId: "example-tool",
+        historyId: "h1",
+        purpose: "Filter reads by quality",
+        inputs: { settings: { threshold: 12 }, reads: { src: "hda", id: "d1" } },
+      },
+    });
     expect(accepted.structuredContent).toMatchObject({
-      success: true, data: { state: "accepted", toolRequestId: "r1", historyId: "h1", toolId: "example-tool" },
+      success: true,
+      data: { state: "accepted", toolRequestId: "r1", historyId: "h1", toolId: "example-tool" },
     });
     expect(statusReads).toBe(0);
     const failed = await client.callTool({ name: "get_run_status", arguments: { runId: "r1" } });
-    expect(failed.structuredContent).toMatchObject({ success: false, run: { id: "r1", state: "unknown", message: expect.stringContaining("do not submit it again") } });
+    expect(failed.structuredContent).toMatchObject({
+      success: false,
+      run: {
+        id: "r1",
+        state: "unknown",
+        message: expect.stringContaining("do not submit it again"),
+      },
+    });
     const pending = await client.callTool({ name: "get_run_status", arguments: { runId: "r1" } });
     expect(pending.structuredContent).toMatchObject({
-      success: true, run: { kind: "tool", state: "running", job_ids: ["j1"], outputs: [{ name: "result", id: "d2", src: "hda" }] },
+      success: true,
+      run: {
+        kind: "tool",
+        state: "running",
+        job_ids: ["j1"],
+        outputs: [{ name: "result", id: "d2", src: "hda" }],
+      },
     });
     const complete = await client.callTool({ name: "get_run_status", arguments: { runId: "r1" } });
-    expect(complete.structuredContent).toMatchObject({ success: true, run: { state: "completed", name: "Example tool", outputs: [{ id: "d2" }] } });
+    expect(complete.structuredContent).toMatchObject({
+      success: true,
+      run: { state: "completed", name: "Example tool", outputs: [{ id: "d2" }] },
+    });
     expect(submissions).toBe(1);
     expect(statusReads).toBe(3);
-    const unknown = await client.callTool({ name: "run_tool", arguments: {
-      toolId: "missing-handle", historyId: "h1", inputs: {}, purpose: "Check an unknown outcome",
-    } });
+    const unknown = await client.callTool({
+      name: "run_tool",
+      arguments: {
+        toolId: "missing-handle",
+        historyId: "h1",
+        inputs: {},
+        purpose: "Check an unknown outcome",
+      },
+    });
     expect(unknown).toMatchObject({ isError: true, structuredContent: { success: false } });
     expect(JSON.stringify(unknown.content)).toMatch(/outcome.*unknown/i);
     expect(submissions).toBe(2);

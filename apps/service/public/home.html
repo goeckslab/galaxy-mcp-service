@@ -1,0 +1,216 @@
+<div class="wrap">
+  <section class="hero">
+    <h1>Your Galaxy analyses, in conversation.</h1>
+    <p class="lead">
+      Browse histories, run tools and read results from your AI chat. Jobs run on your Galaxy site.
+    </p>
+    <div class="actions">
+      <a class="button primary" href="#install">Get started</a
+      ><a class="button plain" href="https://github.com/galaxyproject/galaxy-hosted-plugin"
+        >View on GitHub ›</a
+      >
+    </div>
+    <p class="clients-line">Claude · ChatGPT · Codex · Grok</p>
+    <figure class="stage demo">
+      <picture
+        ><source srcset="/conversation-still.webp" media="(prefers-reduced-motion: reduce)" />
+        <img
+          src="/conversation-demo.webp"
+          width="1365"
+          height="1230"
+          alt="One conversation in Claude: a request to compare two yeast RNA-seq conditions, then the DESeq2 run status, the Galaxy history, a volcano plot, a heatmap, the annotated results table and a short answer."
+      /></picture>
+    </figure>
+  </section>
+  <section aria-labelledby="what">
+    <div class="section-head">
+      <h2 id="what">Everything stays in Galaxy.</h2>
+      <p>Your data, tools and jobs. The assistant just does the clicking.</p>
+    </div>
+    <div class="bento">
+      <article class="tile">
+        <div>
+          <h3>Find your work</h3>
+          <p>Histories and datasets, by name.</p>
+        </div>
+        <div class="card ui">
+          <ul>
+            <li>
+              <span class="kind">fq</span><span class="name">reads_R1.fastq.gz</span
+              ><span class="meta"><span class="ok">ok</span></span>
+            </li>
+            <li>
+              <span class="kind">bam</span><span class="name">aligned.bam</span
+              ><span class="meta"><span class="ok">ok</span></span>
+            </li>
+            <li>
+              <span class="kind">tsv</span><span class="name">counts.tsv</span
+              ><span class="meta"><span class="ok">ok</span></span>
+            </li>
+          </ul>
+        </div>
+      </article>
+      <article class="tile">
+        <div>
+          <h3>Run tools and workflows</h3>
+          <p>On Galaxy, with your account.</p>
+        </div>
+        <div class="card ui">
+          <ul>
+            <li>
+              <span class="kind">job</span><span class="name">STAR</span
+              ><span class="meta"><span class="ok">ok</span></span>
+            </li>
+            <li>
+              <span class="kind">job</span><span class="name">featureCounts</span
+              ><span class="meta"><span class="busy">running</span></span>
+            </li>
+            <li>
+              <span class="kind">job</span><span class="name">DESeq2</span
+              ><span class="meta"><span class="wait">queued</span></span>
+            </li>
+          </ul>
+        </div>
+      </article>
+      <article class="tile">
+        <div>
+          <h3>Read the results</h3>
+          <p>Reports as interactive cards.</p>
+        </div>
+        <div class="card ui report">
+          <header>
+            <div class="who">
+              <span class="kind">qc</span>
+              <div>
+                <h3>FastQC report</h3>
+                <div class="site">reads_R1.fastq.gz</div>
+              </div>
+            </div>
+          </header>
+          <div class="scores">
+            <div class="score pass"><strong>9</strong><span>Pass</span></div>
+            <div class="score warn"><strong>2</strong><span>Warn</span></div>
+            <div class="score fail"><strong>0</strong><span>Fail</span></div>
+          </div>
+        </div>
+      </article>
+    </div>
+  </section>
+  <section id="install" aria-labelledby="install-title">
+    <div class="section-head">
+      <h2 id="install-title">Set up in a minute.</h2>
+      <p>Install the plugin, sign in, ask.</p>
+    </div>
+    <div class="card setup">
+      <div class="seg" role="radiogroup" aria-label="Your app">
+        <input type="radio" name="client" id="c-claude" checked /><label for="c-claude"
+          >Claude</label
+        ><input type="radio" name="client" id="c-code" /><label for="c-code">Claude Code</label
+        ><input type="radio" name="client" id="c-codex" /><label for="c-codex">Codex</label
+        ><input type="radio" name="client" id="c-chatgpt" /><label for="c-chatgpt">ChatGPT</label
+        ><input type="radio" name="client" id="c-grok" /><label for="c-grok">Grok</label
+        ><input type="radio" name="client" id="c-other" /><label for="c-other">Other</label>
+      </div>
+      <div class="panel p-claude">
+        <ol>
+          <li>
+            Click <strong>Customize</strong>, then <strong>Plugins → Add → Add marketplace</strong>.
+          </li>
+          <li>
+            Enter <code>galaxyproject/galaxy-hosted-plugin</code>, click <strong>Sync</strong>, then
+            <strong>Add</strong> next to Galaxy.
+          </li>
+          <li>Connect Galaxy in the plugin's <strong>Connectors</strong> tab.</li>
+        </ol>
+      </div>
+      <div class="panel p-code">
+        <pre><code>/plugin marketplace add galaxyproject/galaxy-hosted-plugin
+/plugin install galaxy-plugin@galaxy-plugins</code></pre>
+        <p>Then run <code>/mcp</code> to sign in.</p>
+      </div>
+      <div class="panel p-codex">
+        <pre><code>codex plugin marketplace add galaxyproject/galaxy-hosted-plugin
+codex plugin add galaxy-plugin@galaxy-plugins</code></pre>
+        <p>Sign in with <code>codex mcp login galaxy</code> if asked.</p>
+      </div>
+      <div class="panel p-chatgpt">
+        <ol>
+          <li>Turn on <strong>Developer mode</strong>.</li>
+          <li>
+            Create an app: URL <code>https://mcp.galaxyproject.org/mcp</code>, OAuth, client ID
+            <code>galaxy-chatgpt</code>.
+          </li>
+        </ol>
+        <p>
+          <a href="https://github.com/galaxyproject/galaxy-hosted-plugin#install"
+            >Add the skill too ›</a
+          >
+        </p>
+      </div>
+      <div class="panel p-grok">
+        <pre><code>grok plugin install 'galaxyproject/galaxy-hosted-plugin#plugins/galaxy-grok'</code></pre>
+        <p>
+          Sign in from <code>/mcps</code>. Using Grok.com?
+          <a href="https://github.com/galaxyproject/galaxy-hosted-plugin/blob/main/docs/grok.md"
+            >See the guide ›</a
+          >
+        </p>
+      </div>
+      <div class="panel p-other">
+        <p>Add a remote MCP server: <code>https://mcp.galaxyproject.org/mcp</code></p>
+      </div>
+    </div>
+    <div class="then">
+      <article class="tile">
+        <div>
+          <p class="step">Then</p>
+          <h3>Sign in with your API key</h3>
+          <p>
+            On the <code>mcp.galaxyproject.org</code> page your app opens. Find the key in Galaxy
+            under <strong>User → Preferences</strong>.
+          </p>
+        </div>
+      </article>
+      <article class="tile">
+        <div>
+          <p class="step">And ask</p>
+          <h3>“Show my recent Galaxy histories.”</h3>
+          <p>To add a site or disconnect, ask to “manage my Galaxy connections”.</p>
+        </div>
+      </article>
+    </div>
+  </section>
+  <section aria-labelledby="sites">
+    <div class="section-head"><h2 id="sites">Bring your own account.</h2></div>
+    <ul class="sites">
+      <li>
+        <a href="https://usegalaxy.org">Galaxy US <span>usegalaxy.org</span></a>
+      </li>
+      <li>
+        <a href="https://usegalaxy.eu">Europe <span>usegalaxy.eu</span></a>
+      </li>
+      <li>
+        <a href="https://usegalaxy.org.au">Australia <span>usegalaxy.org.au</span></a>
+      </li>
+      <li>
+        <a href="https://usegalaxy.fr">France <span>usegalaxy.fr</span></a>
+      </li>
+      <li>
+        <a href="https://usegalaxy.ca">Canada <span>usegalaxy.ca</span></a>
+      </li>
+      <li>
+        <a href="https://galaxy.cfdeworkspace.org">CFDE <span>galaxy.cfdeworkspace.org</span></a>
+      </li>
+      <li>
+        <a href="https://test.galaxyproject.org">Test server <span>test.galaxyproject.org</span></a>
+      </li>
+    </ul>
+    <p class="more"><a href="/support#request-site">Request another site ›</a></p>
+  </section>
+  <p class="fine">
+    For non-sensitive research data only. Requested content passes through this service to your AI
+    provider; do not connect clinical, regulated or identifiable human data, and check results
+    yourself. <a href="/privacy">Privacy</a> ·
+    <a href="https://mcp.galaxyproject.org/connections">manage Galaxy connections</a>
+  </p>
+</div>
