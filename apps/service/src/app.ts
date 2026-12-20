@@ -16,7 +16,8 @@ import {
 } from "./request-log.js";
 
 import type { UniversalAuth } from "./auth.js";
-import { createGalaxyMcpHandler, type GalaxyConnection } from "./mcp.js";
+import type { GalaxyConnection } from "./galaxy-connection.js";
+import { createGalaxyMcpHandler } from "./mcp.js";
 import type { Usage } from "./usage.js";
 import { publicFile, publicPage, publicPageCsp, publicPagePaths } from "./public-pages.js";
 

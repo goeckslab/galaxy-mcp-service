@@ -17,7 +17,7 @@ import {
 // upload's address is what authorizes its chunks, so the key never reaches the browser.
 
 /** Galaxy's own web client uploads in chunks of this size. */
-export const UPLOAD_CHUNK_BYTES = 10 * 1024 * 1024;
+const UPLOAD_CHUNK_BYTES = 10 * 1024 * 1024;
 const TUS = { "Tus-Resumable": "1.0.0" };
 const session = /^[A-Za-z0-9+._-]{8,200}$/;
 const historyId = z

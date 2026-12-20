@@ -82,7 +82,7 @@ const pair = (forward: string, reverse: string): Identifier[] => [
 ];
 
 /** Galaxy's element identifiers, or the reason the request cannot describe that collection type. */
-export function elementIdentifiers(
+function elementIdentifiers(
   collectionType: z.infer<typeof input>["collectionType"],
   elements: Elements,
 ): Identifier[] | string {

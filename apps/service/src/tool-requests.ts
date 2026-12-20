@@ -74,14 +74,14 @@ export interface ToolRequestRecovery {
   jobIds: string[];
 }
 
-export interface ToolSubmission {
+interface ToolSubmission {
   toolRequestId: string;
   toolId: string;
   historyId: string;
   state: "accepted";
 }
 
-export interface ToolRequestStatus {
+interface ToolRequestStatus {
   toolRequestId: string;
   requestState: string;
   state: "pending" | "ok" | "error" | "empty";
@@ -90,7 +90,7 @@ export interface ToolRequestStatus {
   implicitCollections: ImplicitCollectionRef[];
 }
 
-export interface ToolRequestDetail {
+interface ToolRequestDetail {
   state?: unknown;
   state_message?: unknown;
   jobs: { id: string }[];
@@ -206,7 +206,7 @@ async function submitToolRequest(
   return { toolRequestId, toolId: args.toolId, historyId: args.historyId, state: "accepted" };
 }
 
-export const submitToolOp: Operation<typeof runInput, ToolSubmission> = {
+const submitToolOp: Operation<typeof runInput, ToolSubmission> = {
   name: "run_tool",
   domain: "tools",
   summary:
@@ -400,7 +400,7 @@ function summarizeParam(p: Param): Param {
 
 const templateInput = { toolId: z.string().describe("tool id") };
 
-export const getToolInputTemplateOp: Operation<
+const getToolInputTemplateOp: Operation<
   typeof templateInput,
   { tool_id: string; inputs_template: Record<string, unknown>; parameters: Param[] }
 > = {

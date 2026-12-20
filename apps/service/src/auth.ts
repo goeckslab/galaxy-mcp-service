@@ -7,7 +7,7 @@ import {
 } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
-export const GALAXY_SCOPE = "galaxy:full";
+const GALAXY_SCOPE = "galaxy:full";
 
 export interface UniversalAuth {
   oauthMetadata: OAuthMetadata;

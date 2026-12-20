@@ -67,7 +67,7 @@ const MAX_POLL_MS = 15_000;
  * to come back the next day: the wait pauses while the user has no current access and resumes
  * with their next request.
  */
-export const POPULATE_MS = 24 * 60 * 60_000;
+const POPULATE_MS = 24 * 60 * 60_000;
 const MAX_POPULATE_POLL_MS = 60_000;
 
 const pause = (ms: number, signal?: AbortSignal) =>
@@ -646,7 +646,7 @@ const replaceable = (annotation: unknown) =>
   annotation === "" ||
   (typeof annotation === "string" && annotation.startsWith(note("")));
 
-export async function updatePurpose(
+async function updatePurpose(
   args: z.infer<typeof updateInput>,
   ctx: GalaxyContext,
 ): Promise<z.infer<typeof updateOutput>> {

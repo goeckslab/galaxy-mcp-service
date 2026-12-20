@@ -44,8 +44,6 @@ import { toolRequestOperations } from "./tool-requests.js";
 import { getUserToolOp } from "./user-tools.js";
 import type { Usage } from "./usage.js";
 
-export type { GalaxyConnection } from "./galaxy-connection.js";
-
 const productOperationNames = new Set<string>([
   "get_user",
   "get_server_info",
