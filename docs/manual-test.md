@@ -39,7 +39,7 @@ Connect MCP Inspector, or a custom connector in claude.ai, to `https://HOST/mcp`
 | Cards | In claude.ai, ask for a history | The card shows |
 | Panel | If changed: rescan the client's tools, open the panel in a thread and globally, switch sites, open histories and reports | All work; clients without the panel still work |
 | Management | `get_connection_management_link`, open it | The connection and its sites; Change, Add a Galaxy site, Remove site, Disconnect |
-| Management | Add a site with a wrong key | "API key not accepted" and a way back |
+| Management | Add a site with a wrong key | "API key not accepted"; "Back to the form" reopens the form |
 | Management | Open the same link again | "This link no longer works" |
 | Faults | `docker logs galaxy-mcp-broker-1` and `galaxy-mcp-mcp-1` | No "failed" lines from the checks above |
 

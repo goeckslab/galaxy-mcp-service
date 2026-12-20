@@ -188,7 +188,7 @@ describe("Connection management", () => {
     ).toBe(400);
     const retry = await (
       await managementPost("action", {
-        action_token: buttonToken(refusal, "Back to Manage connections")!,
+        action_token: buttonToken(refusal, "Back to the form")!,
       })
     ).text();
     const retrySave =

@@ -51,7 +51,7 @@ export function showProblem(
   what: string,
   error: unknown,
   fallback: string,
-  back?: string | { token: string },
+  back?: string | { token: string; text?: string },
   retry?: string,
 ) {
   ctx.status = failureStatus(what, error);

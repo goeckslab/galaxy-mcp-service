@@ -184,13 +184,13 @@ const newTabIcon =
 /**
  * A short card explaining why connecting stopped and what to do next.
  * `back` reopens the connection form, which stays valid for the interaction's ten minutes,
- * or, as a one-time management token, the connection-management page.
+ * or, as a one-time management token, a page of connection management: by default its main page.
  * With `retry`, a problem that carries a `link` becomes the two steps of linking a sign-in.
  */
 export function problemPage(
   problem: unknown,
   fallback: string,
-  back?: string | { token: string },
+  back?: string | { token: string; text?: string },
   retry?: string,
 ) {
   const { title, message, action, link } =
@@ -206,7 +206,7 @@ export function problemPage(
     typeof back === "string"
       ? `<a${className ? ` class="${className}"` : ""} href="${escapeHtml(back)}">Back to Connect Galaxy</a>`
       : back
-        ? actionButton(back.token, "Back to Manage connections", className)
+        ? actionButton(back.token, back.text ?? "Back to Manage connections", className)
         : "";
   if (link && retry) {
     return page(

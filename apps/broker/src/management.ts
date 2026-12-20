@@ -295,7 +295,7 @@ export function createManagement(deps: {
 
   /** POST /connections/save: the add-sites or change-site form. */
   const save = async (ctx: Context) => {
-    let back: { token: string } | undefined;
+    let back: { token: string; text: string } | undefined;
     try {
       await checkPost(ctx);
       const form = await readForm(
@@ -309,12 +309,14 @@ export function createManagement(deps: {
       await deps.actions.consume(token);
       const managed = { accountId: saved.accountId, sourceGrant: saved.sourceGrant };
       const { instance } = saved;
+      // A failed save goes back to the same form, to try again.
       back = {
         token: await actionToken({
           ...managed,
           operation: "edit",
           ...(instance ? { instance } : {}),
         }),
+        text: "Back to the form",
       };
       const { apiKeys, signIns } = sites.readChoices(form, new Set(saved.sites.split(" ")));
       if (form.get("consent") !== "yes" || (!apiKeys.length && !signIns.length)) {
