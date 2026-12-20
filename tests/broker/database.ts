@@ -34,27 +34,33 @@ export default async function setup(project: TestProject) {
       "POSTGRES_DB=galaxy_broker_test",
       "postgres:17-alpine",
     ]);
-    const port = (await exec("docker", ["port", container, "5432/tcp"])).stdout
-      .trim()
-      .split(":")
-      .at(-1);
-    databaseUrl = `postgres://postgres:fixture-only-password@127.0.0.1:${port}/galaxy_broker_test`;
-    for (let attempt = 0; ; attempt++) {
-      try {
-        await exec("docker", [
-          "exec",
-          container,
-          "pg_isready",
-          "-h",
-          "127.0.0.1",
-          "-U",
-          "postgres",
-        ]);
-        break;
-      } catch {
-        if (attempt === 49) throw new Error("Disposable PostgreSQL did not start.");
-        await new Promise((resolve) => setTimeout(resolve, 100));
+    try {
+      const port = (await exec("docker", ["port", container, "5432/tcp"])).stdout
+        .trim()
+        .split(":")
+        .at(-1);
+      databaseUrl = `postgres://postgres:fixture-only-password@127.0.0.1:${port}/galaxy_broker_test`;
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await exec("docker", [
+            "exec",
+            container,
+            "pg_isready",
+            "-h",
+            "127.0.0.1",
+            "-U",
+            "postgres",
+          ]);
+          break;
+        } catch {
+          if (attempt === 49) throw new Error("Disposable PostgreSQL did not start.");
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
       }
+    } catch (error) {
+      // --rm removes it once stopped.
+      await exec("docker", ["stop", container]);
+      throw error;
     }
   }
   const target = new URL(databaseUrl);

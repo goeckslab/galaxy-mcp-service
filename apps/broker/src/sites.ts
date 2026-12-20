@@ -1,6 +1,6 @@
 import { errors } from "oidc-provider";
 
-import { ConnectionProblem } from "./faults.js";
+import { BrokerError, ConnectionProblem } from "./faults.js";
 import type { createGalaxyLogins } from "./galaxy-login.js";
 
 /** Galaxy refused a sign-in it has not linked to an account yet. */
@@ -64,6 +64,15 @@ export function createSites(
    * The ticked sites of a site form, each by API key or sign-in, limited to the sites it offered.
    * A key typed into a site that was then unticked is ignored.
    */
+  /** Galaxy keys are printable ASCII; a pasted key with a space or an invisible character is not. */
+  const checkKey = (apiKey: string, site: string) => {
+    if (apiKey && !/^[\x21-\x7e]+$/.test(apiKey))
+      throw new ConnectionProblem(
+        `The API key for ${site} contains a space or another character that keys never have. ` +
+          "Copy it again from Galaxy.",
+        "API key not accepted",
+      );
+  };
   const readChoices = (form: URLSearchParams, offered: ReadonlySet<string>) => {
     for (const [field, value] of form) {
       if (field.startsWith("site.") && (value !== "yes" || !offered.has(field.slice(5))))
@@ -79,8 +88,9 @@ export function createSites(
         continue;
       }
       const apiKey = (form.get(`api_key.${instance}`) ?? "").trim();
-      if (method !== "key" || apiKey.length > 4096 || /[\r\n]/.test(apiKey))
+      if (method !== "key" || apiKey.length > 4096)
         throw new errors.InvalidRequest("Invalid connection.");
+      checkKey(apiKey, name(instance));
       if (!apiKey)
         throw new ConnectionProblem(
           `Paste your API key for ${name(instance)}, or untick it.`,
@@ -106,8 +116,8 @@ export function createSites(
         );
       }
       const apiKey = (form.get("other_key") ?? "").trim();
-      if (apiKey.length > 4096 || /[\r\n]/.test(apiKey))
-        throw new errors.InvalidRequest("Invalid connection.");
+      if (apiKey.length > 4096) throw new errors.InvalidRequest("Invalid connection.");
+      checkKey(apiKey, address);
       if (!apiKey && logins.has(instance)) signIns.push(instance);
       else if (!apiKey)
         throw new ConnectionProblem(`Paste your API key for ${address}.`, "API key missing");
@@ -124,6 +134,10 @@ export function createSites(
       redirect: "error",
       signal: AbortSignal.timeout(10000),
     });
+    if (response.status >= 500) {
+      await response.body?.cancel();
+      throw new BrokerError(`${new URL(baseUrl).host} answered with status ${response.status}.`);
+    }
     if (!response.ok && headers.authorization) {
       // Galaxy accepts a sign-in only for an account that has used it on that site before.
       const message = await response.text().catch(() => "");

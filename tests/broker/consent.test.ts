@@ -250,6 +250,16 @@ describe("Connecting Galaxy sites on the consent page", () => {
     expect((await consent(onceOnly)).status).toBe(400);
   });
 
+  it("explains a pasted key with an invisible character instead of sending it", async () => {
+    const before = apiRequests.length;
+    const response = await consent(await authorization(), "us", {
+      "api_key.us": `${keys.us}\u200b`,
+    });
+    expect(response.status).toBe(400);
+    expect(await response.text()).toContain("contains a space or another character");
+    expect(apiRequests).toHaveLength(before);
+  });
+
   it("answers a fault on our side with 500, logs it, and keeps the way back", async () => {
     // A site whose server is down: connecting fails, but not because of anything the person did.
     const down = createServer();
