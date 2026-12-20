@@ -52,6 +52,8 @@ const write = (path, values) =>
 if (mode === "staging") {
   write("lightsail.env", {
     MCP_HOST: where,
+    // The image the containers run; the deploy command keeps it here.
+    GALAXY_MCP_IMAGE: "'galaxy-mcp-staging'",
     POSTGRES_PASSWORD: randomBytes(24).toString("hex"),
     USAGE_HASH_KEY: randomBytes(32).toString("base64"),
     ...broker,
