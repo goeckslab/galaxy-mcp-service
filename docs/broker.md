@@ -74,7 +74,7 @@ In a container, run the service image with the command `node apps/broker/dist/in
 | `BROKER_DATABASE_URL` | PostgreSQL URL of a dedicated database. Remote PostgreSQL: authenticated, certificate-verified TLS. |
 | `BROKER_ENCRYPTION_KEY` | Base64 of 32 random bytes. Back it up apart from the database. |
 | `BROKER_PREVIOUS_ENCRYPTION_KEYS` | Optional. Comma-separated older keys; see [Rotate the encryption key](#rotate-the-encryption-key). |
-| `BROKER_LOOKUP_KEY` | Optional. Same format; defaults to `BROKER_ENCRYPTION_KEY`. Set it before rotating that key. |
+| `BROKER_LOOKUP_KEY` | Optional. Same format; defaults to `BROKER_ENCRYPTION_KEY`. Set once, before the first rotation of that key; never change it. |
 | `BROKER_COOKIE_KEYS_JSON` | JSON array of random strings, at least 32 bytes each. The first signs new cookies. |
 | `BROKER_JWKS_JSON` | Private signing JWK set with a stable key ID and algorithm, e.g. RSA ≥ 2048 bits, `RS256`. |
 | `BROKER_CLIENTS_JSON` | JSON array of registered clients; see [Register an AI client](#register-an-ai-client). |
@@ -103,8 +103,9 @@ Secrets:
 
 ### Rotate the encryption key
 
-1. Set `BROKER_LOOKUP_KEY` and `BROKER_PREVIOUS_ENCRYPTION_KEYS` to the current key, `BROKER_ENCRYPTION_KEY` to a new key, and restart the broker.
-2. After 30 days, remove the old key from `BROKER_PREVIOUS_ENCRYPTION_KEYS` and restart.
+1. If `BROKER_LOOKUP_KEY` is not set, set it to the current `BROKER_ENCRYPTION_KEY`. If it is set, from an earlier rotation, leave it.
+2. Set `BROKER_PREVIOUS_ENCRYPTION_KEYS` to the current key, `BROKER_ENCRYPTION_KEY` to a new key, and restart the broker.
+3. After 30 days, remove the old key from `BROKER_PREVIOUS_ENCRYPTION_KEYS` and restart.
 
 Changing `BROKER_LOOKUP_KEY` ends every connection. If the current key may have leaked, replace all three keys at once instead.
 
