@@ -60,6 +60,7 @@ describe("Built-in and metadata-document clients", () => {
     ],
     ["galaxy-claude-code", ["http://localhost:3118/callback", "http://127.0.0.1:43119/callback"]],
     ["galaxy-chatgpt", ["https://chatgpt.com/connector_platform_oauth_redirect"]],
+    ["galaxy-user-check", ["http://127.0.0.1/callback"]],
   ] as const)(
     "authorizes the curated %s profile with issuer-bound callbacks, PKCE and isolated rotating refresh",
     async (clientId, callbacks) => {

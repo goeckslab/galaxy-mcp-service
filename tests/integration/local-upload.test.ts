@@ -82,7 +82,7 @@ describe("uploading a local file straight to Galaxy", () => {
       "x-api-key": apiKey,
       "tus-resumable": "1.0.0",
       "upload-length": "12",
-      "upload-metadata": `filename ${Buffer.from("counts.tsv").toString("base64")}`,
+      "upload-metadata": `filename ${Buffer.from("counts.tsv").toString("base64")},filetype ${Buffer.from("application/octet-stream").toString("base64")}`,
     });
 
     const finish = await call("finish_file_upload", {

@@ -19,6 +19,7 @@ import {
 /** Galaxy's own web client uploads in chunks of this size. */
 const UPLOAD_CHUNK_BYTES = 10 * 1024 * 1024;
 const TUS = { "Tus-Resumable": "1.0.0" };
+const OCTET_STREAM = Buffer.from("application/octet-stream").toString("base64");
 const session = /^[A-Za-z0-9+._-]{8,200}$/;
 const historyId = z
   .string()
@@ -138,7 +139,9 @@ async function startFileUpload(
         ...TUS,
         "x-api-key": connection.apiKey,
         "Upload-Length": String(args.size),
-        "Upload-Metadata": `filename ${Buffer.from(args.fileName).toString("base64")}`,
+        // Galaxy's own upload server (tuspyserver) answers a status check only for an upload
+        // that names its type.
+        "Upload-Metadata": `filename ${Buffer.from(args.fileName).toString("base64")},filetype ${OCTET_STREAM}`,
       },
     });
   } catch {
