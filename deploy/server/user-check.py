@@ -8,7 +8,7 @@ local file, runs a tool on it and waits for the result. A failed step is tried a
 minutes later, before it is reported.
 
 Usage:
-  user-check.py connect NAME URL STATE_DIR   sign in through a browser; URL ends in /mcp
+  user-check.py connect NAME URL STATE_DIR   sign in with a browser anywhere; URL ends in /mcp
   user-check.py run STATE_DIR                check every connection; Slack on a change
 
 A connection lasts 30 days, as for every user (the service's grant and Galaxy's sign-in both end
@@ -17,8 +17,8 @@ then), so `run` warns three days before and reports when it has to be connected 
 
 import base64
 import hashlib
-import http.server
 import json
+import math
 import os
 import secrets
 import subprocess
@@ -27,10 +27,11 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-import webbrowser
 from pathlib import Path
 
 CLIENT_ID = "galaxy-user-check"
+# Nothing listens here: the operator copies the address the browser ends on.
+REDIRECT_URI = "http://127.0.0.1/callback"
 CONNECTION_DAYS = 30
 WARN_DAYS = 3
 RETRY_SECONDS = 300
@@ -77,9 +78,10 @@ def token_request(resource, fields):
         {"Content-Type": "application/x-www-form-urlencoded"},
     )
     if status != 200:
-        raise CheckFailed(
-            f"the token endpoint answered {status}: {json.loads(body).get('error', '')}"
-        )
+        error = json.loads(body).get("error", "")
+        if error == "invalid_grant":
+            raise CheckFailed("the connection has ended; connect it again")
+        raise CheckFailed(f"the token endpoint answered {status}: {error}")
     return json.loads(body)
 
 
@@ -102,68 +104,46 @@ def save(path, connection):
 
 
 def connect(name, resource, state_dir):
-    """Signs in through the browser with the code flow and PKCE, and keeps the refresh token."""
+    """Signs in with the code flow and PKCE, and keeps the refresh token."""
     verifier = secrets.token_urlsafe(48)
     challenge = (
         base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     )
     state = secrets.token_urlsafe(16)
-    received = {}
-
-    class Callback(http.server.BaseHTTPRequestHandler):
-        def do_GET(self):
-            query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query))
-            if query.get("state") == state:
-                received.update(query)
-            self.send_response(200)
-            self.send_header("Content-Type", "text/plain; charset=utf-8")
-            self.end_headers()
-            self.wfile.write(
-                b"Connected. You can close this tab.\n"
-                if "code" in received
-                else b"Not connected.\n"
-            )
-
-        def log_message(self, *args):
-            pass
-
-    server = http.server.HTTPServer(("127.0.0.1", 0), Callback)
-    redirect_uri = f"http://127.0.0.1:{server.server_port}/callback"
-    url = (
-        endpoints(resource)["authorization_endpoint"]
-        + "?"
-        + urllib.parse.urlencode(
-            {
-                "client_id": CLIENT_ID,
-                "response_type": "code",
-                "redirect_uri": redirect_uri,
-                "scope": "galaxy:full offline_access",
-                "resource": resource,
-                "code_challenge": challenge,
-                "code_challenge_method": "S256",
-                "state": state,
-                "prompt": "consent",
-            }
-        )
+    query = urllib.parse.urlencode(
+        {
+            "client_id": CLIENT_ID,
+            "response_type": "code",
+            "redirect_uri": REDIRECT_URI,
+            "scope": "galaxy:full offline_access",
+            "resource": resource,
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+            "state": state,
+            "prompt": "consent",
+        }
     )
-    print(f"Sign in in the browser. If it does not open, go to:\n{url}")
-    webbrowser.open(url)
-    while "code" not in received and "error" not in received:
-        server.handle_request()
-    if "error" in received:
-        sys.exit(f"Not connected: {received['error']}")
+    print(
+        f"Open this address in a browser and connect:\n{endpoints(resource)['authorization_endpoint']}?{query}"
+    )
+    print(
+        "The browser ends on a 127.0.0.1 page that does not load. Paste its address here at once:"
+    )
+    answer = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(input().strip()).query))
+    if answer.get("state") != state or "code" not in answer:
+        sys.exit(f"Not connected: {answer.get('error', 'not the address of this sign-in')}")
     tokens = token_request(
         resource,
         {
             "grant_type": "authorization_code",
-            "code": received["code"],
-            "redirect_uri": redirect_uri,
+            "code": answer["code"],
+            "redirect_uri": REDIRECT_URI,
             "code_verifier": verifier,
         },
     )
-    state_dir.mkdir(parents=True, exist_ok=True)
+    path = state_dir / f"{name}.json"
     save(
-        state_dir / f"{name}.json",
+        path,
         {
             "name": name,
             "resource": resource,
@@ -171,7 +151,7 @@ def connect(name, resource, state_dir):
             "connected_at": int(time.time()),
         },
     )
-    print(f"Saved {state_dir / (name + '.json')}.")
+    print(f"Saved {path}.")
 
 
 class Session:
@@ -276,7 +256,7 @@ def check(path):
         session = Session(path, connection)
         sites = session.call("get_galaxy_connections", {})["connections"]
         if len(sites) != 1:
-            raise CheckFailed(f"{len(sites)} Galaxy sites connected; connect exactly one")
+            raise CheckFailed(f"{len(sites)} Galaxy sites; connect it again with exactly one")
         instance = sites[0]["instance"]
 
         step = "history"
@@ -326,7 +306,8 @@ def check(path):
         wait_run(session, instance, run["data"]["toolRequestId"])
     except CheckFailed as error:
         return f"{step}: {error}"
-    except (OSError, ValueError, KeyError, IndexError, TypeError) as error:
+    except Exception as error:
+        # Such as a reply cut off midway. The other connections are still checked.
         return f"{step}: {type(error).__name__}: {error}"
     return None
 
@@ -345,7 +326,8 @@ def status(path, now):
     if failure:
         return "failed", failure
     if days >= CONNECTION_DAYS - WARN_DAYS:
-        return "expiring", f"expires in {CONNECTION_DAYS - days:.0f} days; connect it again"
+        left = math.ceil(CONNECTION_DAYS - days)
+        return "expiring", f"expires within {left} days; connect it again"
     return "ok", "all steps work"
 
 
@@ -358,10 +340,14 @@ ALERTS = {
 
 
 def run(state_dir):
-    """Checks every connection and posts each one whose status changed since the last post."""
+    """Checks every connection and posts each one whose status changed since the last post.
+
+    Exits with an error when Slack refused a post, which the server monitor reports.
+    """
     delivered_path = state_dir / "delivered.json"
     delivered = json.loads(delivered_path.read_text()) if delivered_path.exists() else {}
     notify = Path(__file__).resolve().parent / "notify-slack.py"
+    refused = False
     for path in sorted(state_dir.glob("*.json")):
         if path == delivered_path:
             continue
@@ -379,6 +365,10 @@ def run(state_dir):
         if subprocess.run([sys.executable, str(notify), color, title, *fields]).returncode == 0:
             delivered[name] = level
             save(delivered_path, delivered)
+        else:
+            refused = True
+    if refused:
+        sys.exit("Slack refused a post.")
 
 
 def main():
