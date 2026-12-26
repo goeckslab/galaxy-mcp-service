@@ -15,6 +15,14 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+  # The Ansible version installed on the server.
+  - package-ecosystem: pip
+    directory: /deploy/server
+    schedule:
+      interval: weekly
+    groups:
+      ansible:
+        patterns: ["*"]
   - package-ecosystem: docker
     directory: /
     schedule:
