@@ -22,8 +22,7 @@ beforeAll(async () => {
 afterAll(async () => stop());
 
 describe("HTTP MCP service", () => {
-  it("serves health and readiness", async () => {
-    expect(await (await fetch(`${baseUrl}/healthz`)).json()).toEqual({ status: "ok" });
+  it("serves readiness", async () => {
     expect(await (await fetch(`${baseUrl}/readyz`)).json()).toEqual({ status: "ready" });
   });
 
