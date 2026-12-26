@@ -13,16 +13,17 @@ export type Context = KoaContextWithOIDC;
 export const pageCsp =
   "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 
-const browserCookie = "galaxy_sign_in";
+/** Over HTTPS, the prefix keeps other hosts of the same domain from setting it. */
+const browserCookie = (ctx: Context) => `${ctx.secure ? "__Host-" : ""}galaxy_sign_in`;
 
 /** The random value `markBrowser` left in this browser. */
-export const browserMark = (ctx: Context) => ctx.cookies.get(browserCookie, { signed: false });
+export const browserMark = (ctx: Context) => ctx.cookies.get(browserCookie(ctx), { signed: false });
 
 /** Marks this browser, so that a sign-in it starts can be finished only in it. */
 export function markBrowser(ctx: Context) {
   // Kept when there is one: a sign-in may be under way in another tab.
   const mark = browserMark(ctx) || newToken();
-  ctx.cookies.set(browserCookie, mark, {
+  ctx.cookies.set(browserCookie(ctx), mark, {
     httpOnly: true,
     // The provider sends the browser back from another site, by a top-level GET.
     sameSite: "lax",
