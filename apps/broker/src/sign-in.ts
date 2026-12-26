@@ -111,7 +111,8 @@ export function createSignIn(deps: {
      * authorization is held to its browser by the interaction cookie, below.
      */
     const start = async (state: string, pending: SignIn) => {
-      if ("manage" in pending && pending.browser !== browserMark(ctx)) {
+      const mark = browserMark(ctx);
+      if ("manage" in pending && (!mark || pending.browser !== mark)) {
         throw new ConnectionProblem(
           "This sign-in was started in another browser. To connect Galaxy here, ask your AI app " +
             "for a new link to manage your Galaxy connections.",
