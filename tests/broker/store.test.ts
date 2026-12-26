@@ -131,4 +131,63 @@ describe("Encrypted broker storage", () => {
       await store.close();
     }
   });
+
+  it("holds no database connection while a login provider answers, and keeps changes made meanwhile", async () => {
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    const refreshed: string[] = [];
+    const store = await createStore(databaseUrl, config.encryptionKey, async (instance, token) => {
+      refreshed.push(token);
+      await answered;
+      return {
+        accessToken: `${instance}-renewed`,
+        refreshToken: `${token}-next`,
+        expiresAt: Date.now() + 300_000,
+      };
+    });
+    const signedIn = (instance: string, expiresAt: number) => ({
+      instance,
+      baseUrl: config.instances[instance]!,
+      login: { accessToken: `${instance}-old`, refreshToken: `${instance}-refresh`, expiresAt },
+    });
+    const id = randomBytes(16).toString("hex");
+    try {
+      await store.saveCredential(
+        id,
+        {
+          accountId: `fixture-${id}`,
+          clientId: "client-a",
+          instance: "eu",
+          audience: resource,
+          connections: [signedIn("eu", Date.now()), signedIn("us", Date.now())],
+        },
+        Date.now() + 60000,
+      );
+      // More requests than the pool has connections, all waiting for the provider.
+      const waiting = Array.from({ length: 12 }, () => store.freshCredential(id));
+      await expect.poll(() => refreshed.length).toBe(2);
+      // Others are served, and the user can change a site.
+      await store.ready();
+      expect(
+        await store.updateConnections(`fixture-${id}`, id, [
+          { instance: "us", baseUrl: config.instances.us!, apiKey: keys.us },
+        ]),
+      ).toBe(true);
+      answer();
+      for (const credential of await Promise.all(waiting))
+        expect(credential?.connections).toMatchObject([
+          { instance: "eu", login: { accessToken: "eu-renewed" } },
+          { instance: "us", apiKey: keys.us },
+        ]);
+      expect(refreshed.sort()).toEqual(["eu-refresh", "us-refresh"]);
+      expect((await store.credential(id))?.connections).toMatchObject([
+        { instance: "eu", login: { refreshToken: "eu-refresh-next" } },
+        { instance: "us", apiKey: keys.us },
+      ]);
+    } finally {
+      answer();
+      await new store.adapter("AuthorizationCode").revokeByGrantId(id);
+      await store.close();
+    }
+  });
 });
