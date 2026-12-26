@@ -228,6 +228,24 @@ describe("Encrypted broker storage", () => {
     }
   });
 
+  it("saves a sign-in that is being renewed before it closes", async () => {
+    const { store, id, answer, refreshed } = await refreshingStore(renewed);
+    const waiting = store.freshCredential(id);
+    await expect.poll(() => refreshed.length).toBe(1);
+    const closed = store.close();
+    answer();
+    await Promise.all([waiting, closed]);
+    const reopened = await createStore(databaseUrl, config.encryptionKey);
+    try {
+      expect((await reopened.credential(id))?.connections[0]).toMatchObject({
+        login: { refreshToken: "eu-refresh-next" },
+      });
+    } finally {
+      await new reopened.adapter("AuthorizationCode").revokeByGrantId(id);
+      await reopened.close();
+    }
+  });
+
   it("holds no database connection while a login provider answers, and keeps changes made meanwhile", async () => {
     let answer!: () => void;
     const answered = new Promise<void>((resolve) => (answer = resolve));

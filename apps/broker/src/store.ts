@@ -479,7 +479,11 @@ export async function createStore(
       await pool.query("DELETE FROM galaxy_broker_credentials WHERE expires_at<=$1", [Date.now()]);
       await pool.query("DELETE FROM galaxy_broker_limits WHERE expires_at<=$1", [Date.now()]);
     },
-    close: () => pool.end(),
+    async close() {
+      // A sign-in being renewed is saved first: the provider no longer takes its old token.
+      await Promise.allSettled(refreshing.values());
+      await pool.end();
+    },
     ready: () => pool.query("SELECT 1"),
   };
 }
