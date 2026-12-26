@@ -34,6 +34,9 @@ export interface Usage {
 const GRACE_MS = 5 * 60 * 1000;
 const STALE_LOCK_MS = 60 * 1000;
 
+/** The scheduled user check (deploy/server/user-check.py) is not a person using the service. */
+const USER_CHECK_CLIENT = "galaxy-user-check";
+
 const dayOf = (time: Date) => time.toISOString().slice(0, 10);
 const monthOf = (time: Date) => time.toISOString().slice(0, 7);
 const unique = (text: string) => new Set(text.split("\n").filter(Boolean));
@@ -121,6 +124,7 @@ export function createUsage(dir: string, key: Buffer, clock: () => Date = () => 
   timer.unref();
   return {
     record(call) {
+      if (call.client === USER_CHECK_CLIENT) return;
       // Counting never stands in the way of a tool call.
       try {
         record(call);
