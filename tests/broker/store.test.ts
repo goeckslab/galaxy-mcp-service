@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 
 import { describe, expect, it } from "vitest";
 
+import type { LoginTokens } from "../../apps/broker/src/galaxy-login.js";
 import { createStore } from "../../apps/broker/src/store.js";
 import { config, database, databaseUrl, keys, resource, useBroker } from "./harness.js";
 
@@ -128,6 +129,173 @@ describe("Encrypted broker storage", () => {
       await adapter.revokeByGrantId(id);
       expect(await store.credential(id)).toBeUndefined();
     } finally {
+      await store.close();
+    }
+  });
+
+  const signedIn = (instance: string, expiresAt: number) => ({
+    instance,
+    baseUrl: config.instances[instance]!,
+    login: { accessToken: `${instance}-old`, refreshToken: `${instance}-refresh`, expiresAt },
+  });
+  /** A store whose login provider answers only when told to, with a grant due for a refresh. */
+  const refreshingStore = async (reply: (instance: string, token: string) => LoginTokens) => {
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    const refreshed: string[] = [];
+    const store = await createStore(databaseUrl, config.encryptionKey, async (instance, token) => {
+      refreshed.push(token);
+      await answered;
+      return reply(instance, token);
+    });
+    const id = randomBytes(16).toString("hex");
+    await store.saveCredential(
+      id,
+      {
+        accountId: `fixture-${id}`,
+        clientId: "client-a",
+        instance: "eu",
+        audience: resource,
+        connections: [
+          signedIn("eu", Date.now()),
+          { instance: "us", baseUrl: config.instances.us!, apiKey: keys.us },
+        ],
+      },
+      Date.now() + 60000,
+    );
+    return { store, id, answer, refreshed };
+  };
+  const renewed = (instance: string, token: string) => ({
+    accessToken: `${instance}-renewed`,
+    refreshToken: `${token}-next`,
+    expiresAt: Date.now() + 300_000,
+  });
+
+  it("answers with the connection as it is when the login provider fails", async () => {
+    const { store, id, answer, refreshed } = await refreshingStore(() => {
+      throw new Error("fixture provider failure");
+    });
+    try {
+      const waiting = store.freshCredential(id);
+      await expect.poll(() => refreshed.length).toBe(1);
+      expect(await store.removeConnection(`fixture-${id}`, id, "us")).toBe(true);
+      answer();
+      expect((await waiting)?.connections.map((value) => value.instance)).toEqual(["eu"]);
+    } finally {
+      answer();
+      await new store.adapter("AuthorizationCode").revokeByGrantId(id);
+      await store.close();
+    }
+  });
+
+  it("keeps a renewed sign-in when the database connection breaks during the save", async () => {
+    const { store, id, answer, refreshed } = await refreshingStore(renewed);
+    const locker = await database.connect();
+    try {
+      const waiting = store.freshCredential(id);
+      await expect.poll(() => refreshed.length).toBe(1);
+      // The save waits for this lock, and its connection is ended there.
+      await locker.query("BEGIN");
+      await locker.query("SELECT 1 FROM galaxy_broker_credentials WHERE account_id=$1 FOR UPDATE", [
+        `fixture-${id}`,
+      ]);
+      answer();
+      const { pid } = (await locker.query<{ pid: number }>("SELECT pg_backend_pid() AS pid"))
+        .rows[0]!;
+      const blocked = async () =>
+        (
+          await database.query<{ pid: number }>(
+            "SELECT pid FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))",
+            [pid],
+          )
+        ).rows[0]?.pid;
+      await expect.poll(blocked).toBeTruthy();
+      await database.query("SELECT pg_terminate_backend($1)", [await blocked()]);
+      await locker.query("COMMIT");
+      expect((await waiting)?.connections[0]).toMatchObject({
+        login: { accessToken: "eu-renewed" },
+      });
+      expect((await store.credential(id))?.connections[0]).toMatchObject({
+        login: { refreshToken: "eu-refresh-next" },
+      });
+      expect(refreshed).toEqual(["eu-refresh"]);
+    } finally {
+      answer();
+      await locker.query("ROLLBACK");
+      locker.release();
+      await new store.adapter("AuthorizationCode").revokeByGrantId(id);
+      await store.close();
+    }
+  });
+
+  it("saves a sign-in that is being renewed before it closes", async () => {
+    const { store, id, answer, refreshed } = await refreshingStore(renewed);
+    const waiting = store.freshCredential(id);
+    await expect.poll(() => refreshed.length).toBe(1);
+    const closed = store.close();
+    answer();
+    await Promise.all([waiting, closed]);
+    const reopened = await createStore(databaseUrl, config.encryptionKey);
+    try {
+      expect((await reopened.credential(id))?.connections[0]).toMatchObject({
+        login: { refreshToken: "eu-refresh-next" },
+      });
+    } finally {
+      await new reopened.adapter("AuthorizationCode").revokeByGrantId(id);
+      await reopened.close();
+    }
+  });
+
+  it("holds no database connection while a login provider answers, and keeps changes made meanwhile", async () => {
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    const refreshed: string[] = [];
+    const store = await createStore(databaseUrl, config.encryptionKey, async (instance, token) => {
+      refreshed.push(token);
+      await answered;
+      return {
+        accessToken: `${instance}-renewed`,
+        refreshToken: `${token}-next`,
+        expiresAt: Date.now() + 300_000,
+      };
+    });
+    const id = randomBytes(16).toString("hex");
+    try {
+      await store.saveCredential(
+        id,
+        {
+          accountId: `fixture-${id}`,
+          clientId: "client-a",
+          instance: "eu",
+          audience: resource,
+          connections: [signedIn("eu", Date.now()), signedIn("us", Date.now())],
+        },
+        Date.now() + 60000,
+      );
+      // More requests than the pool has connections, all waiting for the provider.
+      const waiting = Array.from({ length: 12 }, () => store.freshCredential(id));
+      await expect.poll(() => refreshed.length).toBe(2);
+      // Others are served, and the user can change a site.
+      await store.ready();
+      expect(
+        await store.updateConnections(`fixture-${id}`, id, [
+          { instance: "us", baseUrl: config.instances.us!, apiKey: keys.us },
+        ]),
+      ).toBe(true);
+      answer();
+      for (const credential of await Promise.all(waiting))
+        expect(credential?.connections).toMatchObject([
+          { instance: "eu", login: { accessToken: "eu-renewed" } },
+          { instance: "us", apiKey: keys.us },
+        ]);
+      expect(refreshed.sort()).toEqual(["eu-refresh", "us-refresh"]);
+      expect((await store.credential(id))?.connections).toMatchObject([
+        { instance: "eu", login: { refreshToken: "eu-refresh-next" } },
+        { instance: "us", apiKey: keys.us },
+      ]);
+    } finally {
+      answer();
+      await new store.adapter("AuthorizationCode").revokeByGrantId(id);
       await store.close();
     }
   });

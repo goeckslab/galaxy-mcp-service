@@ -110,7 +110,8 @@ export async function createStore(
   if ([encryption, ...previous, lookup].some((key) => key.length !== 32))
     throw new BrokerError("Broker encryption key must contain 32 bytes.");
   const pool = new pg.Pool({ connectionString, max: 10, connectionTimeoutMillis: 5000 });
-  pool.on("error", (error) => logFault("database connection", error));
+  const connectionLost = (error: Error) => logFault("database connection", error);
+  pool.on("error", connectionLost);
   try {
     await pool.query(`
     CREATE TABLE IF NOT EXISTS galaxy_broker_models (
@@ -163,6 +164,8 @@ export async function createStore(
   }
   async function transaction<T>(work: (db: pg.PoolClient) => Promise<T>): Promise<T> {
     const db = await pool.connect();
+    // The pool listens only to idle connections; an error nobody listens to ends the process.
+    db.on("error", connectionLost);
     try {
       await db.query("BEGIN");
       const result = await work(db);
@@ -172,6 +175,7 @@ export async function createStore(
       await db.query("ROLLBACK");
       throw error;
     } finally {
+      db.off("error", connectionLost);
       db.release();
     }
   }
@@ -300,39 +304,68 @@ export async function createStore(
       [next.instance, encrypt({ connections }, binding(grant, next)), grant],
     );
   };
+  /** An unexpired credential row, read without locking it. */
+  const findRow = async (grant: string) =>
+    (
+      await pool.query<CredentialRow>(
+        "SELECT * FROM galaxy_broker_credentials WHERE grant_id=$1 AND expires_at>$2",
+        [grant, Date.now()],
+      )
+    ).rows[0];
+  const refreshing = new Map<string, Promise<Connection[] | undefined>>();
   /**
-   * Refreshes the sign-ins of a grant that are about to expire. The row lock makes concurrent
-   * requests wait for one refresh: the provider accepts each refresh token only once.
+   * Refreshes the sign-ins of a grant that are about to expire. Concurrent requests share one
+   * refresh: the provider accepts each refresh token only once.
    */
-  function refreshLogins(grant: string): Promise<Connection[] | undefined> {
-    return transaction(async (db) => {
-      const row = await lockRow(db, grant);
-      if (!row) return undefined;
-      const { value, connections } = readRow(row);
-      let changed = false;
-      for (const [index, connection] of connections.entries()) {
-        if (!refresh || !needsRefresh(connection) || !("login" in connection)) continue;
+  function refreshLogins(grant: string) {
+    let pending = refreshing.get(grant);
+    if (!pending) {
+      pending = refreshOnce(grant).finally(() => refreshing.delete(grant));
+      refreshing.set(grant, pending);
+    }
+    return pending;
+  }
+  async function refreshOnce(grant: string): Promise<Connection[] | undefined> {
+    // Read again: a refresh may have ended since the caller read the credential.
+    const row = await findRow(grant);
+    if (!row) return undefined;
+    const { connections } = readRow(row);
+    /** The new state of each sign-in, by the refresh token it used. */
+    const renewed = new Map<string, LoginTokens & { expired?: boolean }>();
+    // No database connection is held here: a provider that does not answer would use up the pool.
+    await Promise.all(
+      connections.map(async (connection) => {
+        if (!refresh || !needsRefresh(connection) || !("login" in connection)) return;
+        const { instance, login } = connection;
         try {
-          connections[index] = {
-            ...connection,
-            login: await refresh(connection.instance, connection.login.refreshToken),
-          };
-          changed = true;
+          renewed.set(login.refreshToken, await refresh(instance, login.refreshToken));
         } catch (error) {
           // A temporary failure keeps the current token; the next request tries again.
-          if (error instanceof LoginExpired) {
-            connections[index] = { ...connection, login: { ...connection.login, expired: true } };
-            changed = true;
-          }
+          if (error instanceof LoginExpired)
+            renewed.set(login.refreshToken, { ...login, expired: true });
         }
-      }
-      if (changed)
-        await db.query("UPDATE galaxy_broker_credentials SET payload=$1 WHERE grant_id=$2", [
-          encrypt({ connections }, binding(grant, value)),
-          grant,
-        ]);
-      return connections;
-    });
+      }),
+    );
+    if (!renewed.size) {
+      // Read again: the user may have changed or ended the connection while the provider was asked.
+      const latest = await findRow(grant);
+      return latest && readRow(latest).connections;
+    }
+    const save = () =>
+      transaction(async (db) => {
+        const latest = await lockRow(db, grant);
+        if (!latest) return undefined;
+        const { value, connections: current } = readRow(latest);
+        // A site changed on the management page in the meantime stays as it was changed.
+        const next = current.map((connection) => {
+          const login = "login" in connection && renewed.get(connection.login.refreshToken);
+          return login ? { ...connection, login } : connection;
+        });
+        await writeConnections(db, grant, value, next);
+        return next;
+      });
+    // The provider no longer takes the old tokens: losing the new ones would end the sign-ins.
+    return save().catch(save);
   }
   return {
     adapter: PostgresAdapter as AdapterConstructor,
@@ -355,11 +388,7 @@ export async function createStore(
     },
     async credential(grantId: string): Promise<Credential | undefined> {
       const grant = hash(`grant:${grantId}`);
-      const result = await pool.query<CredentialRow>(
-        "SELECT * FROM galaxy_broker_credentials WHERE grant_id=$1 AND expires_at>$2",
-        [grant, Date.now()],
-      );
-      const row = result.rows[0];
+      const row = await findRow(grant);
       if (!row) return undefined;
       const { value, connections } = readRow(row);
       return { ...value, connections };
@@ -454,7 +483,11 @@ export async function createStore(
       await pool.query("DELETE FROM galaxy_broker_credentials WHERE expires_at<=$1", [Date.now()]);
       await pool.query("DELETE FROM galaxy_broker_limits WHERE expires_at<=$1", [Date.now()]);
     },
-    close: () => pool.end(),
+    async close() {
+      // A sign-in being renewed is saved first: the provider no longer takes its old token.
+      await Promise.allSettled(refreshing.values());
+      await pool.end();
+    },
     ready: () => pool.query("SELECT 1"),
   };
 }

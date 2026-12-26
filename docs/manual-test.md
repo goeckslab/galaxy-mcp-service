@@ -48,7 +48,7 @@ Hosted AI clients such as claude.ai and ChatGPT cannot reach your computer. Add 
 To bring one up:
 
 1. Create a Lightsail instance: Ubuntu 24.04, 2 GB. As its launch script, add your SSH public key to `/home/ubuntu/.ssh/authorized_keys` and run `apt-get install -y docker.io docker-compose-v2` and `usermod -aG docker ubuntu`. Allow HTTPS (443) in its firewall.
-2. Its hostname is its IP with dashes plus `.sslip.io`, for example `3-149-250-122.sslip.io`, so Caddy gets a certificate without a DNS change.
+2. Its hostname is its IP with dashes plus `.sslip.io`, for example `203-0-113-10.sslip.io`, so Caddy gets a certificate without a DNS change.
 3. Copy the code, write new settings and start it:
 
    ```sh
@@ -67,5 +67,6 @@ Sign-in through a login provider works only in production, which the provider's 
 
 1. Run [Verify](operations.md#4-verify).
 2. On usegalaxy.org, connect by signing in: once with an account that has not linked its sign-in (the two linking steps), once with one that has.
+3. On the management page, add a site by signing in, but open the provider's address in a private window. Signing in there ends with "This sign-in was started in another browser" and changes nothing; finishing in the first window adds the site.
 
 Keep transcripts, account identifiers and screenshots out of public docs.

@@ -463,7 +463,7 @@ export const managementInfoPage = (helpUrl: string) =>
     cardStyle,
     "<h1>Manage Galaxy connections</h1><p>Ask your connected AI assistant to “manage my Galaxy " +
       "connections.” It will create a private five-minute link using the plugin's current " +
-      `authorization. Browser cookies are not used.</p><p><a href="${escapeHtml(helpUrl)}">Get help</a></p>`,
+      `authorization.</p><p><a href="${escapeHtml(helpUrl)}">Get help</a></p>`,
   );
 
 /** The landing page of a management link; continuing spends the link. */

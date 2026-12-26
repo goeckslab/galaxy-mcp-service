@@ -4,7 +4,7 @@ import { errors } from "oidc-provider";
 
 import { ConnectionProblem } from "./faults.js";
 import type { createGalaxyLogins, LoginTokens } from "./galaxy-login.js";
-import { readForm, showContinue, showProblem, type Context } from "./http.js";
+import { browserMark, readForm, showContinue, showProblem, type Context } from "./http.js";
 import { NotLinked, type ApiKeyChoice, type Sites } from "./sites.js";
 import { newToken, type Connection, type Records } from "./store.js";
 
@@ -13,9 +13,10 @@ export type Managed = { accountId: string; sourceGrant: string };
 
 /**
  * Sites still being signed in to, and what is already verified. A sign-in started on the consent
- * page of an authorization carries its `uid`; one started on the management page, `manage`.
+ * page of an authorization carries its `uid`; one started on the management page, `manage` and the
+ * mark of the `browser` that started it.
  */
-export type Progress = ({ uid: string } | { manage: Managed }) & {
+export type Progress = ({ uid: string } | { manage: Managed; browser: string }) & {
   apiKeys: ApiKeyChoice[];
   signedIn: { instance: string; baseUrl: string; login: LoginTokens }[];
   users: Record<string, string>;
@@ -45,7 +46,9 @@ export type SignIn = Progress &
   );
 
 const progressOf = (pending: SignIn): Progress => ({
-  ...("manage" in pending ? { manage: pending.manage } : { uid: pending.uid }),
+  ...("manage" in pending
+    ? { manage: pending.manage, browser: pending.browser }
+    : { uid: pending.uid }),
   apiKeys: pending.apiKeys,
   signedIn: pending.signedIn,
   users: pending.users,
@@ -101,8 +104,20 @@ export function createSignIn(deps: {
     let back: string | undefined;
     let manage: Managed | undefined;
     let retry: string | undefined;
-    /** Spends the one-time state, then remembers where a failure goes back to. */
+    /**
+     * Spends the one-time state, then remembers where a failure goes back to. A managed sign-in is
+     * saved without returning to its page, so it is refused here to any browser but its own:
+     * otherwise a person sent the provider's link would sign in to someone else's connection. An
+     * authorization is held to its browser by the interaction cookie, below.
+     */
     const start = async (state: string, pending: SignIn) => {
+      const mark = browserMark(ctx);
+      if ("manage" in pending && (!mark || pending.browser !== mark)) {
+        throw new ConnectionProblem(
+          "This sign-in was started in another browser. To connect Galaxy here, ask your AI app " +
+            "for a new link to manage your Galaxy connections.",
+        );
+      }
       await signIns.consume(state);
       if ("manage" in pending) manage = pending.manage;
       else back = `/interaction/${encodeURIComponent(pending.uid)}`;
@@ -144,7 +159,6 @@ export function createSignIn(deps: {
         users: { ...pending.users, [instance]: user },
       };
       if ("manage" in pending) {
-        // Management uses no cookie: the one-time state already ties this response to the change being made.
         if (progress.remaining.length) await next(ctx, progress);
         else
           await deps.applyChanges(ctx, pending.manage, [...progress.apiKeys, ...progress.signedIn]);
