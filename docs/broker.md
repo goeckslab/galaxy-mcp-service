@@ -104,7 +104,7 @@ Secrets:
 ### Rotate the encryption key
 
 1. If `BROKER_LOOKUP_KEY` is not set, set it to the current `BROKER_ENCRYPTION_KEY`. If it is set, from an earlier rotation, leave it.
-2. Set `BROKER_PREVIOUS_ENCRYPTION_KEYS` to the current key, `BROKER_ENCRYPTION_KEY` to a new key, and restart the broker.
+2. Add the current key to `BROKER_PREVIOUS_ENCRYPTION_KEYS`, set `BROKER_ENCRYPTION_KEY` to a new key, and restart the broker.
 3. After 30 days, remove the old key from `BROKER_PREVIOUS_ENCRYPTION_KEYS` and restart.
 
 Changing `BROKER_LOOKUP_KEY` ends every connection. If the current key may have leaked, replace all three keys at once instead.
