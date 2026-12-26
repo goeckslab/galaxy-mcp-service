@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 
 import { describe, expect, it } from "vitest";
 
+import type { LoginTokens } from "../../apps/broker/src/galaxy-login.js";
 import { createStore } from "../../apps/broker/src/store.js";
 import { config, database, databaseUrl, keys, resource, useBroker } from "./harness.js";
 
@@ -132,6 +133,55 @@ describe("Encrypted broker storage", () => {
     }
   });
 
+  const signedIn = (instance: string, expiresAt: number) => ({
+    instance,
+    baseUrl: config.instances[instance]!,
+    login: { accessToken: `${instance}-old`, refreshToken: `${instance}-refresh`, expiresAt },
+  });
+  /** A store whose login provider answers only when told to, with a grant due for a refresh. */
+  const refreshingStore = async (reply: (instance: string, token: string) => LoginTokens) => {
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    const refreshed: string[] = [];
+    const store = await createStore(databaseUrl, config.encryptionKey, async (instance, token) => {
+      refreshed.push(token);
+      await answered;
+      return reply(instance, token);
+    });
+    const id = randomBytes(16).toString("hex");
+    await store.saveCredential(
+      id,
+      {
+        accountId: `fixture-${id}`,
+        clientId: "client-a",
+        instance: "eu",
+        audience: resource,
+        connections: [
+          signedIn("eu", Date.now()),
+          { instance: "us", baseUrl: config.instances.us!, apiKey: keys.us },
+        ],
+      },
+      Date.now() + 60000,
+    );
+    return { store, id, answer, refreshed };
+  };
+  it("answers with the connection as it is when the login provider fails", async () => {
+    const { store, id, answer, refreshed } = await refreshingStore(() => {
+      throw new Error("fixture provider failure");
+    });
+    try {
+      const waiting = store.freshCredential(id);
+      await expect.poll(() => refreshed.length).toBe(1);
+      expect(await store.removeConnection(`fixture-${id}`, id, "us")).toBe(true);
+      answer();
+      expect((await waiting)?.connections.map((value) => value.instance)).toEqual(["eu"]);
+    } finally {
+      answer();
+      await new store.adapter("AuthorizationCode").revokeByGrantId(id);
+      await store.close();
+    }
+  });
+
   it("holds no database connection while a login provider answers, and keeps changes made meanwhile", async () => {
     let answer!: () => void;
     const answered = new Promise<void>((resolve) => (answer = resolve));
@@ -144,11 +194,6 @@ describe("Encrypted broker storage", () => {
         refreshToken: `${token}-next`,
         expiresAt: Date.now() + 300_000,
       };
-    });
-    const signedIn = (instance: string, expiresAt: number) => ({
-      instance,
-      baseUrl: config.instances[instance]!,
-      login: { accessToken: `${instance}-old`, refreshToken: `${instance}-refresh`, expiresAt },
     });
     const id = randomBytes(16).toString("hex");
     try {

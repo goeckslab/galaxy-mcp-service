@@ -342,7 +342,11 @@ export async function createStore(
         }
       }),
     );
-    if (!renewed.size) return connections;
+    if (!renewed.size) {
+      // Read again: the user may have changed or ended the connection while the provider was asked.
+      const latest = await findRow(grant);
+      return latest && readRow(latest).connections;
+    }
     return transaction(async (db) => {
       const latest = await lockRow(db, grant);
       if (!latest) return undefined;
