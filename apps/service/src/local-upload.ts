@@ -140,7 +140,7 @@ async function startFileUpload(
         "x-api-key": connection.apiKey,
         "Upload-Length": String(args.size),
         // Galaxy's own upload server (tuspyserver) answers a status check only for an upload
-        // that names its type, as Galaxy's web client does.
+        // that names its type.
         "Upload-Metadata": `filename ${Buffer.from(args.fileName).toString("base64")},filetype ${OCTET_STREAM}`,
       },
     });
