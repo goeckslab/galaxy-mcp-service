@@ -16,7 +16,7 @@ updates:
       actions:
         patterns: ["*"]
   # The Ansible version installed on the server.
-  - package-ecosystem: pip
+  - package-ecosystem: uv
     directory: /deploy/server
     schedule:
       interval: weekly
