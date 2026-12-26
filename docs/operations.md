@@ -32,7 +32,7 @@ C="sudo docker compose --project-name galaxy-mcp --env-file data/lightsail.env -
 
 ## 2. Tag the release
 
-1. The commit is on `main`, reviewed, its [checks](../CONTRIBUTING.md#before-each-commit) pass, and it passed the [manual test](manual-test.md).
+1. The commit is the tip of a push to `main` (only that one gets a Check run), reviewed, its [checks](../CONTRIBUTING.md#before-each-commit) pass, and it passed the [manual test](manual-test.md).
 2. Name: `release-YYYYMMDD[letter]-NAME`, such as `release-20261213-run-status`. Never reuse a name, even after a failed release.
 3. Tag and push:
 
@@ -41,9 +41,9 @@ C="sudo docker compose --project-name galaxy-mcp --env-file data/lightsail.env -
    git push origin release-YYYYMMDD-NAME
    ```
 
-Once the [Check workflow](../.github/workflows/check.yml) has passed for that commit on `main`, the [release-image workflow](../.github/workflows/release-image.yml) builds and tests the image, publishes `ghcr.io/goeckslab/galaxy-mcp-service:<tag>` with a provenance attestation, and shows the commit and digest in its summary.
+The [release-image workflow](../.github/workflows/release-image.yml) builds and tests the image, publishes `ghcr.io/goeckslab/galaxy-mcp-service:<tag>` with a provenance attestation, and shows the commit and digest in its summary.
 
-- Fails before publishing: re-run the failed run.
+- Fails before publishing: re-run the failed run. It refuses a commit whose [Check run](../.github/workflows/check.yml) on `main` has not passed: wait for that run first.
 - Published but not attested: never release it; tag a new release.
 - Release tags never move. A repository ruleset on `refs/tags/release-*` limits creating, updating and deleting them to maintainers.
 
