@@ -10,4 +10,4 @@ EnvironmentFile=/etc/galaxy-mcp/slack.env
 ExecStart=/usr/bin/python3 -I /usr/local/lib/galaxy-mcp-monitor/user-check.py run /var/lib/galaxy-mcp-user-check
 StateDirectory=galaxy-mcp-user-check
 StateDirectoryMode=0700
-TimeoutStartSec=2h
+TimeoutStartSec=3h
