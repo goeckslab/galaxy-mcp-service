@@ -5,10 +5,13 @@ updates:
     schedule:
       interval: weekly
     groups:
+      # Their minor versions change replies and error codes, and they move together.
+      mcp:
+        patterns: ["@modelcontextprotocol/*"]
       npm:
         patterns: ["*"]
-        # Its minor versions change token rules; check that existing connections survive.
-        exclude-patterns: [oidc-provider, "@types/oidc-provider"]
+        # oidc-provider's minor versions change token rules; check that existing connections survive.
+        exclude-patterns: [oidc-provider, "@types/oidc-provider", "@modelcontextprotocol/*"]
         update-types: [minor, patch]
       eslint:
         patterns: [eslint, "@eslint/js"]
