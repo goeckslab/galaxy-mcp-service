@@ -110,7 +110,8 @@ export async function createStore(
   if ([encryption, ...previous, lookup].some((key) => key.length !== 32))
     throw new BrokerError("Broker encryption key must contain 32 bytes.");
   const pool = new pg.Pool({ connectionString, max: 10, connectionTimeoutMillis: 5000 });
-  pool.on("error", (error) => logFault("database connection", error));
+  const connectionLost = (error: Error) => logFault("database connection", error);
+  pool.on("error", connectionLost);
   try {
     await pool.query(`
     CREATE TABLE IF NOT EXISTS galaxy_broker_models (
@@ -163,6 +164,8 @@ export async function createStore(
   }
   async function transaction<T>(work: (db: pg.PoolClient) => Promise<T>): Promise<T> {
     const db = await pool.connect();
+    // The pool listens only to idle connections; an error nobody listens to ends the process.
+    db.on("error", connectionLost);
     try {
       await db.query("BEGIN");
       const result = await work(db);
@@ -172,6 +175,7 @@ export async function createStore(
       await db.query("ROLLBACK");
       throw error;
     } finally {
+      db.off("error", connectionLost);
       db.release();
     }
   }
