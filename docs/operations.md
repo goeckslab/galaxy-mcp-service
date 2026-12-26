@@ -41,7 +41,7 @@ C="sudo docker compose --project-name galaxy-mcp --env-file data/lightsail.env -
    git push origin release-YYYYMMDD-NAME
    ```
 
-The [release-image workflow](../.github/workflows/release-image.yml) builds and tests the image, publishes `ghcr.io/goeckslab/galaxy-mcp-service:<tag>` with a provenance attestation, and shows the commit and digest in its summary.
+Once the [Check workflow](../.github/workflows/check.yml) has passed for that commit on `main`, the [release-image workflow](../.github/workflows/release-image.yml) builds and tests the image, publishes `ghcr.io/goeckslab/galaxy-mcp-service:<tag>` with a provenance attestation, and shows the commit and digest in its summary.
 
 - Fails before publishing: re-run the failed run.
 - Published but not attested: never release it; tag a new release.

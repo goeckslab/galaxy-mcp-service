@@ -20,6 +20,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
+      actions: read
       contents: read
       packages: write
       id-token: write
@@ -49,6 +50,15 @@ jobs:
           format=$(cat deploy/CONFIG_FORMAT)
           [[ "$format" =~ ^[0-9]+$ ]] || { echo "deploy/CONFIG_FORMAT must be a number." >&2; exit 1; }
           echo "config-format=$format" >> "$GITHUB_OUTPUT"
+
+      # The image build does not run the broker, deploy and container tests; Check does.
+      - name: Check that the commit passed CI on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ steps.source.outputs.commit }}
+        run: |
+          passed=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow check.yml --commit "$COMMIT" --event push --status success --json databaseId --jq length)
+          [ "$passed" -gt 0 ] || { echo "Check has not passed for $COMMIT on main. When it has, re-run this workflow." >&2; exit 1; }
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
