@@ -5,12 +5,32 @@ import { errors, type KoaContextWithOIDC } from "oidc-provider";
 import { ConnectionProblem, logFault } from "./faults.js";
 import { LoginExpired } from "./galaxy-login.js";
 import { continuePage, problemPage } from "./pages.js";
+import { newToken } from "./store.js";
 
 export type Context = KoaContextWithOIDC;
 
 /** The broker's own pages: no scripts, styles inline, forms only back to the broker. */
 export const pageCsp =
   "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+
+const browserCookie = "galaxy_sign_in";
+
+/** The random value `markBrowser` left in this browser. */
+export const browserMark = (ctx: Context) => ctx.cookies.get(browserCookie, { signed: false });
+
+/** Marks this browser, so that a sign-in it starts can be finished only in it. */
+export function markBrowser(ctx: Context) {
+  // Kept when there is one: a sign-in may be under way in another tab.
+  const mark = browserMark(ctx) || newToken();
+  ctx.cookies.set(browserCookie, mark, {
+    httpOnly: true,
+    // The provider sends the browser back from another site, by a top-level GET.
+    sameSite: "lax",
+    secure: ctx.secure,
+    signed: false,
+  });
+  return mark;
+}
 
 /** A small urlencoded form with only the allowed fields, each sent once. */
 export async function readForm(req: IncomingMessage, allowed: ReadonlySet<string>) {

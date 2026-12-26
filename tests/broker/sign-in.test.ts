@@ -151,9 +151,11 @@ describe("Signing in through a site's login provider", () => {
   const connections = async (token: string) =>
     (await (await introspect(token)).json()) as Introspection;
 
-  /** Opens the management page's "Sign in again" or "Add a Galaxy site" form and saves it with sign-in. */
-  const signInFromManagement = async (token: string, button: string) => {
-    const browser = new Browser();
+  /**
+   * Opens the management page's "Sign in again" or "Add a Galaxy site" form and saves it with
+   * sign-in; returns the provider URL the browser is sent on to.
+   */
+  const leaveManagement = async (token: string, button: string, browser = new Browser()) => {
     const form = await (
       await managementPost(
         "action",
@@ -171,7 +173,11 @@ describe("Signing in through a site's login provider", () => {
       browser,
     );
     expect(leaving.status).toBe(200);
-    const returning = await providerReturn(onward(await leaving.text()), browser);
+    return { browser, form, target: onward(await leaving.text()) };
+  };
+  const signInFromManagement = async (token: string, button: string) => {
+    const { browser, form, target } = await leaveManagement(token, button);
+    const returning = await providerReturn(target, browser);
     return { browser, form, returning, finished: await browser.request(returning) };
   };
 
@@ -406,7 +412,7 @@ describe("Signing in through a site's login provider", () => {
     expect(text).toContain(`<a class="button" href="/interaction/`);
   });
 
-  it("adds a sign-in site to a key-only connection from the management page, with no cookie", async () => {
+  it("adds a sign-in site to a key-only connection from the management page", async () => {
     const plain = await tokens("us");
     const { browser, form, returning, finished } = await signInFromManagement(
       plain.access_token,
@@ -418,12 +424,43 @@ describe("Signing in through a site's login provider", () => {
     const page = await finished.text();
     expect(page).toContain("test updated.");
     expect(page).toContain('<span class="status">Signed in with Keycloak</span>');
-    expect(browser.cookies.size).toBe(0);
     const added = await connections(plain.access_token);
     expect(added.galaxy_connections.map((value) => value.instance)).toEqual(["test", "us"]);
     expect(added.galaxy_connections[0]!.access_token).toMatch(/^fixture-access-/);
     // The provider's response is single-use here too.
     expect((await browser.request(returning)).status).toBe(400);
+  });
+
+  it("finishes a sign-in from the management page only in the browser that started it", async () => {
+    const plain = await tokens("us");
+    const { browser, target } = await leaveManagement(plain.access_token, "Add a Galaxy site");
+    const sites = async () =>
+      (await connections(plain.access_token)).galaxy_connections.map((value) => value.instance);
+    /** What another browser gets: no change, and no way into this connection's management page. */
+    const refuses = async (other: Browser, url: string) => {
+      const refused = await other.request(url);
+      expect(refused.status).toBe(400);
+      const page = await refused.text();
+      expect(page).toContain("started in another browser");
+      expect(page).not.toContain("action_token");
+      expect(await sites()).toEqual(["us"]);
+    };
+
+    // Someone sent the provider link comes back from the provider's sign-in, the first step.
+    const opened = (await fetch(target, { redirect: "manual" })).headers.get("location")!;
+    await refuses(new Browser(), opened);
+    // Nor with a sign-in of their own under way, nor at the step that carries the code.
+    const other = await leaveManagement(
+      (await tokens("us", "client-b")).access_token,
+      "Add a Galaxy site",
+    );
+    const returning = await providerReturn(target, browser);
+    await refuses(other.browser, returning);
+
+    // The browser that started still finishes, also after starting again in a second tab.
+    await leaveManagement(plain.access_token, "Add a Galaxy site", browser);
+    expect(await (await browser.request(returning)).text()).toContain("test updated.");
+    expect(await sites()).toEqual(["test", "us"]);
   });
 
   it("keeps a connection manageable when its only site's sign-in ends", async () => {

@@ -4,7 +4,7 @@ import { errors, type Provider } from "oidc-provider";
 
 import { isClaudeMetadataUrl } from "./clients.js";
 import { ConnectionProblem } from "./faults.js";
-import { failureStatus, readForm, showProblem, type Context } from "./http.js";
+import { failureStatus, markBrowser, readForm, showProblem, type Context } from "./http.js";
 import {
   connectionsPage,
   editPage,
@@ -37,8 +37,8 @@ export type Action = Managed &
 
 /**
  * The connection-management pages. The service asks for a one-time management link with the
- * user's access token; every page after that carries its own one-time action tokens, so no browser
- * cookie is involved.
+ * user's access token; every page after that carries its own one-time action tokens, not a cookie.
+ * Only signing in to a site sets one, which holds the sign-in to this browser.
  */
 export function createManagement(deps: {
   provider: Provider;
@@ -348,6 +348,7 @@ export function createManagement(deps: {
       if (signIns.length)
         await deps.signInNext(ctx, {
           manage: managed,
+          browser: markBrowser(ctx),
           apiKeys,
           signedIn: [],
           users,
