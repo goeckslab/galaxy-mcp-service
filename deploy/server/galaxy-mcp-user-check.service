@@ -1,0 +1,13 @@
+[Unit]
+Description=Use the hosted service as a user would, with Slack alerts
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/galaxy-mcp/monitor.env
+EnvironmentFile=/etc/galaxy-mcp/slack.env
+ExecStart=/usr/bin/python3 -I /usr/local/lib/galaxy-mcp-monitor/user-check.py run /var/lib/galaxy-mcp-user-check
+StateDirectory=galaxy-mcp-user-check
+StateDirectoryMode=0700
+TimeoutStartSec=2h

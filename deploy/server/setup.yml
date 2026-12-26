@@ -1,4 +1,5 @@
-# Installs or updates what a release needs on the server: the deploy command and the monitor.
+# Installs or updates what a release needs on the server: the deploy command, the monitor and
+# the scheduled user check.
 # Run it from your machine, or as the operator on the server with -c local -i localhost,:
 #   ansible-playbook -i HOST, -e @VARS deploy/server/setup.yml
 # It never touches the containers, the settings or the Compose project, and it can run again.
@@ -83,7 +84,7 @@
         group: root
         mode: "0755"
         directory_mode: "0755"
-      loop: [monitor.sh, notify-slack.py]
+      loop: [monitor.sh, notify-slack.py, user-check.py]
 
     - name: Install the monitor's systemd units
       ansible.builtin.copy:
@@ -92,17 +93,22 @@
         owner: root
         group: root
         mode: "0644"
-      loop: [galaxy-mcp-monitor.service, galaxy-mcp-monitor.timer]
+      loop:
+        - galaxy-mcp-monitor.service
+        - galaxy-mcp-monitor.timer
+        - galaxy-mcp-user-check.service
+        - galaxy-mcp-user-check.timer
       notify: Reload systemd
 
     - name: Flush handlers
       ansible.builtin.meta: flush_handlers
 
-    - name: Start the monitor's timer
+    - name: Start the monitor's timers
       ansible.builtin.systemd_service:
-        name: galaxy-mcp-monitor.timer
+        name: "{{ item }}"
         enabled: true
         state: started
+      loop: [galaxy-mcp-monitor.timer, galaxy-mcp-user-check.timer]
       tags: [systemd]
 
   handlers:

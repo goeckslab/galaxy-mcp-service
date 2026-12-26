@@ -198,10 +198,25 @@ sudo systemctl daemon-reload && sudo userdel -r actions-runner
 
 ## Health alerts
 
-Both post to Slack when the state changes.
+All post to Slack when the state changes.
 
 - [Public health workflow](../.github/workflows/public-health.yml), every 15 minutes: `/readyz`, `/mcp`, `/.well-known/oauth-authorization-server`. Secrets `SLACK_WEBHOOK_URL` and `SLACK_MENTION_USER_ID` in the environment `alerts` (limited to `main`); variable `PUBLIC_HOST` optional.
 - Server monitor, a systemd timer every 15 minutes: red for a missing, stopped or unhealthy container or no Docker; amber for low disk or memory, a long or unfinished deploy, or no successful public health run for an hour.
+- [User check](../deploy/server/user-check.py), a systemd timer once a day: through `/mcp`, as a user, for each connection it holds: create or reuse a history, upload a local file, run `cat1` on it. Red when a step fails twice in a row; amber three days before a connection ends and once it has ended.
+
+### Connect the user check
+
+Use the test account on test.galaxyproject.org: one connection signed in with Galaxy SSO, one with its API key, each with only that site ticked. A connection lasts 30 days, so connect again when the check turns amber. From your machine:
+
+```sh
+python3 deploy/server/user-check.py connect sso https://mcp.galaxyproject.org/mcp ~/user-check
+python3 deploy/server/user-check.py connect key https://mcp.galaxyproject.org/mcp ~/user-check
+scp ~/user-check/*.json ubuntu@HOST:
+ssh ubuntu@HOST 'sudo install -D -m 600 -t /var/lib/galaxy-mcp-user-check sso.json key.json && rm sso.json key.json'
+rm -r ~/user-check
+```
+
+Run it once now with `sudo systemctl start galaxy-mcp-user-check` and read the result with `journalctl -u galaxy-mcp-user-check`.
 
 GitHub turns off scheduled workflows after 60 days without repository activity (the monitor turns amber). Turn it back on under **Actions → Public health**.
 
