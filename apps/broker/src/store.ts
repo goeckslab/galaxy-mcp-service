@@ -347,18 +347,21 @@ export async function createStore(
       const latest = await findRow(grant);
       return latest && readRow(latest).connections;
     }
-    return transaction(async (db) => {
-      const latest = await lockRow(db, grant);
-      if (!latest) return undefined;
-      const { value, connections: current } = readRow(latest);
-      // A site changed on the management page in the meantime stays as it was changed.
-      const next = current.map((connection) => {
-        const login = "login" in connection && renewed.get(connection.login.refreshToken);
-        return login ? { ...connection, login } : connection;
+    const save = () =>
+      transaction(async (db) => {
+        const latest = await lockRow(db, grant);
+        if (!latest) return undefined;
+        const { value, connections: current } = readRow(latest);
+        // A site changed on the management page in the meantime stays as it was changed.
+        const next = current.map((connection) => {
+          const login = "login" in connection && renewed.get(connection.login.refreshToken);
+          return login ? { ...connection, login } : connection;
+        });
+        await writeConnections(db, grant, value, next);
+        return next;
       });
-      await writeConnections(db, grant, value, next);
-      return next;
-    });
+    // The provider no longer takes the old tokens: losing the new ones would end the sign-ins.
+    return save().catch(save);
   }
   return {
     adapter: PostgresAdapter as AdapterConstructor,

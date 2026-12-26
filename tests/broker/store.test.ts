@@ -165,6 +165,12 @@ describe("Encrypted broker storage", () => {
     );
     return { store, id, answer, refreshed };
   };
+  const renewed = (instance: string, token: string) => ({
+    accessToken: `${instance}-renewed`,
+    refreshToken: `${token}-next`,
+    expiresAt: Date.now() + 300_000,
+  });
+
   it("answers with the connection as it is when the login provider fails", async () => {
     const { store, id, answer, refreshed } = await refreshingStore(() => {
       throw new Error("fixture provider failure");
@@ -177,6 +183,46 @@ describe("Encrypted broker storage", () => {
       expect((await waiting)?.connections.map((value) => value.instance)).toEqual(["eu"]);
     } finally {
       answer();
+      await new store.adapter("AuthorizationCode").revokeByGrantId(id);
+      await store.close();
+    }
+  });
+
+  it("keeps a renewed sign-in when the database connection breaks during the save", async () => {
+    const { store, id, answer, refreshed } = await refreshingStore(renewed);
+    const locker = await database.connect();
+    try {
+      const waiting = store.freshCredential(id);
+      await expect.poll(() => refreshed.length).toBe(1);
+      // The save waits for this lock, and its connection is ended there.
+      await locker.query("BEGIN");
+      await locker.query("SELECT 1 FROM galaxy_broker_credentials WHERE account_id=$1 FOR UPDATE", [
+        `fixture-${id}`,
+      ]);
+      answer();
+      const { pid } = (await locker.query<{ pid: number }>("SELECT pg_backend_pid() AS pid"))
+        .rows[0]!;
+      const blocked = async () =>
+        (
+          await database.query<{ pid: number }>(
+            "SELECT pid FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))",
+            [pid],
+          )
+        ).rows[0]?.pid;
+      await expect.poll(blocked).toBeTruthy();
+      await database.query("SELECT pg_terminate_backend($1)", [await blocked()]);
+      await locker.query("COMMIT");
+      expect((await waiting)?.connections[0]).toMatchObject({
+        login: { accessToken: "eu-renewed" },
+      });
+      expect((await store.credential(id))?.connections[0]).toMatchObject({
+        login: { refreshToken: "eu-refresh-next" },
+      });
+      expect(refreshed).toEqual(["eu-refresh"]);
+    } finally {
+      answer();
+      await locker.query("ROLLBACK");
+      locker.release();
       await new store.adapter("AuthorizationCode").revokeByGrantId(id);
       await store.close();
     }
