@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
+import { knownSites } from "../../apps/broker/src/sites.js";
+
 const lightsail = JSON.parse(
   readFileSync(new URL("../../deploy/lightsail.compose.json", import.meta.url), "utf8"),
 );
@@ -81,4 +83,16 @@ describe("AWS deployment boundary", () => {
     expect(proxyConfig).not.toContain("openai-apps-challenge");
     expect(proxyConfig).not.toContain("/review/");
   });
+});
+
+it("lists the same Galaxy sites in the site map, the authorization page and the home page", () => {
+  const file = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+  const sites = Object.values(
+    JSON.parse(file("deploy/galaxy-instances.json")) as Record<string, string>,
+  ).sort();
+  expect(Object.keys(knownSites).sort()).toEqual(sites);
+  const linked = [
+    ...file("apps/service/public/home.html").matchAll(/<a href="([^"]+)">[^<]+<span>/g),
+  ].map((link) => link[1]);
+  expect(linked.sort()).toEqual(sites);
 });

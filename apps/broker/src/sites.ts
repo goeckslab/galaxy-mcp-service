@@ -7,7 +7,7 @@ import type { createGalaxyLogins } from "./galaxy-login.js";
 export class NotLinked extends Error {}
 
 /** The name people know a site by, for the common public servers. */
-const knownSites: Record<string, string> = {
+export const knownSites: Record<string, string> = {
   "https://usegalaxy.org": "Galaxy US",
   "https://usegalaxy.eu": "Galaxy Europe",
   "https://usegalaxy.org.au": "Galaxy Australia",
