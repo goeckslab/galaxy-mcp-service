@@ -23,13 +23,14 @@ Use an account on test.galaxyproject.org. A connect form expires after ten minut
 
 | Area | Do | Expect |
 | --- | --- | --- |
-| Pages | Open `/`, `/support`, `/privacy`, `/terms`, `/favicon.png` | 200; images and styles show |
+| Pages | Open `/`, `/support`, `/privacy`, `/terms`, `/favicon.png` | 200; images and styles show; the setup steps on `/` name both ways to connect a site (sign in, API key) |
 | Connect | Submit a wrong key; a key with a space or an invisible character; a ticked site with no key; no site | 400 with a message saying which |
 | Connect | Submit the test account's key | The client gets a token; `get_galaxy_connections` lists the site |
 | Token | Refresh after ten minutes | New access token; the refresh token changes |
 | Tools | `get_user`, `get_histories`, `create_history` with a purpose | Results; listed histories carry no state; the history's annotation is the purpose |
 | Tools | `upload_file_from_url`, then `wait_for_datasets` without ids | It lists the upload while it runs, then reports nothing processing |
 | Tools | `run_tool` (`cat1` on the upload) with a purpose, then `wait_for_datasets` with the output's id and `"42"` | Done; `42` reported missing with the history-item-number hint |
+| Tools | `start_file_upload`, send the file to its `upload.url`, `finish_file_upload`, then `wait_for_datasets` | The file is a dataset in the history |
 | Management | `get_connection_management_link`, open it | The connection and its sites; Change, Add a Galaxy site, Remove site, Disconnect |
 | Management | Add a site with a wrong key | "API key not accepted"; "Back to the form" reopens the form |
 | Management | Open the same link again | "This link no longer works" at once |
@@ -68,5 +69,6 @@ Sign-in through a login provider works only in production, which the provider's 
 1. Run [Verify](operations.md#4-verify).
 2. On usegalaxy.org, connect by signing in: once with an account that has not linked its sign-in (the two linking steps), once with one that has.
 3. On the management page, add a site by signing in, but open the provider's address in a private window. Signing in there ends with "This sign-in was started in another browser" and changes nothing; finishing in the first window adds the site.
+4. With the signed-in connection, upload a local file and run a tool on it, as in the checks above. Signed-in connections reach Galaxy differently from API keys.
 
 Keep transcripts, account identifiers and screenshots out of public docs.

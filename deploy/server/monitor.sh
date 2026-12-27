@@ -2,8 +2,8 @@
 # Checks this server and posts to Slack when the alert level changes. Run as root by the systemd
 # timer galaxy-mcp-monitor.timer; settings come from /etc/galaxy-mcp/monitor.env and slack.env.
 #   red    a Compose service is missing, stopped or unhealthy, or Docker does not answer
-#   amber  low disk or memory, a deploy running too long or left unfinished, or
-#          no successful run of the public health workflow for too long
+#   amber  low disk or memory, a deploy running too long or left unfinished, a user check that
+#          did not finish, or no successful run of the public health workflow for too long
 #   ok     none of these
 # The level last delivered to Slack is in $STATE_DIRECTORY/delivered. It changes only after Slack
 # accepted the post, so a failed post is retried on the next run.
@@ -52,6 +52,8 @@ check() {
     age=$(( ($(date +%s) - $(date -d "$last" +%s)) / 60 ))
     [ "$age" -le "$MAX_PUBLIC_CHECK_MINUTES" ] || amber="$amber no public health check for $age min;"
   fi
+  # It reports what it finds itself; this is for when it crashed or could not post.
+  if systemctl is-failed --quiet galaxy-mcp-user-check.service; then amber="$amber the user check did not finish (journalctl -u galaxy-mcp-user-check);"; fi
   if [ -n "$deploy_age" ]; then amber="$amber a deploy has run for $deploy_age min;"
   elif [ -n "$unfinished" ]; then amber="$amber $unfinished;"; fi
 
