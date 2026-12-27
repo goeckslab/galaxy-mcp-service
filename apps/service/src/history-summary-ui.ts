@@ -64,8 +64,6 @@ const HTML = `<!doctype html>
     ul { display: grid; gap: 0; margin: 10px 0 0; padding: 0; border-top: 1px solid var(--line); list-style: none; }
     li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; padding: 7px 4px; border-bottom: 1px solid var(--line); background: transparent; }
     .summary { min-width: 0; }
-    .state { margin-top: 4px; color: var(--secondary); font-size: .76rem; }
-    .state[data-state="error"], .state[data-state="failed"] { color: var(--danger); }
     .meta { display: grid; flex: none; gap: 1px; overflow-wrap: anywhere; text-align: right; font-size: .72rem; line-height: 1.25; }
     li[data-view="content"] { justify-content: flex-start; }
     .kind { display: grid; flex: none; width: 32px; height: 32px; place-items: center; border-radius: 8px; background: var(--row); color: var(--secondary); font: 600 .6rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .02em; }
@@ -867,15 +865,10 @@ const HTML = `<!doctype html>
         const row = document.createElement("li");
         const summary = document.createElement("div");
         const name = document.createElement("h2");
-        const state = document.createElement("p");
         const meta = document.createElement("div");
         summary.className = "summary";
         name.textContent = string(value.name) || "Untitled history";
-        state.className = "state";
-        state.textContent = stateLabel(value.state);
-        state.dataset.state = string(value.state).toLowerCase();
         summary.append(name);
-        if (state.textContent) summary.append(state);
         meta.className = "meta";
         if (string(value.update_time)) {
           const updated = document.createElement("span");
