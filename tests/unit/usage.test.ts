@@ -32,6 +32,19 @@ function setup(start: string) {
 }
 
 describe("usage counts", () => {
+  it("leaves out the scheduled user check", () => {
+    const { usage, everything } = setup("2026-12-09T10:00:00Z");
+    const before = everything();
+    usage.record({
+      subject: "check-account",
+      client: "galaxy-user-check",
+      site: "test",
+      tool: "run_tool",
+      ok: true,
+    });
+    expect(everything()).toEqual(before);
+  });
+
   it("count calls without an account, and people only as numbers once a day or month is over", () => {
     const { clock, usage, lines, read, everything, call, dir } = setup("2026-12-09T10:00:00Z");
     call("alice");

@@ -130,6 +130,14 @@ const publicClients: ClientMetadata[] = [
     redirect_uris: ["https://chatgpt.com/connector_platform_oauth_redirect"],
     token_endpoint_auth_method: "none",
   },
+  // The scheduled user check (deploy/server/user-check.py), connected by an operator.
+  {
+    client_id: "galaxy-user-check",
+    client_name: "Scheduled user check",
+    application_type: "native",
+    redirect_uris: ["http://127.0.0.1/callback"],
+    token_endpoint_auth_method: "none",
+  },
 ];
 
 /** The operator's application clients plus the built-in ones; an explicit registration wins. */
