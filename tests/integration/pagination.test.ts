@@ -7,7 +7,6 @@ it("pages histories in groups of five and creates presentation metadata only on 
   const rows = Array.from({ length: 12 }, (_, i) => ({
     id: `h${i}`,
     name: `History ${i}`,
-    state: "ok",
   }));
   const offsets: number[] = [];
   let unbounded = false;

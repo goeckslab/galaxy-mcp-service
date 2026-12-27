@@ -176,7 +176,6 @@ const historySummaryOutput = z.object({
     z.object({
       id: z.string(),
       name: z.string(),
-      state: z.string(),
       update_time: z.string().optional(),
       count: z.number().int().min(0).optional(),
     }),
@@ -343,6 +342,7 @@ function instanceName(baseUrl: string): string {
   return new URL(baseUrl).host;
 }
 
+/** Galaxy leaves a history's state out of its list; get_history_details has it. */
 function historySummary(
   value: unknown,
 ): z.infer<typeof historySummaryOutput>["histories"][number] | undefined {
@@ -352,7 +352,6 @@ function historySummary(
   return {
     id: history.id,
     name: history.name,
-    state: typeof history.state === "string" ? history.state : "unknown",
     ...(typeof history.update_time === "string" && { update_time: history.update_time }),
     ...(typeof history.count === "number" &&
       Number.isInteger(history.count) &&

@@ -27,7 +27,7 @@ Use an account on test.galaxyproject.org. A connect form expires after ten minut
 | Connect | Submit a wrong key; a key with a space or an invisible character; a ticked site with no key; no site | 400 with a message saying which |
 | Connect | Submit the test account's key | The client gets a token; `get_galaxy_connections` lists the site |
 | Token | Refresh after ten minutes | New access token; the refresh token changes |
-| Tools | `get_user`, `get_histories`, `create_history` with a purpose | Results; the history's annotation is the purpose |
+| Tools | `get_user`, `get_histories`, `create_history` with a purpose | Results; listed histories carry no state; the history's annotation is the purpose |
 | Tools | `upload_file_from_url`, then `wait_for_datasets` without ids | It lists the upload while it runs, then reports nothing processing |
 | Tools | `run_tool` (`cat1` on the upload) with a purpose, then `wait_for_datasets` with the output's id and `"42"` | Done; `42` reported missing with the history-item-number hint |
 | Management | `get_connection_management_link`, open it | The connection and its sites; Change, Add a Galaxy site, Remove site, Disconnect |

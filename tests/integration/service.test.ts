@@ -707,12 +707,11 @@ describe("HTTP MCP service", () => {
             {
               id: "h1",
               name: "RNA-seq",
-              state: "ok",
               update_time: "2026-08-30T18:00:00Z",
               count: 4,
               ignored: "drop-me",
             },
-            { id: "h2", name: "QC", state: "running" },
+            { id: "h2", name: "QC" },
           ]);
         },
       },
@@ -732,8 +731,8 @@ describe("HTTP MCP service", () => {
         message: "2 histories returned.",
         pagination: { offset: 0, limit: 2, returned: 2, has_more: false },
         histories: [
-          { id: "h1", name: "RNA-seq", state: "ok", update_time: "2026-08-30T18:00:00Z", count: 4 },
-          { id: "h2", name: "QC", state: "running" },
+          { id: "h1", name: "RNA-seq", update_time: "2026-08-30T18:00:00Z", count: 4 },
+          { id: "h2", name: "QC" },
         ],
       });
       expect(configured.logs.join("\n")).not.toContain(apiKey);
