@@ -298,7 +298,7 @@ const items = (count: number, start = 0) =>
   }));
 const historyResult = {
   status: "connected",
-  histories: [{ id: "private-history", name: "RNA analysis", state: "ok" }],
+  histories: [{ id: "private-history", name: "RNA analysis" }],
 };
 const flush = async () => {
   await Promise.resolve();
@@ -369,7 +369,7 @@ describe("history result browser", () => {
   });
 
   it.each([false, true])(
-    "only displays known history and dataset states (standard host=%s)",
+    "only displays known dataset states (standard host=%s)",
     async (standardHost) => {
       const data = [undefined, null, "unknown", "ok", "error"].map((state, index) => ({
         ...items(1, index)[0],
@@ -377,7 +377,7 @@ describe("history result browser", () => {
         extension: "bam",
       }));
       const badges = (node: Element): Element[] => [
-        ...(["state", "status"].includes(node.className) ? [node] : []),
+        ...(node.className === "status" ? [node] : []),
         ...node.children.flatMap(badges),
       ];
       const ui = mount(undefined, {
@@ -394,17 +394,9 @@ describe("history result browser", () => {
             : { isError: true },
       });
       await flush();
-      for (const result of [
-        { status: "connected", histories: data },
-        { success: true, data },
-      ]) {
-        ui.notify(result);
-        expect(ui.node("histories").children).toHaveLength(5);
-        expect(badges(ui.node("histories")).map((node) => node.textContent)).toEqual([
-          "ok",
-          "error",
-        ]);
-      }
+      ui.notify({ success: true, data });
+      expect(ui.node("histories").children).toHaveLength(5);
+      expect(badges(ui.node("histories")).map((node) => node.textContent)).toEqual(["ok", "error"]);
       await ui.node("histories").children[3]!.children[0]!.click();
       await flush();
       expect(
@@ -637,7 +629,7 @@ describe("history result browser", () => {
       structuredContent: {
         ...historyResult,
         galaxy: us,
-        histories: [{ id: "old-us", name: "Stale US history", state: "ok" }],
+        histories: [{ id: "old-us", name: "Stale US history" }],
       },
     });
     await first;
