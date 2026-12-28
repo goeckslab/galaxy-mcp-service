@@ -309,7 +309,24 @@ function numericValue(value: unknown): number | undefined {
   return Number.isFinite(number) ? number : undefined;
 }
 
+/**
+ * A parameter's default as the tool request API takes it. Galaxy describes a tool with some
+ * defaults in other shapes: a multiple choice as a bare or comma-separated string, a column number
+ * as text, a single choice from a tree as a list.
+ */
 function placeholder(p: Param): unknown {
+  const value = bareDefault(p);
+  if (value === null || p.type === "data" || p.type === "data_collection") return value;
+  const column = (item: unknown) =>
+    p.type === "data_column" ? (numericValue(item) ?? item) : item;
+  if (p.multiple === true) {
+    const split = p.type === "data_column" && typeof value === "string" ? value.split(",") : value;
+    return (Array.isArray(split) ? split : [split]).map(column);
+  }
+  return column(p.type === "drill_down" && Array.isArray(value) ? value[0] : value);
+}
+
+function bareDefault(p: Param): unknown {
   const ptype = p.type;
   if (ptype === "data") {
     const ref = { src: "hda", id: "<dataset_id>" };

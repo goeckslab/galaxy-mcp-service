@@ -171,3 +171,42 @@ it.each([
   expect(answer.value.message).toContain("did not check the input names");
   expect(requests.includes("POST /api/jobs")).toBe(status === 500);
 });
+
+it("gives each default in the shape the tool request API takes", async () => {
+  const inputs = [
+    { name: "checks", type: "select", multiple: true, optional: true, value: "a" },
+    { name: "column", type: "data_column", value: "2" },
+    { name: "columns", type: "data_column", multiple: true, value: "1, 2" },
+    { name: "leaf", type: "drill_down", value: ["aba"] },
+    { name: "leaves", type: "drill_down", multiple: true, value: ["aba", "abb"] },
+    { name: "builds", type: "genomebuild", multiple: true, value: "?" },
+    { name: "none", type: "select", multiple: true, optional: true, value: null },
+    { name: "files", type: "data", multiple: true },
+  ];
+  const service = await startTestService({
+    galaxy: {
+      baseUrl: "https://galaxy.example.test",
+      apiKey: "key",
+      fetchImpl: async () => Response.json({ id: "example", inputs }),
+    },
+  });
+  try {
+    const { value } = await callTool(service.baseUrl, "get_tool_input_template", {
+      tool_id: "example",
+    });
+    expect(value.data).toMatchObject({
+      inputs_template: {
+        checks: ["a"],
+        column: 2,
+        columns: [1, 2],
+        leaf: "aba",
+        leaves: ["aba", "abb"],
+        builds: ["?"],
+        none: null,
+        files: [{ src: "hda", id: "<dataset_id>" }],
+      },
+    });
+  } finally {
+    await service.stop();
+  }
+});
