@@ -46,6 +46,21 @@ export function isAllowedMetadataClient(client: {
   );
 }
 
+/**
+ * The Gemini web app's callback: each custom app a user adds gets its own ID at the end, so this is
+ * registered with a * and matched by isGeminiCallback. Google's relay hands the code to whatever
+ * project the path names, so only this prefix is safe: Google Cloud project IDs cannot contain "_".
+ */
+export const geminiCallback =
+  "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-*";
+
+export function isGeminiCallback(value: string): boolean {
+  return (
+    value.startsWith(geminiCallback.slice(0, -1)) &&
+    /^[\w.-]{1,128}$/.test(value.slice(geminiCallback.length - 1))
+  );
+}
+
 // AI clients registered here, each with the callbacks it documents; there is no open dynamic
 // registration. The URL-shaped IDs are the clients' published metadata documents, registered here
 // with only their code flow: Claude Code omits OIDC's application_type and VS Code also declares
@@ -88,6 +103,14 @@ const publicClients: ClientMetadata[] = [
     client_name: "Gemini CLI",
     application_type: "native",
     redirect_uris: ["http://localhost/oauth/callback"],
+    token_endpoint_auth_method: "none",
+  },
+  // The Gemini web app reads no metadata document; its users enter this ID with no secret.
+  {
+    client_id: "galaxy-gemini",
+    client_name: "Gemini",
+    application_type: "web",
+    redirect_uris: [geminiCallback],
     token_endpoint_auth_method: "none",
   },
   {
