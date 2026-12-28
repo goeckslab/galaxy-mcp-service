@@ -45,7 +45,7 @@ flowchart LR
 - **`mcp`** ([`apps/service`](apps/service)) serves the MCP tools at `POST /mcp`, the interactive cards and the public pages. The tools and cards are [galaxyproject/galaxy-mcp](https://github.com/galaxyproject/galaxy-mcp)'s, used unmodified from [`vendor/`](vendor/README.md).
 - **`broker`** ([`apps/broker`](apps/broker)) is the OAuth server. It takes a Galaxy API key or a sign-in per site, checks it, and stores it encrypted in **`postgres`**. Clients get opaque tokens, never Galaxy credentials.
 - On each tool call, `mcp` asks the broker which sites and credentials the caller's token grants, then calls the chosen site. Step by step: [How a connection works](docs/broker.md#how-a-connection-works).
-- `run_tool` and `get_tool_input_template` are this service's own ([`run-tool.ts`](apps/service/src/run-tool.ts)): they use Galaxy's tool request API, which refuses an input the tool does not have. galaxy-mcp's run such a tool with that input's default.
+- `run_tool` is this service's own ([`run-tool.ts`](apps/service/src/run-tool.ts)): it uses Galaxy's tool request API, which refuses an input the tool does not have. galaxy-mcp's runs such a tool with that input's default.
 - Which of galaxy-mcp's tools are offered is the list in [`tools.ts`](apps/service/src/tools.ts); a new one upstream stays hidden until it is added there.
 
 ## Run locally
@@ -69,7 +69,7 @@ Checks before a commit: [CONTRIBUTING](CONTRIBUTING.md#before-each-commit). Chec
 | --- | --- |
 | Tools and cards | [galaxyproject/galaxy-mcp](https://github.com/galaxyproject/galaxy-mcp), then [`vendor/`](vendor/README.md) |
 | Which tools are offered, and their titles | [`tools.ts`](apps/service/src/tools.ts) |
-| Running tools and their input templates | [`run-tool.ts`](apps/service/src/run-tool.ts) |
+| Running tools | [`run-tool.ts`](apps/service/src/run-tool.ts) |
 | How the user's sites, the management link and the server's guidance reach galaxy-mcp | [`mcp.ts`](apps/service/src/mcp.ts) |
 | Home, support, privacy and terms pages | [`apps/service/public/`](apps/service/public), wrapped by [`public-pages.ts`](apps/service/src/public-pages.ts) |
 | HTTP routes, Host checks, health | [`app.ts`](apps/service/src/app.ts) |

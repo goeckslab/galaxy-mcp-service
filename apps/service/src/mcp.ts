@@ -23,12 +23,12 @@ import type { Usage } from "./usage.js";
  */
 
 const MANAGEMENT_TOOL = "get_connection_management_link";
-/** galaxy-mcp's versions of the two tools run-tool.ts registers. */
-const REPLACED = ["run_tool", "get_tool_input_template"];
+/** galaxy-mcp's version of the tool run-tool.ts registers. */
+const REPLACED = "run_tool";
 const galaxyTools = {
   apps: true,
   excludeTools: Object.keys(TOOL_TAGS).filter(
-    (name) => !Object.hasOwn(toolTitles, name) || REPLACED.includes(name),
+    (name) => !Object.hasOwn(toolTitles, name) || name === REPLACED,
   ),
 };
 // A tool a card needs, or a name galaxy-mcp no longer has, stops the service at startup.

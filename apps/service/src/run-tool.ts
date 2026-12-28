@@ -11,12 +11,13 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
 /**
- * run_tool and get_tool_input_template, in place of galaxy-mcp's own.
+ * run_tool, in place of galaxy-mcp's own.
  *
  * galaxy-mcp submits to Galaxy's legacy /api/tools, which drops an input it does not know and runs
- * with that parameter's default. These submit to /api/jobs in strict mode, where Galaxy refuses
- * such an input by name, and give a template in the nested shape that endpoint takes. The reply
- * has the fields galaxy-mcp's does: the jobs and the outputs to wait for.
+ * with that parameter's default. This submits to /api/jobs in strict mode, where Galaxy refuses
+ * such an input by name. That endpoint takes nested inputs only, so the flat keys of galaxy-mcp's
+ * get_tool_input_template are nested first. The reply has the fields galaxy-mcp's does: the jobs
+ * and the outputs to wait for.
  *
  * Where that endpoint is broken, runs go through the legacy one after all: always on the Galaxies in
  * legacySubmissionHosts, and elsewhere when Galaxy answers /api/jobs with a 500 of its own. The
@@ -96,7 +97,7 @@ const runInput = {
   inputs: z
     .record(z.string(), z.unknown())
     .describe(
-      "Nested tool inputs, shaped as get_tool_input_template gives them: data refs as {src:'hda',id}, batches as {__class__:'Batch',values:[...]}",
+      "Tool inputs, keyed as get_tool_input_template gives them ('section|param', 'repeat_0|param') or nested: data refs as {src:'hda',id}, batches as {__class__:'Batch',values:[...]}",
     ),
   tool_version: z.string().optional().describe("Optional explicit tool version"),
   purpose: z
@@ -110,6 +111,78 @@ const runInput = {
     ),
 };
 type RunInput = z.infer<z.ZodObject<typeof runInput>>;
+
+interface Param {
+  name?: string;
+  type?: string;
+  inputs?: Param[];
+  test_param?: Param;
+  cases?: { inputs?: Param[] }[];
+}
+
+/** What a section, a repeat or a conditional holds, in any of its cases. */
+const within = ({ inputs, test_param: test, cases }: Param): Param[] => [
+  ...(inputs ?? []),
+  ...(test ? [test] : []),
+  ...(cases ?? []).flatMap((one) => one.inputs ?? []),
+];
+
+/**
+ * {"section|param": 1, "repeat_0|param": 2} as {section: {param: 1}, repeat: [{param: 2}]}. A key
+ * the tool has no group for stays as it is, and so does one for a group also given whole: Galaxy
+ * refuses those by name.
+ */
+function nestInputs(params: Param[], inputs: Record<string, unknown>) {
+  const nested: Record<string, unknown> = {};
+  const groups = new Map<
+    string,
+    { repeat: boolean; params: Param[]; items: Map<number, Record<string, unknown>> }
+  >();
+  for (const [key, value] of Object.entries(inputs)) {
+    const [, head = "", rest = ""] = /^([^|]+)\|(.+)$/s.exec(key) ?? [];
+    const [, repeated, index] = /^(.+)_(\d+)$/s.exec(head) ?? [];
+    const named = (name: string | undefined, ...types: string[]) =>
+      params.filter((param) => param.name === name && types.includes(param.type ?? ""));
+    const plain = named(head, "section", "conditional");
+    const found = plain.length ? plain : named(repeated, "repeat");
+    const name = found[0]?.name;
+    if (name === undefined || Object.hasOwn(inputs, name)) {
+      nested[key] = value;
+      continue;
+    }
+    const group = groups.get(name) ?? {
+      repeat: !plain.length,
+      params: found.flatMap(within),
+      items: new Map(),
+    };
+    groups.set(name, group);
+    const at = group.repeat ? Number(index) : 0;
+    group.items.set(at, { ...group.items.get(at), [rest]: value });
+  }
+  for (const [name, { repeat, params: inner, items }] of groups) {
+    const filled = [...items]
+      .sort(([a], [b]) => a - b)
+      .map(([, item]): unknown => nestInputs(inner, item));
+    nested[name] = repeat ? filled : filled[0];
+  }
+  return nested;
+}
+
+/** The run with its inputs nested. Only flat keys need the tool's description. */
+async function withNestedInputs(args: RunInput, ctx: GalaxyContext): Promise<RunInput> {
+  if (!Object.keys(args.inputs).some((key) => key.includes("|"))) return args;
+  const tool = await ask<Param>(ctx.client.GET, "/api/tools/{tool_id}", {
+    params: {
+      path: { tool_id: args.tool_id },
+      query: {
+        io_details: true,
+        link_details: false,
+        ...(args.tool_version !== undefined && { tool_version: args.tool_version }),
+      },
+    },
+  });
+  return { ...args, inputs: nestInputs(tool.inputs ?? [], args.inputs) };
+}
 
 /** Batches as the legacy route takes them, {batch: true, values}, in place of the tool request API's {__class__: "Batch", values}. */
 function legacyInputs(value: unknown): unknown {
@@ -258,7 +331,7 @@ async function readRun(id: string, toolId: string, ctx: GalaxyContext): Promise<
 
 /** Runs the tool, then saves the purpose on its outputs. A purpose that fails never fails the run. */
 async function runTool(args: RunInput, ctx: GalaxyContext): Promise<ToolRun & { noted: number }> {
-  const run = await submit(args, ctx);
+  const run = await submit(await withNestedInputs(args, ctx), ctx);
   const datasetIds = run.outputs.map(({ id }) => id);
   let noted = 0;
   if (datasetIds.length)
@@ -292,189 +365,7 @@ const runToolOp: Operation<typeof runInput, ToolRun & { noted: number }> = {
   }),
 };
 
-// The template in the tool request API's nested shape: a section is an object, a conditional an
-// object holding its test parameter, a repeat an array, with each parameter's declared default.
-type Param = Record<string, unknown>;
-const MAX_OPTIONS = 25;
-const params = (value: unknown): Param[] =>
-  (Array.isArray(value) ? value : []).filter((p): p is Param => p != null && typeof p === "object");
-
-function optionValues(p: Param): unknown[] {
-  return (Array.isArray(p.options) ? p.options : [])
-    .slice(0, MAX_OPTIONS)
-    .map((o) => (Array.isArray(o) && o.length > 1 ? o[1] : o));
-}
-
-const optionsTruncated = (p: Param) => Array.isArray(p.options) && p.options.length > MAX_OPTIONS;
-
-function numericValue(value: unknown): number | undefined {
-  if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return undefined;
-  const number = Number(value);
-  return Number.isFinite(number) ? number : undefined;
-}
-
-/** Whether a flag is set; Galaxy gives those of a group tag parameter as the tool's XML has them, as text. */
-const isSet = (flag: unknown) => String(flag).toLowerCase() === "true";
-
-/**
- * A parameter's default as the tool request API takes it. Galaxy describes some defaults as its
- * form takes them instead: one choice of a multiple select without its list, column numbers as
- * text ("1,2"), and the single choice of a tree as a list.
- */
-function placeholder(p: Param): unknown {
-  const value = describedDefault(p);
-  if (value === null || p.type === "data" || p.type === "data_collection") return value;
-  const isColumn = p.type === "data_column";
-  const item = (one: unknown) => (isColumn ? (numericValue(one) ?? one) : one);
-  if (!isSet(p.multiple)) return item(Array.isArray(value) ? value[0] : value);
-  const values = isColumn && typeof value === "string" ? value.split(",") : value;
-  return (Array.isArray(values) ? values : [values]).map(item);
-}
-
-/** Types whose empty default means none; the tool request API refuses "" for them. */
-const typesWithoutEmptyValue = new Set<unknown>(["data_column", "color", "directory_uri"]);
-
-function describedDefault(p: Param): unknown {
-  const ptype = p.type;
-  if (ptype === "data") {
-    const ref = { src: "hda", id: "<dataset_id>" };
-    return p.multiple === true ? [ref] : ref;
-  }
-  if (ptype === "data_collection") return { src: "hdca", id: "<collection_id>" };
-  const given = p.value === "" && typesWithoutEmptyValue.has(ptype) ? null : p.value;
-  if (isSet(p.optional) && given === null) return null;
-  const value = given ?? p.default;
-  if (ptype === "integer" || ptype === "float") {
-    const min = numericValue(p.min) ?? -Infinity;
-    const max = numericValue(p.max) ?? Infinity;
-    const declared = numericValue(value);
-    const valid = (n: number) =>
-      n >= min && n <= max && (ptype !== "integer" || Number.isInteger(n));
-    if (declared !== undefined && valid(declared)) return declared;
-    const fallback = Math.max(min, Math.min(max, 0));
-    return Number.isFinite(fallback) && valid(fallback) ? fallback : "<value>";
-  }
-  if (value !== undefined) return value;
-  if (ptype === "select") {
-    const selected = (Array.isArray(p.options) ? p.options : [])
-      .filter((o) => Array.isArray(o) && o[2] === true)
-      .map((o) => (o as unknown[])[1]);
-    if (p.multiple === true) return selected;
-    if (selected.length) return selected[0];
-    const choices = optionValues(p);
-    return choices.length > 0 ? choices[0] : "<choice>";
-  }
-  if (ptype === "boolean") return false;
-  return "<value>";
-}
-
-function fillParam(p: Param): unknown {
-  const ptype = p.type;
-  if (ptype === "repeat") {
-    const count = Math.min(
-      numericValue(p.max) ?? Infinity,
-      Math.max(numericValue(p.min) ?? 0, numericValue(p.default) ?? 1),
-    );
-    return Array.from({ length: count }, () => buildInputTemplate(params(p.inputs)));
-  }
-  if (ptype === "section") return buildInputTemplate(params(p.inputs));
-  if (ptype === "conditional") {
-    const tp = (p.test_param ?? {}) as Param;
-    const tpName = tp.name;
-    const cases = params(p.cases);
-    const selected = placeholder(tp);
-    const trueValue = tp.truevalue ?? "true";
-    const falseValue = tp.falsevalue ?? "false";
-    const caseValue =
-      tp.type === "boolean" ? (selected === true ? trueValue : falseValue) : selected;
-    const active = cases.find((c) => String(c.value) === String(caseValue)) ?? cases[0];
-    let selector = active?.value ?? selected;
-    if (tp.type === "boolean")
-      selector = active ? String(active.value) === String(trueValue) : selected;
-    return {
-      ...buildInputTemplate(params(active?.inputs)),
-      ...(typeof tpName === "string" && tpName ? { [tpName]: selector } : {}),
-    };
-  }
-  return placeholder(p);
-}
-
-function buildInputTemplate(inputs: Param[]): Record<string, unknown> {
-  return Object.fromEntries(
-    inputs.filter((p) => typeof p.name === "string").map((p) => [p.name as string, fillParam(p)]),
-  );
-}
-
-function summarizeParam(p: Param): Param {
-  const ptype = p.type ?? p.model_class;
-  const out: Param = { name: p.name, type: ptype };
-  if (p.optional != null) out.optional = p.optional;
-  for (const key of [
-    "label",
-    "value",
-    "default",
-    "min",
-    "max",
-    "multiple",
-    "truevalue",
-    "falsevalue",
-  ]) {
-    if (p[key] !== undefined) out[key] = p[key];
-  }
-  if (ptype === "repeat") {
-    out.repeat_key_hint = `${String(p.name)}[0].<param>`;
-    out.children = params(p.inputs).map(summarizeParam);
-  } else if (ptype === "section") {
-    out.section_key_hint = `${String(p.name)}.<param>`;
-    out.children = params(p.inputs).map(summarizeParam);
-  } else if (ptype === "conditional") {
-    const tp = (p.test_param ?? {}) as Param;
-    const selector: Param = {
-      ...summarizeParam(tp),
-      choices: optionValues(tp),
-      key_hint: `${String(p.name)}.${String(tp.name)}`,
-    };
-    if (optionsTruncated(tp)) selector.choices_truncated = true;
-    out.selector = selector;
-    out.cases = params(p.cases).map((c) => ({
-      when: c.value,
-      params: params(c.inputs).map(summarizeParam),
-    }));
-  } else if (ptype === "select") {
-    out.choices = optionValues(p);
-    if (optionsTruncated(p)) out.choices_truncated = true;
-  }
-  return out;
-}
-
-const templateInput = { tool_id: z.string().min(1).describe("Tool id, e.g. 'fastqc/0.74'") };
-
-const getToolInputTemplateOp: Operation<
-  typeof templateInput,
-  { tool_id: string; inputs_template: Record<string, unknown>; parameters: Param[] }
-> = {
-  name: "get_tool_input_template",
-  domain: "tools",
-  summary:
-    "Return a ready-to-fill inputs skeleton for a Galaxy tool, plus a compact parameter summary. Call before run_tool when unsure how to shape inputs.",
-  input: templateInput,
-  async run({ tool_id: id }, ctx) {
-    const tool = await ask<Param>(ctx.client.GET, "/api/tools/{tool_id}", {
-      params: { path: { tool_id: id }, query: { io_details: true, link_details: false } },
-    });
-    const inputs = params(tool.inputs);
-    return {
-      tool_id: id,
-      inputs_template: buildInputTemplate(inputs),
-      parameters: inputs.map(summarizeParam),
-    };
-  },
-  project: (out) => ({
-    message: `Input template for ${out.tool_id} (${out.parameters.length} top-level param(s))`,
-  }),
-};
-
-/** Registers both tools on galaxy-mcp's server, which was built without its own. */
+/** Registers run_tool on galaxy-mcp's server, which was built without its own. */
 export function registerRunTool(
   server: McpServer,
   serverParameter: { server: z.ZodType },
@@ -482,33 +373,31 @@ export function registerRunTool(
     name: string | undefined,
   ) => { name: string; ctx: GalaxyContext } | { refusal: string },
 ): void {
-  for (const operation of [runToolOp, getToolInputTemplateOp]) {
-    const { name, summary, input } = operation;
-    server.registerTool(
-      name,
-      {
-        description: summary,
-        inputSchema: z.object({ ...input, ...serverParameter }).strict(),
-        annotations: { readOnlyHint: operation.readOnly !== false, destructiveHint: false },
-        _meta: { ui: { visibility: ["model"] } },
-      },
-      async (given: Record<string, unknown>, { signal }): Promise<CallToolResult> => {
-        const { server: site, ...args } = given;
-        const galaxy = galaxyFor(site as string | undefined);
-        const result =
-          "refusal" in galaxy
-            ? { success: false, message: galaxy.refusal }
-            : await runWithEnvelope(operation as never, args as never, { ...galaxy.ctx, signal });
-        // Worded and shaped as galaxy-mcp's own results are.
-        return result.success && "name" in galaxy
-          ? {
-              content: [{ type: "text", text: JSON.stringify({ ...result, server: galaxy.name }) }],
-            }
-          : {
-              content: [{ type: "text", text: `Error calling tool '${name}': ${result.message}` }],
-              isError: true,
-            };
-      },
-    );
-  }
+  const { name, summary, input } = runToolOp;
+  server.registerTool(
+    name,
+    {
+      description: summary,
+      inputSchema: z.object({ ...input, ...serverParameter }).strict(),
+      annotations: { readOnlyHint: false, destructiveHint: false },
+      _meta: { ui: { visibility: ["model"] } },
+    },
+    async (given: Record<string, unknown>, { signal }): Promise<CallToolResult> => {
+      const { server: site, ...args } = given;
+      const galaxy = galaxyFor(site as string | undefined);
+      const result =
+        "refusal" in galaxy
+          ? { success: false, message: galaxy.refusal }
+          : await runWithEnvelope(runToolOp, args as RunInput, { ...galaxy.ctx, signal });
+      // Worded and shaped as galaxy-mcp's own results are.
+      return result.success && "name" in galaxy
+        ? {
+            content: [{ type: "text", text: JSON.stringify({ ...result, server: galaxy.name }) }],
+          }
+        : {
+            content: [{ type: "text", text: `Error calling tool '${name}': ${result.message}` }],
+            isError: true,
+          };
+    },
+  );
 }

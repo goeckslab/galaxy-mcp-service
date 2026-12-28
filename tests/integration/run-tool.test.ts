@@ -184,58 +184,98 @@ it.each([
   expect(requests.includes("POST /api/jobs")).toBe(status === 500);
 });
 
-it("gives each default of a template in the shape the tool request API takes", async () => {
-  // As Galaxy 26.0 describes its own test tools (gx_select_multiple_one_default and the like).
-  const inputs = [
-    { name: "one_choice", type: "select", multiple: true, optional: true, value: "--ex3" },
-    { name: "choices", type: "select", multiple: true, optional: true, value: ["--ex2", "--ex3"] },
-    { name: "no_choice", type: "select", multiple: true, optional: true, value: null },
-    { name: "column", type: "data_column", multiple: false, optional: false, value: "2" },
-    { name: "columns", type: "data_column", multiple: true, optional: false, value: "1, 2" },
-    { name: "columns_to_fill", type: "data_column", multiple: true, optional: false, value: null },
-    { name: "no_columns", type: "data_column", multiple: true, optional: true, value: "" },
-    { name: "no_color", type: "color", optional: true, value: "" },
-    { name: "directory", type: "directory_uri", optional: false, value: "" },
-    { name: "empty_text", type: "text", optional: true, value: "" },
-    { name: "leaf", type: "drill_down", multiple: false, optional: false, value: ["aba"] },
-    { name: "leaves", type: "drill_down", multiple: true, optional: false, value: ["aba", "bb"] },
-    { name: "builds", type: "genomebuild", multiple: true, optional: true, value: "?" },
-    { name: "tags", type: "group_tag", multiple: "true", optional: false, value: null },
-    { name: "no_tags", type: "group_tag", multiple: "true", optional: "true", value: null },
-    { name: "text", type: "text", optional: false, value: "1,2" },
-    { name: "files", type: "data", multiple: true, optional: false },
-  ];
-  const service = await startTestService({
-    galaxy: {
-      baseUrl: "https://galaxy.example.test",
-      apiKey: "key",
-      fetchImpl: async () => Response.json({ id: "example", inputs }),
+/** A tool as Galaxy describes it, with every kind of group. */
+const grouped = {
+  id: "example",
+  inputs: [
+    { name: "reads", type: "data" },
+    {
+      name: "filter",
+      type: "section",
+      inputs: [
+        {
+          name: "mode",
+          type: "conditional",
+          test_param: { name: "kind", type: "select" },
+          cases: [
+            { value: "none", inputs: [] },
+            { value: "by_length", inputs: [{ name: "minimum", type: "integer" }] },
+          ],
+        },
+      ],
     },
+    {
+      name: "more",
+      type: "repeat",
+      inputs: [
+        { name: "file", type: "data" },
+        { name: "tags", type: "repeat", inputs: [{ name: "tag", type: "text" }] },
+      ],
+    },
+    // Not an item of the repeat above, whatever its name looks like.
+    { name: "more_9", type: "section", inputs: [{ name: "note", type: "text" }] },
+  ],
+};
+
+it("nests the flat keys of an input template before it submits them", async () => {
+  let submitted;
+  const { answer, requests } = await run(
+    (route, body) => {
+      if (route === "GET /api/tools/example") return Response.json(grouped);
+      if (route === "POST /api/jobs") submitted = body.inputs;
+      return undefined;
+    },
+    {
+      inputs: {
+        reads: { src: "hda", id: "d1" },
+        "filter|mode|kind": "by_length",
+        "filter|mode|minimum": 20,
+        "more_10|file": { src: "hda", id: "d4" },
+        "more_2|file": { src: "hda", id: "d3" },
+        "more_2|tags_0|tag": "x",
+        "more_9|note": "kept apart",
+      },
+    },
+  );
+  expect(answer.isError).toBe(false);
+  expect(submitted).toEqual({
+    reads: { src: "hda", id: "d1" },
+    filter: { mode: { kind: "by_length", minimum: 20 } },
+    more: [
+      { file: { src: "hda", id: "d3" }, tags: [{ tag: "x" }] },
+      { file: { src: "hda", id: "d4" } },
+    ],
+    more_9: { note: "kept apart" },
   });
-  try {
-    const { value } = await callTool(service.baseUrl, "get_tool_input_template", {
-      tool_id: "example",
-    });
-    expect(value.data).toHaveProperty("inputs_template", {
-      one_choice: ["--ex3"],
-      choices: ["--ex2", "--ex3"],
-      no_choice: null,
-      column: 2,
-      columns: [1, 2],
-      columns_to_fill: ["<value>"],
-      no_columns: null,
-      no_color: null,
-      directory: "<value>",
-      empty_text: "",
-      leaf: "aba",
-      leaves: ["aba", "bb"],
-      builds: ["?"],
-      tags: ["<value>"],
-      no_tags: null,
-      text: "1,2",
-      files: [{ src: "hda", id: "<dataset_id>" }],
-    });
-  } finally {
-    await service.stop();
-  }
+  expect(requests[0]).toBe("GET /api/tools/example");
+});
+
+it("leaves a flat key the tool has no place for, for Galaxy to refuse by name", async () => {
+  let submitted;
+  const inputs = {
+    "filtr|mode|kind": "none",
+    "reads|id": "d1",
+    "more_x|file": 1,
+    filter: { mode: { kind: "none" } },
+    "filter|mode|kind": "by_length",
+  };
+  await run(
+    (route, body) => {
+      if (route === "GET /api/tools/example") return Response.json(grouped);
+      if (route === "POST /api/jobs") submitted = body.inputs;
+      return undefined;
+    },
+    { inputs },
+  );
+  expect(submitted).toEqual(inputs);
+  submitted = undefined;
+  await run(
+    (route, body) => {
+      if (route === "GET /api/tools/example") return Response.json(grouped);
+      if (route === "POST /api/jobs") submitted = body.inputs;
+      return undefined;
+    },
+    { inputs: { "filter|mode|minimun": 20 } },
+  );
+  expect(submitted).toEqual({ filter: { mode: { minimun: 20 } } });
 });
