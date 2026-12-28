@@ -2,6 +2,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { expect, it } from "vitest";
 
 import { startTestService } from "../helpers/service.js";
+import { otherReply } from "../helpers/galaxy-reply.js";
 
 type Handler = (
   request: Request,
@@ -44,7 +45,7 @@ it("reads one user-defined tool by uuid and refuses what is not a uuid without a
     "https://galaxy.example.test",
     (request, path) => {
       if (request.method === "GET" && path === `/api/unprivileged_tools/${uuid}`) {
-        return Response.json({
+        return otherReply({
           uuid,
           tool_id: "my_cat",
           active: true,

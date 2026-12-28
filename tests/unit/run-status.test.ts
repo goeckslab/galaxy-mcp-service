@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { createRequestGalaxyContext } from "../../apps/service/src/galaxy-connection.js";
 import { readRunStatus } from "../../apps/service/src/run-status.js";
+import { otherReply } from "../helpers/galaxy-reply.js";
 
 function context(routes: Record<string, unknown | Response>) {
   const reads: string[] = [];
@@ -17,7 +18,7 @@ function context(routes: Record<string, unknown | Response>) {
         reads.push(route);
         const value = routes[route];
         if (value === undefined) return Response.json({ err_msg: "Unavailable" }, { status: 404 });
-        return value instanceof Response ? value.clone() : Response.json(value);
+        return value instanceof Response ? value.clone() : otherReply(value);
       },
     },
     new AbortController().signal,

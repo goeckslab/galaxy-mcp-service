@@ -16,7 +16,7 @@ RUN pnpm install --frozen-lockfile
 COPY apps apps
 COPY tests tests
 COPY deploy deploy
-COPY .prettierrc.json eslint.config.mjs vitest.config.ts ./
+COPY .gitignore .prettierrc.json eslint.config.mjs vitest.config.ts ./
 RUN pnpm check
 
 FROM base AS runtime

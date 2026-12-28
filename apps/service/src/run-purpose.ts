@@ -1,3 +1,5 @@
+import { setTimeout } from "node:timers/promises";
+
 import type { GalaxyContext } from "@galaxyproject/galaxy-ops";
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -71,19 +73,8 @@ const POPULATE_MS = 24 * 60 * 60_000;
 const MAX_POPULATE_POLL_MS = 60_000;
 
 const pause = (ms: number, signal?: AbortSignal) =>
-  new Promise<void>((resolve, reject) => {
-    const abort = () => {
-      clearTimeout(timer);
-      reject(new Error("aborted"));
-    };
-    // A note is never a reason to keep the process from exiting.
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", abort);
-      resolve();
-    }, ms);
-    timer.unref?.();
-    signal?.addEventListener("abort", abort, { once: true });
-  });
+  // A note is never a reason to keep the process from exiting.
+  setTimeout(ms, undefined, { signal, ref: false });
 
 /** The user has no access to the site now: the site was removed, or no token is current. */
 class NoAccess extends Error {}

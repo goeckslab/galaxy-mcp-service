@@ -297,11 +297,17 @@ describe("Connecting Galaxy sites on the consent page", () => {
   });
 
   it("enforces the persisted interaction rate limit", async () => {
-    const auth = await authorization();
-    for (let attempt = 0; attempt < 29; attempt++) {
-      expect((await auth.browser.request(auth.location)).status).toBe(200);
+    // The limit counts by the minute; a run that crossed into the next one started over.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const auth = await authorization();
+      for (let attempt = 0; attempt < 29; attempt++) {
+        expect((await auth.browser.request(auth.location)).status).toBe(200);
+      }
+      expect((await auth.browser.request(auth.location)).status).toBe(429);
+    } finally {
+      vi.useRealTimers();
     }
-    expect((await auth.browser.request(auth.location)).status).toBe(429);
   });
 
   it("supports library form_post responses and changing Galaxy account in the same browser", async () => {

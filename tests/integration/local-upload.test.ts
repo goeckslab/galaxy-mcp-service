@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createdUpload } from "../../apps/service/src/local-upload.js";
 import { postModern, startTestService } from "../helpers/service.js";
+import { otherReply } from "../helpers/galaxy-reply.js";
 
 const apiKey = "upload-fixture-key";
 const galaxy = { instance: "galaxy.example.test", url: "https://galaxy.example.test" };
@@ -41,7 +42,7 @@ async function service(
         }
         if (request.method === "HEAD") return new Response(null, { status: 404 });
         if (request.method === "POST" && pathname === "/api/tools/fetch") {
-          return Response.json({
+          return otherReply({
             outputs: [{ id: "d9", name: "counts.tsv", hid: 4, state: "queued" }],
             jobs: [{ id: "j9", state: "new", tool_id: "__DATA_FETCH__" }],
           });

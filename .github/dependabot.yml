@@ -19,6 +19,8 @@ updates:
     ignore:
       # Updated by hand: a new version changes what the tools take and return.
       - dependency-name: "@galaxyproject/galaxy-ops"
+      # Follows galaxy-ops, which depends on it.
+      - dependency-name: "@galaxyproject/galaxy-api-client"
       # Follows the Node version of the image.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]

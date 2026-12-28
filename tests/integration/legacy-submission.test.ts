@@ -2,6 +2,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { expect, it } from "vitest";
 
 import { startTestService } from "../helpers/service.js";
+import { galaxyReply, otherReply } from "../helpers/galaxy-reply.js";
 
 type Handler = (
   request: Request,
@@ -41,13 +42,20 @@ async function withService(
 /** One finished job, j1, with one output, d2, which takes the run's purpose. */
 const finishedJob: Handler = (request, path) => {
   if (path === "/api/jobs/j1")
-    return Response.json({ id: "j1", tool_id: "example-tool", history_id: "h1", state: "ok" });
+    return galaxyReply("/api/jobs/{job_id}", {
+      id: "j1",
+      tool_id: "example-tool",
+      history_id: "h1",
+      state: "ok",
+    });
   if (path === "/api/jobs/j1/outputs")
-    return Response.json([{ name: "out", dataset: { src: "hda", id: "d2" } }]);
+    return galaxyReply("/api/jobs/{job_id}/outputs", [
+      { name: "out", dataset: { src: "hda", id: "d2" } },
+    ]);
   if (request.method === "PUT" && path === "/api/histories/h1/contents/datasets/d2")
-    return Response.json({ id: "d2" });
+    return galaxyReply("/api/histories/{history_id}/contents/{type}s/{id}", { id: "d2" }, "put");
   if (path === "/api/tools/example-tool")
-    return Response.json({ id: "example-tool", name: "Example tool" });
+    return otherReply({ id: "example-tool", name: "Example tool" });
   return undefined;
 };
 
@@ -58,7 +66,7 @@ it("runs tools on usegalaxy.eu through /api/tools and follows the run by its job
     async (request, path) => {
       if (request.method === "POST" && path === "/api/tools") {
         body = (await request.json()) as Record<string, unknown>;
-        return Response.json({
+        return otherReply({
           jobs: [{ id: "j1" }],
           outputs: [{ id: "d2" }],
           implicit_collections: [],
@@ -125,7 +133,7 @@ it("submits through /api/tools when Galaxy's tool request API answers 500, and n
         return Response.json({ err_msg: "Uncaught exception" }, { status });
       if (request.method === "POST" && path === "/api/tools") {
         legacy += 1;
-        return Response.json({ jobs: [{ id: "j1" }] });
+        return otherReply({ jobs: [{ id: "j1" }] });
       }
       return finishedJob(request, path);
     },
@@ -166,7 +174,7 @@ it("refuses a legacy run Galaxy reports no jobs for", async () => {
   await withService(
     "https://usegalaxy.eu",
     (request, path) => {
-      if (request.method === "POST" && path === "/api/tools") return Response.json({ jobs: [] });
+      if (request.method === "POST" && path === "/api/tools") return otherReply({ jobs: [] });
       return undefined;
     },
     async (client) => {
