@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import { errors, type Provider } from "oidc-provider";
 
-import { isClaudeMetadataUrl } from "./clients.js";
+import { clientLabel } from "./clients.js";
 import { ConnectionProblem } from "./faults.js";
 import { readForm, showContinue, showProblem, type Context } from "./http.js";
 import { connectPage, siteFields } from "./pages.js";
@@ -23,6 +23,8 @@ export function createConsent(deps: {
   issuerOrigin: string;
   resource: string;
   resourceClientId: string;
+  /** The registered clients' names, by client ID. */
+  clientNames: ReadonlyMap<string, string>;
   /** Seconds a connection lasts. */
   lifetime: number;
   signInNext: (ctx: Context, pending: Progress) => Promise<void>;
@@ -52,10 +54,6 @@ export function createConsent(deps: {
       const client = await provider.Client.find(clientId);
       if (!client || clientId === deps.resourceClientId)
         throw new errors.InvalidRequest("Invalid client.");
-      // A fetched name is self-asserted; show the trusted metadata origin instead.
-      const clientLabel = isClaudeMetadataUrl(clientId)
-        ? "claude.ai"
-        : client.clientName || clientId;
       const callbackHost = new URL(String(details.params.redirect_uri)).hostname;
       // Only the provider's validated interaction may supply a return location.
       const returnTo = new URL(details.returnTo);
@@ -67,12 +65,15 @@ export function createConsent(deps: {
       ) {
         throw new errors.InvalidRequest("Invalid return location.");
       }
-      const finish = async (result: Parameters<Provider["interactionResult"]>[2]) => {
+      const finish = async (
+        result: Parameters<Provider["interactionResult"]>[2],
+        message: string,
+      ) => {
         await provider.interactionResult(ctx.req, ctx.res, result, {
           mergeWithLastSubmission: false,
         });
         // End the form submission before OAuth redirects; keep form-action restricted to this origin.
-        showContinue(ctx, returnTo.href, "Finishing your Galaxy connection…");
+        showContinue(ctx, returnTo.href, message);
       };
       /** Saves the complete, verified set of sites as one grant and returns to the AI app. */
       const complete = async (connections: Connection[], users: Record<string, string>) => {
@@ -98,7 +99,10 @@ export function createConsent(deps: {
             },
             grant.exp * 1000,
           );
-          await finish({ login: { accountId, remember: false }, consent: { grantId } });
+          await finish(
+            { login: { accountId, remember: false }, consent: { grantId } },
+            "Finishing your Galaxy connection…",
+          );
         } catch (error) {
           await grant.destroy();
           throw error;
@@ -136,7 +140,7 @@ export function createConsent(deps: {
         ctx.body = connectPage({
           uid: details.uid,
           csrf,
-          client: clientLabel,
+          client: clientLabel(deps.clientNames, clientId),
           callbackHost,
           fields: siteFields(sites, sites.listed, { other: true }),
           requestUrl: sites.requestUrl,
@@ -154,7 +158,7 @@ export function createConsent(deps: {
         throw new errors.InvalidRequest("Invalid form token.");
       await deps.forms.consume(csrf);
       if (form.get("action") === "cancel") {
-        await finish({ error: "access_denied" });
+        await finish({ error: "access_denied" }, "Connection cancelled. Returning to your AI app…");
         return;
       }
       if (form.get("consent") !== "yes" || form.get("action") !== "connect")

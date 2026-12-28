@@ -6,7 +6,12 @@ import {
   type KoaContextWithOIDC,
 } from "oidc-provider";
 
-import { isAllowedMetadataClient, isClaudeMetadataUrl } from "./clients.js";
+import {
+  geminiCallback,
+  isAllowedMetadataClient,
+  isClaudeMetadataUrl,
+  isGeminiCallback,
+} from "./clients.js";
 import { checkConfig, type BrokerConfig } from "./config.js";
 import { createConsent } from "./consent.js";
 import { createGalaxyLogins } from "./galaxy-login.js";
@@ -34,6 +39,9 @@ export async function createBroker(config: BrokerConfig) {
       lookup: config.lookupKey,
     },
     logins.refresh,
+  );
+  const clientNames = new Map(
+    clients.map((client) => [client.client_id, client.client_name || client.client_id]),
   );
   const policy = interactionPolicy.base();
   policy
@@ -142,6 +150,15 @@ export async function createBroker(config: BrokerConfig) {
     throw error;
   }
 
+  // Callbacks match exactly, except Gemini's, which end in an ID of each user's own.
+  // eslint-disable-next-line @typescript-eslint/unbound-method -- called on its client below
+  const matchesExactly = provider.Client.prototype.redirectUriAllowed;
+  provider.Client.prototype.redirectUriAllowed = function (value) {
+    return this.redirectUris?.includes(geminiCallback)
+      ? isGeminiCallback(value)
+      : matchesExactly.call(this, value);
+  };
+
   const signIns = records<SignIn>(new store.adapter("GalaxySignIn"), 600);
   // The two flows call into each other: a change on the management page may need sign-ins, and the
   // last sign-in of such a change saves it there.
@@ -154,9 +171,7 @@ export async function createBroker(config: BrokerConfig) {
     issuerOrigin: issuer.origin,
     resource,
     resourceClient: { id: config.resourceClientId, secret: config.resourceClientSecret },
-    clientNames: new Map(
-      clients.map((client) => [client.client_id, client.client_name || client.client_id]),
-    ),
+    clientNames,
     signInNext: (ctx, pending) => signIn.next(ctx, pending),
   });
   const signIn = createSignIn({
@@ -179,6 +194,7 @@ export async function createBroker(config: BrokerConfig) {
     issuerOrigin: issuer.origin,
     resource,
     resourceClientId: config.resourceClientId,
+    clientNames,
     lifetime,
     signInNext: signIn.next,
   });

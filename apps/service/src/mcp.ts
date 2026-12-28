@@ -396,7 +396,7 @@ async function runHistoryContents(
   const limit = Number(args.limit);
   const offset = Number(args.offset);
   let nextOffset = offset;
-  let hasMore = false;
+  let hasMore: boolean;
   const data: Record<string, unknown>[] = [];
   // Bound lookup to 500 inspected items per call; next_offset resumes larger histories.
   const scanLimit = searching ? 500 : limit;

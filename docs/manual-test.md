@@ -24,7 +24,9 @@ Use an account on test.galaxyproject.org. A connect form expires after ten minut
 | Area | Do | Expect |
 | --- | --- | --- |
 | Pages | Open `/`, `/support`, `/privacy`, `/terms`, `/favicon.png` | 200; images and styles show; the setup steps on `/` name both ways to connect a site (sign in, API key) |
+| Connect | Read the connect page | It names the app that is connecting, for example "Claude Code" when connecting from Claude Code |
 | Connect | Submit a wrong key; a key with a space or an invisible character; a ticked site with no key; no site | 400 with a message saying which |
+| Connect | Press Cancel on the connect page | "Connection cancelled. Returning to your AI app…", then the client reports that access was denied |
 | Connect | Submit the test account's key | The client gets a token; `get_galaxy_connections` lists the site |
 | Token | Refresh after ten minutes | New access token; the refresh token changes |
 | Tools | `get_user`, `get_histories`, `create_history` with a purpose | Results; listed histories carry no state; the history's annotation is the purpose |
@@ -43,7 +45,7 @@ Then stop the two processes and the database, and delete the test histories.
 Hosted AI clients such as claude.ai and ChatGPT cannot reach your computer. Add a staging run when the change touches:
 
 - cards or the Galaxy panel: in claude.ai, ask for a history, and for a changed panel rescan the tools, open it in a thread and globally, switch sites, open histories and reports; clients without the panel must still work;
-- how a client registers or connects (built-in clients, client metadata documents): connect from that client;
+- how a client registers or connects (built-in clients, client metadata documents): connect from that client; for Cursor's published identity, from both Cursor and Grok Bot;
 - the deployed setup: the Dockerfile, [`deploy/lightsail.compose.json`](../deploy/lightsail.compose.json), the [Caddyfile](../deploy/Caddyfile) or the [release playbook](../deploy/server/release.yml).
 
 To bring one up:
