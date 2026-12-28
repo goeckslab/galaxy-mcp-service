@@ -89,7 +89,7 @@ describe("AWS deployment boundary", () => {
   });
 });
 
-it("lists the same Galaxy sites in the site map, the authorization page and the home page", () => {
+it("names every Galaxy site in the site map, and links all but the test server on the home page", () => {
   const file = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
   const sites = Object.values(
     JSON.parse(file("deploy/galaxy-instances.json")) as Record<string, string>,
