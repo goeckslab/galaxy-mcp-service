@@ -25,6 +25,7 @@ export const toolTitles: Readonly<Record<string, string>> = {
   get_workflow_details: "Read workflow details",
   get_workflow_input_template: "Get workflow input template",
   list_workflows: "List workflows",
+  recommend_biocontainer: "Find a tool container",
   recommend_iwc_workflows: "Recommend IWC workflows",
   search_iwc_workflows: "Search IWC workflows",
   search_tools_by_name: "Search Galaxy tools",
@@ -68,4 +69,5 @@ export const openWorldTools: ReadonlySet<string> = new Set([
   "get_iwc_workflow_details",
   "import_workflow_from_iwc",
   "run_user_tool",
+  "recommend_biocontainer",
 ]);

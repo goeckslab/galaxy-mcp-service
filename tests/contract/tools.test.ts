@@ -41,6 +41,7 @@ describe("Galaxy tool contract", () => {
       "get_connection_management_link",
       "get_galaxy_connections",
       "get_iwc_workflow_details",
+      "recommend_biocontainer",
       "recommend_iwc_workflows",
       "search_iwc_workflows",
     ]);
