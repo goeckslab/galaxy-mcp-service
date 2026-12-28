@@ -237,10 +237,11 @@ describe("Connecting Galaxy sites on the consent page", () => {
       (await fetch(`${config.issuer}/readyz`, { headers: { host: "127.0.0.1" } })).status,
     ).toBe(200);
     const cancellation = await authorization();
-    const cancelled = await resume(
-      cancellation,
-      await consent(cancellation, "us", { action: "cancel" }),
-    );
+    const cancelPage = await consent(cancellation, "us", { action: "cancel" });
+    const cancelHtml = await cancelPage.clone().text();
+    expect(cancelHtml).toContain("Connection cancelled. Returning to your AI app…");
+    expect(cancelHtml).not.toContain("Finishing your Galaxy connection");
+    const cancelled = await resume(cancellation, cancelPage);
     expect(cancelled.status).toBe(303);
     expect(new URL(cancelled.headers.get("location")!).searchParams.get("error")).toBe(
       "access_denied",

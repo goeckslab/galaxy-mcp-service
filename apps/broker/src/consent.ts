@@ -67,12 +67,15 @@ export function createConsent(deps: {
       ) {
         throw new errors.InvalidRequest("Invalid return location.");
       }
-      const finish = async (result: Parameters<Provider["interactionResult"]>[2]) => {
+      const finish = async (
+        result: Parameters<Provider["interactionResult"]>[2],
+        message: string,
+      ) => {
         await provider.interactionResult(ctx.req, ctx.res, result, {
           mergeWithLastSubmission: false,
         });
         // End the form submission before OAuth redirects; keep form-action restricted to this origin.
-        showContinue(ctx, returnTo.href, "Finishing your Galaxy connection…");
+        showContinue(ctx, returnTo.href, message);
       };
       /** Saves the complete, verified set of sites as one grant and returns to the AI app. */
       const complete = async (connections: Connection[], users: Record<string, string>) => {
@@ -98,7 +101,10 @@ export function createConsent(deps: {
             },
             grant.exp * 1000,
           );
-          await finish({ login: { accountId, remember: false }, consent: { grantId } });
+          await finish(
+            { login: { accountId, remember: false }, consent: { grantId } },
+            "Finishing your Galaxy connection…",
+          );
         } catch (error) {
           await grant.destroy();
           throw error;
@@ -154,7 +160,7 @@ export function createConsent(deps: {
         throw new errors.InvalidRequest("Invalid form token.");
       await deps.forms.consume(csrf);
       if (form.get("action") === "cancel") {
-        await finish({ error: "access_denied" });
+        await finish({ error: "access_denied" }, "Connection cancelled. Returning to your AI app…");
         return;
       }
       if (form.get("consent") !== "yes" || form.get("action") !== "connect")
