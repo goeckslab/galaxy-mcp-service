@@ -56,6 +56,13 @@ describe("Built-in and metadata-document clients", () => {
       "galaxy-gemini-cli",
       ["http://localhost:43116/oauth/callback", "http://localhost:43117/oauth/callback"],
     ],
+    [
+      "galaxy-gemini",
+      [
+        "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-0123456789abcdef01234567",
+        "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-1234567890-mcp_example_org",
+      ],
+    ],
     ["galaxy-grok-build", ["http://localhost:3120/callback", "http://127.0.0.1:43118/callback"]],
     [
       "https://grok.com/oauth/mcp-client.json",
@@ -78,7 +85,8 @@ describe("Built-in and metadata-document clients", () => {
       expect(client?.applicationType).toBe(
         clientId.startsWith("https://grok.com/") ||
           clientId.startsWith("https://antigravity.google/") ||
-          clientId === "galaxy-chatgpt"
+          clientId === "galaxy-chatgpt" ||
+          clientId === "galaxy-gemini"
           ? "web"
           : "native",
       );
@@ -91,6 +99,16 @@ describe("Built-in and metadata-document clients", () => {
         "https://grok.com/connectors-oauth-exchange-code",
         "https://grok.com:444/connectors-oauth-exchange-code/",
         "https://console.x.ai/connectors-oauth-exchange-code/?next=evil",
+        "https://oauth-redirect.googleusercontent.com/r/attacker-project",
+        "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-",
+        "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-*",
+        "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-1/../attacker-project",
+        "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-1%2F..%2Fattacker",
+        "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-1?next=evil",
+        "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-1#evil",
+        "https://oauth-redirect.googleusercontent.com/a/user_bound_custom-mcp-1",
+        "https://oauth-redirect.googleusercontent.com.attacker.example/r/user_bound_custom-mcp-1",
+        "http://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-1",
         "https://cursor.com/bot/mcp/oauth/callback",
         "https://www.cursor.com/bot/mcp/oauth/callback/extra",
         "https://www.cursor.com.attacker.example/bot/mcp/oauth/callback",

@@ -122,14 +122,15 @@ Changing `BROKER_LOOKUP_KEY` ends every connection. If the current key may have 
   | Cursor and Grok Bot | `https://cursor.com/oauth/mcp-client.json` |
   | Cursor, entered by hand | `galaxy-cursor` |
   | Gemini CLI | `galaxy-gemini-cli` |
+  | Gemini web app | `galaxy-gemini` |
   | Grok Build | `galaxy-grok-build` |
   | Grok | `https://grok.com/oauth/mcp-client.json` |
   | Google Antigravity | `https://antigravity.google/oauth/client-metadata.json` |
   | Claude Code with the [Galaxy plugin](https://github.com/galaxyproject/galaxy-hosted-plugin) (port 3118) | `galaxy-claude-code` |
   | ChatGPT with the Galaxy plugin | `galaxy-chatgpt` |
 
-- When upgrading these, recheck their published identities and callbacks: [Codex](https://learn.chatgpt.com/docs/extend/mcp), [Claude](https://claude.com/docs/connectors/building/authentication), [VS Code](https://vscode.dev/oauth/client-metadata.json), [Cursor](https://cursor.com/oauth/mcp-client.json) and its [static callbacks](https://cursor.com/docs/mcp), [Gemini CLI](https://geminicli.com/docs/tools/mcp-server/), [Grok](https://grok.com/oauth/mcp-client.json).
-- Any other client: add it to `BROKER_CLIENTS_JSON` with the exact redirect URI from its official docs, never a guessed one or a wildcard. A public native client:
+- When upgrading these, recheck their published identities and callbacks: [Codex](https://learn.chatgpt.com/docs/extend/mcp), [Claude](https://claude.com/docs/connectors/building/authentication), [VS Code](https://vscode.dev/oauth/client-metadata.json), [Cursor](https://cursor.com/oauth/mcp-client.json) and its [static callbacks](https://cursor.com/docs/mcp), [Gemini CLI](https://geminicli.com/docs/tools/mcp-server/), [Gemini web app](https://developers.google.com/connected-apps/mcp/oauth), [Grok](https://grok.com/oauth/mcp-client.json).
+- Any other client: add it to `BROKER_CLIENTS_JSON` with the exact redirect URI from its official docs, never a guessed one or a wildcard. Only the Gemini web app is matched by a pattern, because each custom app added there has its own callback, shown under **Advanced features** while adding it. A public native client:
 
   ```json
   [{"client_id": "example-native-client", "client_name": "Example native client", "application_type": "native",
@@ -149,6 +150,7 @@ Self-hosters replace the URL with their own.
 | VS Code | `{"servers":{"galaxy":{"type":"http","url":"https://mcp.galaxyproject.org/mcp","oauth":{"clientId":"https://vscode.dev/oauth/client-metadata.json"}}}}` |
 | Cursor | `{"mcpServers":{"galaxy":{"url":"https://mcp.galaxyproject.org/mcp","auth":{"CLIENT_ID":"galaxy-cursor","scopes":["galaxy:full","offline_access"]}}}}` |
 | Gemini CLI | `{"mcpServers":{"galaxy":{"httpUrl":"https://mcp.galaxyproject.org/mcp","oauth":{"enabled":true,"clientId":"galaxy-gemini-cli","scopes":["galaxy:full","offline_access"]}}}}` |
+| Gemini web app | [Connectors](https://gemini.google.com/customize/connectors) → **Custom**, the MCP URL; under **Advanced features** enter the client ID `galaxy-gemini` and no secret. Google [limits custom apps](https://support.google.com/gemini/answer/17209137) by account, country and language. |
 | Grok | [Connectors](https://grok.com/connectors) → **New Connector → Custom**, name `Galaxy`, the MCP URL. Team policy may need an admin to allow custom connectors. |
 | Grok Build | [Grok Build guide](https://github.com/galaxyproject/galaxy-hosted-plugin/blob/main/docs/grok.md) |
 | Antigravity | `{"mcpServers":{"galaxy":{"serverUrl":"https://mcp.galaxyproject.org/mcp"}}}` in `mcp_config.json`, **Authenticate**, then paste the code its callback page shows. |
