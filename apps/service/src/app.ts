@@ -156,6 +156,15 @@ export function createApp(options: AppOptions = {}) {
         });
       return;
     }
+    // MCP dropped batches in 2025-06-18, and one could start a hundred calls at once.
+    if (Array.isArray(req.body)) {
+      res.status(400).json({
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: -32600, message: "Send one message per request." },
+      });
+      return;
+    }
     const transport = new StreamableHTTPServerTransport();
     transport.onerror = (error) =>
       metadataLog(
@@ -168,11 +177,11 @@ export function createApp(options: AppOptions = {}) {
         log,
       );
     const gone = new AbortController();
+    res.on("close", () => gone.abort());
+    // A client that left while its token was checked must not start a run it will send again.
+    if (res.destroyed) return;
     const server = await connectServer(transport, mcpOptions, req.auth, gone.signal);
-    res.on("close", () => {
-      gone.abort();
-      void server.close();
-    });
+    res.on("close", () => void server.close());
     await transport.handleRequest(req, res, req.body);
   };
   if (options.auth === undefined) {
