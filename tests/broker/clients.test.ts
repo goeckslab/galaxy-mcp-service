@@ -39,6 +39,16 @@ describe("Built-in and metadata-document clients", () => {
       ["http://127.0.0.1:43115/", "https://vscode.dev/redirect"],
     ],
     [
+      "https://cursor.com/oauth/mcp-client.json",
+      [
+        "https://www.cursor.com/agents/mcp/oauth/callback",
+        "https://www.cursor.com/bot/mcp/oauth/callback",
+        "https://grok.com/connectors-oauth-exchange-code/",
+        "http://localhost:8787/callback",
+        "http://127.0.0.1:8787/callback",
+      ],
+    ],
+    [
       "galaxy-cursor",
       ["http://localhost:8787/callback", "https://www.cursor.com/agents/mcp/oauth/callback"],
     ],
@@ -81,6 +91,10 @@ describe("Built-in and metadata-document clients", () => {
         "https://grok.com/connectors-oauth-exchange-code",
         "https://grok.com:444/connectors-oauth-exchange-code/",
         "https://console.x.ai/connectors-oauth-exchange-code/?next=evil",
+        "https://cursor.com/bot/mcp/oauth/callback",
+        "https://www.cursor.com/bot/mcp/oauth/callback/extra",
+        "https://www.cursor.com.attacker.example/bot/mcp/oauth/callback",
+        "cursor://anysphere.cursor-mcp/oauth/callback",
       ]) {
         expect(client?.redirectUriAllowed(redirect)).toBe(false);
         const params = new URLSearchParams({
@@ -249,6 +263,8 @@ describe("Built-in and metadata-document clients", () => {
         "http://claude.ai/oauth/metadata",
         "https://claude.ai/oauth/metadata?redirect=evil",
         "https://claude.ai/profile/metadata",
+        "https://cursor.com/oauth/other-client.json",
+        "https://cursor.com/oauth/mcp-client.json?redirect=evil",
       ])
         await expect(
           broker.provider.Client.find(id).catch(() => undefined),
