@@ -90,6 +90,20 @@ const publicClients: ClientMetadata[] = [
     redirect_uris: ["http://127.0.0.1/", "https://vscode.dev/redirect"],
     token_endpoint_auth_method: "none",
   },
+  // Cursor's published identity, which Grok Bot also uses.
+  {
+    client_id: "https://cursor.com/oauth/mcp-client.json",
+    client_name: "Cursor",
+    application_type: "native",
+    redirect_uris: [
+      "https://www.cursor.com/agents/mcp/oauth/callback",
+      "https://www.cursor.com/bot/mcp/oauth/callback",
+      "https://grok.com/connectors-oauth-exchange-code/",
+      "http://localhost:8787/callback",
+      "http://127.0.0.1:8787/callback",
+    ],
+    token_endpoint_auth_method: "none",
+  },
   {
     client_id: "galaxy-cursor",
     client_name: "Cursor",

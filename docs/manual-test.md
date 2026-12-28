@@ -43,7 +43,7 @@ Then stop the two processes and the database, and delete the test histories.
 Hosted AI clients such as claude.ai and ChatGPT cannot reach your computer. Add a staging run when the change touches:
 
 - cards or the Galaxy panel: in claude.ai, ask for a history, and for a changed panel rescan the tools, open it in a thread and globally, switch sites, open histories and reports; clients without the panel must still work;
-- how a client registers or connects (built-in clients, client metadata documents): connect from that client;
+- how a client registers or connects (built-in clients, client metadata documents): connect from that client; for Cursor's published identity, from both Cursor and Grok Bot;
 - the deployed setup: the Dockerfile, [`deploy/lightsail.compose.json`](../deploy/lightsail.compose.json), the [Caddyfile](../deploy/Caddyfile) or the [release playbook](../deploy/server/release.yml).
 
 To bring one up:
