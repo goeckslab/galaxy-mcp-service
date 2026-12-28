@@ -1,3 +1,6 @@
+import { join } from "node:path";
+
+import { includeIgnoreFile } from "@eslint/compat";
 import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 
@@ -10,9 +13,8 @@ const typeChecked = [
 ];
 
 export default tseslint.config(
-  // .venv*: local virtualenvs for ruff and Ansible, as CONTRIBUTING and operations.md suggest.
-  // artifacts: local files, ignored by Git.
-  { ignores: ["**/dist/**", "**/node_modules/**", ".venv*/**", "artifacts/**"] },
+  // What Git ignores (builds, dependencies, virtualenvs, local copies) is not ours to lint.
+  includeIgnoreFile(join(import.meta.dirname, ".gitignore")),
   { linterOptions: { reportUnusedDisableDirectives: "error" } },
   js.configs.recommended,
   ...tseslint.configs.recommended,
