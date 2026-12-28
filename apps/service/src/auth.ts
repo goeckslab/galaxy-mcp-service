@@ -105,7 +105,7 @@ function galaxyInstances(raw: string): Map<string, string> {
     throw new Error("GALAXY_INSTANCES_JSON must be a JSON object");
   }
   const parsed = z
-    .record(z.string().regex(/^[A-Za-z0-9._-]{1,64}$/), z.string().min(1))
+    .record(z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/), z.string().min(1))
     .safeParse(value);
   if (!parsed.success || Object.keys(parsed.data).length === 0) {
     throw new Error("GALAXY_INSTANCES_JSON must map at least one instance id to a Galaxy URL");
