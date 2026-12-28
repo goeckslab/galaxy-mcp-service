@@ -42,15 +42,15 @@ flowchart LR
 ```
 
 - Caddy ([`deploy/Caddyfile`](deploy/Caddyfile)) sends the OAuth and connection-management paths to the broker and everything else to `mcp`.
-- **`mcp`** ([`apps/service`](apps/service)) serves the MCP tools at `POST /mcp`, the interactive cards and the public pages. Most Galaxy calls go through [`@galaxyproject/galaxy-ops`](https://www.npmjs.com/package/@galaxyproject/galaxy-ops) from [galaxyproject/galaxy-mcp](https://github.com/galaxyproject/galaxy-mcp), used unmodified.
+- **`mcp`** ([`apps/service`](apps/service)) serves the MCP tools at `POST /mcp`, the interactive cards and the public pages. The tools and cards are [galaxyproject/galaxy-mcp](https://github.com/galaxyproject/galaxy-mcp)'s, used unmodified from [`vendor/`](vendor/README.md).
 - **`broker`** ([`apps/broker`](apps/broker)) is the OAuth server. It takes a Galaxy API key or a sign-in per site, checks it, and stores it encrypted in **`postgres`**. Clients get opaque tokens, never Galaxy credentials.
 - On each tool call, `mcp` asks the broker which sites and credentials the caller's token grants, then calls the chosen site. Step by step: [How a connection works](docs/broker.md#how-a-connection-works).
-- `run_tool` and `get_tool_input_template` live in [`tool-requests.ts`](apps/service/src/tool-requests.ts) because they use Galaxy's tool request API, which galaxy-ops does not yet offer. Switch to galaxy-ops once it does.
-- The tools and cards in `apps/service` are moving into [galaxyproject/galaxy-mcp](https://github.com/galaxyproject/galaxy-mcp). Once they are there, this service will serve galaxy-mcp's tools and keep only what hosting needs: sign-in, the user's connections and these pages.
+- `run_tool` and `get_tool_input_template` are this service's own ([`run-tool.ts`](apps/service/src/run-tool.ts)): they use Galaxy's tool request API, which refuses an input the tool does not have. galaxy-mcp's run such a tool with that input's default.
+- Which of galaxy-mcp's tools are offered is the list in [`tools.ts`](apps/service/src/tools.ts); a new one upstream stays hidden until it is added there.
 
 ## Run locally
 
-Needs Node.js 22 with Corepack (`corepack enable`, as the package scripts call `pnpm` directly), Python 3 with Pillow, and Poppler (`brew install poppler`, or `apt-get install python3-pil poppler-utils fonts-dejavu-core`). The broker tests need Docker.
+Needs Node.js 22 with Corepack (`corepack enable`, as the package scripts call `pnpm` directly) and Python 3. The broker tests need Docker.
 
 ```sh
 corepack enable
@@ -67,12 +67,10 @@ Checks before a commit: [CONTRIBUTING](CONTRIBUTING.md#before-each-commit). Chec
 
 | To change | Edit |
 | --- | --- |
-| Tools, their descriptions and schemas | [`mcp.ts`](apps/service/src/mcp.ts); every tool also needs a title in [`tool-titles.ts`](apps/service/src/tool-titles.ts) |
-| Running tools and their input templates | [`tool-requests.ts`](apps/service/src/tool-requests.ts) |
-| Run status | [`run-status.ts`](apps/service/src/run-status.ts) |
-| Reading reports | [`report-reader.ts`](apps/service/src/report-reader.ts), [`report-reader.py`](apps/service/src/report-reader.py) |
-| Uploads, collections, user-defined tools, waiting, purpose notes | [`local-upload.ts`](apps/service/src/local-upload.ts), [`collections.ts`](apps/service/src/collections.ts), [`user-tools.ts`](apps/service/src/user-tools.ts), [`wait-datasets.ts`](apps/service/src/wait-datasets.ts), [`run-purpose.ts`](apps/service/src/run-purpose.ts) |
-| Cards and the Galaxy panel | [`history-summary-ui.ts`](apps/service/src/history-summary-ui.ts) |
+| Tools and cards | [galaxyproject/galaxy-mcp](https://github.com/galaxyproject/galaxy-mcp), then [`vendor/`](vendor/README.md) |
+| Which tools are offered, and their titles | [`tools.ts`](apps/service/src/tools.ts) |
+| Running tools and their input templates | [`run-tool.ts`](apps/service/src/run-tool.ts) |
+| How the user's sites, the management link and the server's guidance reach galaxy-mcp | [`mcp.ts`](apps/service/src/mcp.ts) |
 | Home, support, privacy and terms pages | [`apps/service/public/`](apps/service/public), wrapped by [`public-pages.ts`](apps/service/src/public-pages.ts) |
 | HTTP routes, Host checks, health | [`app.ts`](apps/service/src/app.ts) |
 | How `mcp` checks tokens and picks a site | [`auth.ts`](apps/service/src/auth.ts), [`galaxy-connection.ts`](apps/service/src/galaxy-connection.ts) |

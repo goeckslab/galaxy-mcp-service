@@ -25,12 +25,14 @@ Use an account on test.galaxyproject.org. A connect form expires after ten minut
 | --- | --- | --- |
 | Pages | Open `/`, `/support`, `/privacy`, `/terms`, `/favicon.png` | 200; images and styles show; the setup steps on `/` name both ways to connect a site (sign in, API key) |
 | Connect | Submit a wrong key; a key with a space or an invisible character; a ticked site with no key; no site | 400 with a message saying which |
-| Connect | Submit the test account's key | The client gets a token; `get_galaxy_connections` lists the site |
+| Connect | Submit the test account's key | The client gets a token; `get_galaxy_connections` lists the site as connected |
 | Token | Refresh after ten minutes | New access token; the refresh token changes |
-| Tools | `get_user`, `get_histories`, `create_history` with a purpose | Results; listed histories carry no state; the history's annotation is the purpose |
+| Tools | `get_user`, `get_histories`, `create_history` with a purpose | Results, each naming its site under `server`; the history's annotation is the purpose |
 | Tools | `upload_file_from_url`, then `wait_for_datasets` without ids | It lists the upload while it runs, then reports nothing processing |
-| Tools | `run_tool` (`cat1` on the upload) with a purpose, then `wait_for_datasets` with the output's id and `"42"` | Done; `42` reported missing with the history-item-number hint |
-| Tools | `start_file_upload`, send the file to its `upload.url`, `finish_file_upload`, then `wait_for_datasets` | The file is a dataset in the history |
+| Tools | `run_tool` (`cat1` on the upload) with a purpose, then `wait_for_datasets` with the output's id from the reply | Done; the output's annotation is the purpose |
+| Tools | `run_tool` with an input the tool does not have | Refused, with the input's name; nothing runs |
+| Tools | With two sites connected, `get_histories` without `server`, then with each | Refused, naming both; then each site's own histories |
+| Tools | `start_file_upload`, send the file to its `upload_url`, `finish_file_upload`, then `wait_for_datasets` | The file is a dataset in the history |
 | Management | `get_connection_management_link`, open it | The connection and its sites; Change, Add a Galaxy site, Remove site, Disconnect |
 | Management | Add a site with a wrong key | "API key not accepted"; "Back to the form" reopens the form |
 | Management | Open the same link again | "This link no longer works" at once |
@@ -42,7 +44,7 @@ Then stop the two processes and the database, and delete the test histories.
 
 Hosted AI clients such as claude.ai and ChatGPT cannot reach your computer. Add a staging run when the change touches:
 
-- cards or the Galaxy panel: in claude.ai, ask for a history, and for a changed panel rescan the tools, open it in a thread and globally, switch sites, open histories and reports; clients without the panel must still work;
+- cards: in claude.ai and ChatGPT, rescan the tools, ask for your histories, for one history and for chosen datasets; open a row, upload a file from the card, open Galaxy and "Manage connections"; clients without cards must still work;
 - how a client registers or connects (built-in clients, client metadata documents): connect from that client;
 - the deployed setup: the Dockerfile, [`deploy/lightsail.compose.json`](../deploy/lightsail.compose.json), the [Caddyfile](../deploy/Caddyfile) or the [release playbook](../deploy/server/release.yml).
 
