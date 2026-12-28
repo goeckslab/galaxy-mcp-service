@@ -2,6 +2,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { expect, it } from "vitest";
 
 import { startTestService } from "../helpers/service.js";
+import { galaxyReply } from "../helpers/galaxy-reply.js";
 
 it("pages histories in groups of five and creates presentation metadata only on explicit display", async () => {
   const rows = Array.from({ length: 12 }, (_, i) => ({
@@ -23,7 +24,7 @@ it("pages histories in groups of five and creates presentation metadata only on 
         const limit = Number(url.searchParams.get("limit"));
         expect(limit).toBe(6);
         offsets.push(offset);
-        return Response.json(unbounded ? rows : rows.slice(offset, offset + limit));
+        return galaxyReply("/api/histories", unbounded ? rows : rows.slice(offset, offset + limit));
       },
     },
   });
@@ -69,8 +70,8 @@ it.each(["https://usegalaxy.org", "https://usegalaxy.eu", "https://galaxy.exampl
     const rows = Array.from({ length: 25 }, (_, index) => ({
       id: `d${index}`,
       name: `Result ${index + 1}`,
-      state: "ok",
-      history_content_type: "dataset",
+      state: "ok" as const,
+      history_content_type: "dataset" as const,
     }));
     const queries: URLSearchParams[] = [];
     const service = await startTestService({
@@ -86,7 +87,8 @@ it.each(["https://usegalaxy.org", "https://usegalaxy.eu", "https://galaxy.exampl
           const offset = Number(url.searchParams.get("offset"));
           const limit = Number(url.searchParams.get("limit"));
           // The real legacy endpoint ignores limit/offset unless v=dev is explicit.
-          return Response.json(
+          return galaxyReply(
+            "/api/histories/{history_id}/contents",
             url.searchParams.get("v") === "dev" && !url.pathname.includes("unbounded")
               ? rows.slice(offset, offset + limit)
               : rows,
@@ -196,9 +198,9 @@ it("finds generic reports beyond page one with compact candidates, bounded looku
   const rows = Array.from({ length: 650 }, (_, index) => ({
     id: `d${index}`,
     name: [140, 170].includes(index) ? "Analysis report" : `Result ${index}`,
-    state: "ok",
+    state: "ok" as const,
     file_ext: [140, 170].includes(index) ? "html" : "txt",
-    history_content_type: "dataset",
+    history_content_type: "dataset" as const,
     internal_path: "server-only",
     metadata: { redundant: "large metadata ".repeat(1000) },
   }));
@@ -212,14 +214,20 @@ it("finds generic reports beyond page one with compact candidates, bounded looku
         const url = new URL(request.url);
         expect(request.method).toBe("GET");
         requests.push(url.pathname + url.search);
-        if (url.pathname === "/api/datasets/d140") return Response.json(rows[140]);
+        if (url.pathname === "/api/datasets/d140")
+          return galaxyReply("/api/datasets/{dataset_id}", rows[140]!);
         if (url.pathname === "/api/datasets/raw")
-          return Response.json({ id: "raw", state: "ok", file_ext: "fastqsanger" });
+          return galaxyReply("/api/datasets/{dataset_id}", {
+            id: "raw",
+            state: "ok",
+            file_ext: "fastqsanger",
+          });
         if (!url.pathname.startsWith("/api/histories/")) return Response.json({}, { status: 404 });
         const source = url.pathname.includes("/small/") ? rows.slice(0, 180) : rows;
         const offset = Number(url.searchParams.get("offset"));
         const limit = Number(url.searchParams.get("limit"));
-        return Response.json(
+        return galaxyReply(
+          "/api/histories/{history_id}/contents",
           url.searchParams.get("v") === "dev" ? source.slice(offset, offset + limit) : source,
         );
       },

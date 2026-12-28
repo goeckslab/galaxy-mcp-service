@@ -2,6 +2,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { expect, it } from "vitest";
 
 import { startTestService } from "../helpers/service.js";
+import { galaxyReply, otherReply } from "../helpers/galaxy-reply.js";
 
 it("submits once and resumes status checks after a temporary failure", async () => {
   let submissions = 0;
@@ -16,14 +17,14 @@ it("submits once and resumes status checks after a temporary failure", async () 
         if (request.method === "POST" && path === "/api/jobs") {
           submissions += 1;
           const body = (await request.json()) as { tool_id: string };
-          if (body.tool_id === "missing-handle") return Response.json({});
+          if (body.tool_id === "missing-handle") return galaxyReply("/api/jobs", {}, "post");
           expect(body).toMatchObject({
             history_id: "h1",
             tool_id: "example-tool",
             strict: true,
             inputs: { settings: { threshold: 12 }, reads: { src: "hda", id: "d1" } },
           });
-          return Response.json({ tool_request_id: "r1" });
+          return galaxyReply("/api/jobs", { tool_request_id: "r1" }, "post");
         }
         // The run's purpose note is not what this checks: Galaxy shows no outputs for it.
         if (path === "/api/tool_requests/r1/state")
@@ -31,21 +32,21 @@ it("submits once and resumes status checks after a temporary failure", async () 
         if (path === "/api/tool_requests/r1") {
           statusReads += 1;
           if (statusReads === 1) return Response.json({ err_msg: "Try again" }, { status: 503 });
-          return Response.json({
+          return galaxyReply("/api/tool_requests/{id}", {
             state: "submitted",
             jobs: [{ id: "j1" }],
             implicit_collections: [],
           });
         }
         if (path === "/api/jobs/j1")
-          return Response.json({
+          return galaxyReply("/api/jobs/{job_id}", {
             id: "j1",
             state: statusReads === 2 ? "running" : "ok",
             tool_id: "example-tool",
             history_id: "h1",
             outputs: { result: { id: "d2", src: "hda" } },
           });
-        if (path === "/api/tools/example-tool") return Response.json({ name: "Example tool" });
+        if (path === "/api/tools/example-tool") return otherReply({ name: "Example tool" });
         throw new Error(`Unexpected request: ${request.method} ${path}`);
       },
     },

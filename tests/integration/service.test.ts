@@ -7,6 +7,7 @@ import { loadUniversalAuth } from "../../apps/service/src/auth.js";
 import { productOperations } from "../../apps/service/src/mcp.js";
 import { HISTORY_SUMMARY_URI } from "../../apps/service/src/history-summary-ui.js";
 import { modernRequest, postModern, startTestService } from "../helpers/service.js";
+import { galaxyReply, otherReply } from "../helpers/galaxy-reply.js";
 
 let baseUrl: string;
 let logs: string[];
@@ -135,7 +136,7 @@ describe("HTTP MCP service", () => {
         request.method === "GET" &&
         url.href === `${issuer}/.well-known/oauth-authorization-server`
       ) {
-        return Response.json({
+        return otherReply({
           issuer,
           authorization_endpoint: `${issuer}/oauth/authorize`,
           client_id_metadata_document_supported: true,
@@ -155,10 +156,10 @@ describe("HTTP MCP service", () => {
         const token = new URLSearchParams(await request.text()).get("token");
         if (brokerUnavailable) return Response.json({}, { status: 503 });
         if (token === "inactive" || (revoked && token === "token-eu"))
-          return Response.json({ active: false });
+          return otherReply({ active: false });
         // us still works while eu's sign-in has ended; or every site needs signing in again.
         if (token === "token-partial" || token === "token-renew")
-          return Response.json({
+          return otherReply({
             active: true,
             aud: resource,
             client_id: "chatgpt",
@@ -173,7 +174,7 @@ describe("HTTP MCP service", () => {
             galaxy_sign_in_needed: [{ instance: "eu", url: "https://eu.example.test" }],
           });
         const instance = token === "token-eu" ? "eu" : token === "token-unknown" ? "unknown" : "us";
-        return Response.json({
+        return otherReply({
           active: true,
           aud: token === "wrong-audience" ? "https://other.example.test/mcp" : resource,
           client_id: "chatgpt",
@@ -193,7 +194,7 @@ describe("HTTP MCP service", () => {
           `Basic ${Buffer.from(`broker-client:${brokerSecret}`).toString("base64")}`,
         );
         expect(new URLSearchParams(await request.text()).get("token")).toBe("token-us");
-        return Response.json({ url: `${issuer}/connections/${managementTicket}`, expires_in: 300 });
+        return otherReply({ url: `${issuer}/connections/${managementTicket}`, expires_in: 300 });
       }
       if (
         request.method === "GET" &&
@@ -202,19 +203,20 @@ describe("HTTP MCP service", () => {
       ) {
         const instance = url.host.startsWith("us") ? "us" : "eu";
         expect(request.headers.get("x-api-key")).toBe(`key-${instance}`);
-        return Response.json([
-          { id: `h-${instance}`, name: `${instance.toUpperCase()} history`, state: "ok" },
+        return galaxyReply("/api/histories", [
+          { id: `h-${instance}`, name: `${instance.toUpperCase()} history` },
         ]);
       }
       if (request.method === "GET" && url.host === "us.example.test") {
         expect(request.headers.get("x-api-key")).toBe("key-us");
         if (url.pathname === "/api/tool_requests/r1")
-          return Response.json({
+          return galaxyReply("/api/tool_requests/{id}", {
             state: "submitted",
             jobs: [{ id: "j1" }],
             implicit_collections: [],
           });
-        if (url.pathname === "/api/jobs/j1") return Response.json({ id: "j1", state: "ok" });
+        if (url.pathname === "/api/jobs/j1")
+          return galaxyReply("/api/jobs/{job_id}", { id: "j1", state: "ok" });
       }
       return Response.json({ error: "unexpected request" }, { status: 404 });
     };
@@ -703,13 +705,13 @@ describe("HTTP MCP service", () => {
           expect(
             new Headers(input instanceof Request ? input.headers : init?.headers).get("x-api-key"),
           ).toBe(apiKey);
-          return Response.json([
+          return galaxyReply("/api/histories", [
             {
               id: "h1",
               name: "RNA-seq",
               update_time: "2026-08-30T18:00:00Z",
               count: 4,
-              ignored: "drop-me",
+              tags: ["drop-me"],
             },
             { id: "h2", name: "QC" },
           ]);
@@ -761,7 +763,7 @@ describe("HTTP MCP service", () => {
           });
           expect(request.headers.get("x-api-key")).toBe(apiKey);
           if (request.method === "GET" && url.pathname === "/api/tools") {
-            return Response.json([
+            return otherReply([
               {
                 id: "toolshed.example/fastqc/0.74",
                 name: "FastQC",
@@ -772,7 +774,7 @@ describe("HTTP MCP service", () => {
             ]);
           }
           if (request.method === "GET" && url.pathname === "/api/histories/h1/contents") {
-            return Response.json([
+            return galaxyReply("/api/histories/{history_id}/contents", [
               {
                 id: "d1",
                 history_id: "h1",
@@ -785,7 +787,7 @@ describe("HTTP MCP service", () => {
             ]);
           }
           if (request.method === "GET" && url.pathname === "/api/histories/h1") {
-            return Response.json({
+            return galaxyReply("/api/histories/{history_id}", {
               id: "h1",
               name: "FastQC E2E",
               state: "ok",
@@ -796,7 +798,7 @@ describe("HTTP MCP service", () => {
             });
           }
           if (request.method === "GET" && url.pathname === "/api/datasets/d1") {
-            return Response.json({
+            return galaxyReply("/api/datasets/{dataset_id}", {
               id: "d1",
               name: "reads.fastq",
               state: "ok",
@@ -805,7 +807,7 @@ describe("HTTP MCP service", () => {
             });
           }
           if (request.method === "GET" && url.pathname === "/api/datasets/d4") {
-            return Response.json({
+            return galaxyReply("/api/datasets/{dataset_id}", {
               id: "d4",
               name: "FastQC Webpage",
               state: "ok",
@@ -814,16 +816,21 @@ describe("HTTP MCP service", () => {
             });
           }
           if (request.method === "GET" && url.pathname === "/api/datasets/d4/get_content_as_text") {
-            return Response.json({ item_data: fastqcHtml, truncated: false, item_url: "/ignored" });
+            return galaxyReply("/api/datasets/{dataset_id}/get_content_as_text", {
+              item_data: fastqcHtml,
+              truncated: false,
+              item_url: "/ignored",
+            });
           }
           if (request.method === "POST" && url.pathname === "/api/histories") {
-            return Response.json(
+            return galaxyReply(
+              "/api/histories",
               { id: "h2", name: "ChatGPT FastQC", state: "new" },
-              { status: 201 },
+              "post",
             );
           }
           if (request.method === "POST" && url.pathname === "/api/tools") {
-            return Response.json({
+            return otherReply({
               outputs: [{ id: "d2", name: "reads.fastq" }],
               jobs: [{ id: "j1", state: "new" }],
             });
@@ -840,15 +847,19 @@ describe("HTTP MCP service", () => {
                 { err_msg: "Dataset d9 is not in this history.", err_code: 400008 },
                 { status: 400 },
               );
-            return Response.json({
-              id: "c1",
-              name: body.name,
-              collection_type: body.collection_type,
-              history_id: body.history_id,
-              element_count: body.element_identifiers.length,
-              hid: 3,
-              populated_state: "ok",
-            });
+            return galaxyReply(
+              "/api/dataset_collections",
+              {
+                id: "c1",
+                name: body.name,
+                collection_type: body.collection_type,
+                history_id: body.history_id,
+                element_count: body.element_identifiers.length,
+                hid: 3,
+                populated_state: "ok",
+              },
+              "post",
+            );
           }
           return Response.json(
             { err_msg: `Unexpected ${request.method} ${url.pathname}` },

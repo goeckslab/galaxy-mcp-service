@@ -31,6 +31,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.0.0",
+    "@galaxyproject/galaxy-api-client": "26.1.1",
     "@modelcontextprotocol/client": "2.6.0",
     "@types/express": "^5.0.0",
     "@types/node": "^22.0.0",

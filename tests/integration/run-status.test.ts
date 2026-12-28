@@ -2,10 +2,11 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { expect, it } from "vitest";
 
 import { startTestService } from "../helpers/service.js";
+import { galaxyReply, otherReply } from "../helpers/galaxy-reply.js";
 
 it("reads tool and workflow cards, refreshes and opens history without submitting any analysis", async () => {
   const requests: string[] = [];
-  let jobState = "running";
+  let jobState: "running" | "ok" = "running";
   let unavailable = false;
   const service = await startTestService({
     galaxy: {
@@ -19,18 +20,23 @@ it("reads tool and workflow cards, refreshes and opens history without submittin
         requests.push(url.pathname);
         if (unavailable) return Response.json({ err_msg: "temporary outage" }, { status: 503 });
         if (url.pathname === "/api/tool_requests/r1")
-          return Response.json({
+          return galaxyReply("/api/tool_requests/{id}", {
             id: "r1",
             state: "submitted",
             jobs: [{ id: "j1" }],
-            request: { history_id: "h1", tool_id: "example" },
+            request: { input: { src: "hda", id: "d0" } },
           });
         if (url.pathname === "/api/jobs/j1")
-          return Response.json({ id: "j1", state: jobState, history_id: "h1", tool_id: "example" });
+          return galaxyReply("/api/jobs/{job_id}", {
+            id: "j1",
+            state: jobState,
+            history_id: "h1",
+            tool_id: "example",
+          });
         if (url.pathname === "/api/tools/example")
-          return Response.json({ id: "example", name: "Example analysis" });
+          return otherReply({ id: "example", name: "Example analysis" });
         if (url.pathname === "/api/invocations/i1")
-          return Response.json({
+          return galaxyReply("/api/invocations/{invocation_id}", {
             id: "i1",
             state: "scheduled",
             history_id: "h1",
@@ -38,12 +44,18 @@ it("reads tool and workflow cards, refreshes and opens history without submittin
           });
         if (url.pathname === "/api/workflows/w1") {
           expect(url.searchParams.get("instance")).toBe("true");
-          return Response.json({ id: "w1", name: "Example workflow" });
+          return galaxyReply("/api/workflows/{workflow_id}", {
+            id: "w1",
+            name: "Example workflow",
+          });
         }
         if (url.pathname === "/api/invocations/i1/jobs_summary")
-          return Response.json({ populated_state: "ok", states: { [jobState]: 1 } });
+          return galaxyReply("/api/invocations/{invocation_id}/jobs_summary", {
+            populated_state: "ok",
+            states: { [jobState]: 1 },
+          });
         if (url.pathname === "/api/histories/h1/contents")
-          return Response.json([
+          return galaxyReply("/api/histories/{history_id}/contents", [
             { id: "d1", name: "Result report", state: "ok", extension: "txt" },
           ]);
         throw new Error(`Unexpected read: ${url.pathname}`);

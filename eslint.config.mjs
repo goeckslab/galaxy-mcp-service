@@ -47,6 +47,21 @@ export default tseslint.config(
     rules: { "no-console": "error" },
   },
   {
+    files: ["tests/{unit,integration,contract}/**/*.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "CallExpression[callee.object.name='Response'][callee.property.name='json'][arguments.length=1]",
+          message:
+            "Answer as Galaxy does with galaxyReply (tests/helpers/galaxy-reply.ts), which checks " +
+            "the fields against its API description; otherReply is for anything else.",
+        },
+      ],
+    },
+  },
+  {
     files: typeChecked,
     extends: [tseslint.configs.recommendedTypeCheckedOnly],
     languageOptions: {

@@ -7,6 +7,7 @@ import {
   recordRunPurposeLater,
 } from "../../apps/service/src/run-purpose.js";
 import { postModern, startTestService } from "../helpers/service.js";
+import { galaxyReply, type GalaxyAnswer } from "../helpers/galaxy-reply.js";
 
 const baseUrl = "https://galaxy.example.test";
 let stop: () => Promise<void> = async () => undefined;
@@ -18,12 +19,12 @@ afterEach(async () => {
 /** A Galaxy that accepts one run and reports it under the given request state. */
 function galaxy(
   options: {
-    states?: string[];
+    states?: GalaxyAnswer<"/api/tool_requests/{id}/state">[];
     jobs?: number;
     refuseAnnotation?: string;
     dropsCollectionAnnotations?: boolean;
     existing?: Record<string, string>;
-    split?: string[];
+    split?: ("new" | "ok" | "failed")[];
     mappedSplit?: string[];
     collectionErrors?: (number | "dropped")[];
     failOnce?: string[];
@@ -38,71 +39,89 @@ function galaxy(
   const split = [...(options.split ?? [])];
   const mappedSplit = [...(options.mappedSplit ?? [])];
   const requests: string[] = [];
-  const annotations = new Map<string, unknown>(Object.entries(options.existing ?? {}));
+  const annotations = new Map<string, string>(Object.entries(options.existing ?? {}));
   const fetchImpl: typeof fetch = async (input, init) => {
     const request = input instanceof Request ? input : new Request(input, init);
     const path = new URL(request.url).pathname;
     requests.push(`${request.method} ${path}`);
     if (request.method === "POST" && path === "/api/jobs")
-      return Response.json({ tool_request_id: "r1" });
+      return galaxyReply("/api/jobs", { tool_request_id: "r1" }, "post");
     if (request.method === "POST" && path === "/api/histories")
-      return Response.json({
-        id: "h9",
-        name: new URLSearchParams(await request.text()).get("name"),
-        state: "new",
-      });
+      return galaxyReply(
+        "/api/histories",
+        {
+          id: "h9",
+          name: new URLSearchParams(await request.text()).get("name"),
+          state: "new",
+        },
+        "post",
+      );
     if (request.method === "PUT" && path === "/api/histories/h9") {
       if (options.refuseAnnotation === "h9")
         return Response.json({ err_msg: "Unavailable" }, { status: 503 });
       annotations.set(
         "histories/h9",
-        ((await request.json()) as { annotation: unknown }).annotation,
+        ((await request.json()) as { annotation: string }).annotation,
       );
-      return Response.json({ id: "h9" });
+      return galaxyReply("/api/histories/{history_id}", { id: "h9" }, "put");
     }
     if (request.method === "GET" && path === "/api/histories/h1")
-      return Response.json({ id: "h1", annotation: annotations.get("histories/h1") ?? null });
+      return galaxyReply("/api/histories/{history_id}", {
+        id: "h1",
+        annotation: annotations.get("histories/h1") ?? null,
+      });
     if (request.method === "PUT" && path === "/api/histories/h1") {
       annotations.set(
         "histories/h1",
-        ((await request.json()) as { annotation: unknown }).annotation,
+        ((await request.json()) as { annotation: string }).annotation,
       );
-      return Response.json({ id: "h1" });
+      return galaxyReply("/api/histories/{history_id}", { id: "h1" }, "put");
     }
     const [, kind, shown] =
       /^\/api\/histories\/h1\/contents\/(datasets|dataset_collections)\/([^/]+)$/.exec(path) ?? [];
     if (request.method === "GET" && shown && shown === options.denied)
       return Response.json({ err_msg: "Provided API key is not valid" }, { status: 401 });
     if (request.method === "GET" && shown)
-      return Response.json({ id: shown, annotation: annotations.get(`${kind}/${shown}`) ?? null });
+      return galaxyReply("/api/histories/{history_id}/contents/{type}s/{id}", {
+        id: shown,
+        annotation: annotations.get(`${kind}/${shown}`) ?? null,
+      });
     if (path === "/api/tool_requests/r1/state")
-      return Response.json(states.length > 1 ? states.shift() : states[0]);
+      return galaxyReply(
+        "/api/tool_requests/{id}/state",
+        (states.length > 1 ? states.shift() : states[0])!,
+      );
     // As Galaxy answers: `request` is the tool's inputs. It names neither the history nor the tool.
     if (path === "/api/tool_requests/r1")
-      return Response.json({
+      return galaxyReply("/api/tool_requests/{id}", {
         id: "r1",
         state: "submitted",
         request: { input: { src: "hda", id: "d1" }, lineNum: 5 },
         jobs: Array.from({ length: options.jobs ?? 1 }, (_, index) => ({
           id: `j${index}`,
-          src: "job",
+          src: "job" as const,
         })),
         implicit_collections: [
-          ...((options.jobs ?? 1) > 1 ? [{ id: "c1", src: "hdca", output_name: "html_file" }] : []),
-          ...(options.mappedSplit ? [{ id: "c3", src: "hdca", output_name: "pieces" }] : []),
+          ...((options.jobs ?? 1) > 1
+            ? [{ id: "c1", src: "hdca" as const, output_name: "html_file" }]
+            : []),
+          ...(options.mappedSplit
+            ? [{ id: "c3", src: "hdca" as const, output_name: "pieces" }]
+            : []),
         ],
       });
-    if (path === "/api/jobs/j0") return Response.json({ id: "j0", history_id: "h1", state: "new" });
+    if (path === "/api/jobs/j0")
+      return galaxyReply("/api/jobs/{job_id}", { id: "j0", history_id: "h1", state: "new" });
     const job = /^\/api\/jobs\/(j\d+)\/outputs$/.exec(path)?.[1];
     if (job)
-      return Response.json([
+      return galaxyReply("/api/jobs/{job_id}/outputs", [
         { name: "html_file", dataset: { id: `${job}-html`, src: "hda" } },
         { name: "text_file", dataset: { id: `${job}-text`, src: "hda" } },
         ...(job === "j0"
-          ? [{ name: "plots", dataset_collection_instance: { id: "c0", src: "hdca" } }]
+          ? [{ name: "plots", dataset_collection_instance: { id: "c0", src: "hdca" as const } }]
           : []),
         ...(job === "j0" && options.split
-          ? [{ name: "pieces", dataset_collection_instance: { id: "c2", src: "hdca" } }]
+          ? [{ name: "pieces", dataset_collection_instance: { id: "c2", src: "hdca" as const } }]
           : []),
       ]);
     // Like Split file: Galaxy creates the collection empty and adds its datasets when the job finishes.
@@ -112,7 +131,7 @@ function galaxy(
       if (failure !== undefined)
         return Response.json({ err_msg: "Unavailable" }, { status: failure });
       const populated = split.length > 1 ? split.shift() : split[0];
-      return Response.json({
+      return galaxyReply("/api/dataset_collections/{hdca_id}", {
         id: "c2",
         collection_type: "list",
         populated_state: populated,
@@ -136,7 +155,7 @@ function galaxy(
       const state = mappedSplit.length > 1 ? mappedSplit.shift() : mappedSplit[0];
       const first = state !== "new";
       const second = state === "ok";
-      return Response.json({
+      return galaxyReply("/api/dataset_collections/{hdca_id}", {
         id: "c3",
         collection_type: "list:list",
         populated_state: "ok",
@@ -165,7 +184,7 @@ function galaxy(
     }
     // A job's own output collection is nested; the collection of a mapped run holds each job's report.
     if (path === "/api/dataset_collections/c0")
-      return Response.json({
+      return galaxyReply("/api/dataset_collections/{hdca_id}", {
         id: "c0",
         collection_type: "list:paired",
         elements: [
@@ -181,11 +200,11 @@ function galaxy(
         ],
       });
     if (path === "/api/dataset_collections/c1")
-      return Response.json({
+      return galaxyReply("/api/dataset_collections/{hdca_id}", {
         id: "c1",
         collection_type: "list",
         elements: Array.from({ length: options.jobs ?? 1 }, (_, index) => ({
-          element_type: "hda",
+          element_type: "hda" as const,
           object: { id: `j${index}-html` },
         })),
       });
@@ -198,12 +217,16 @@ function galaxy(
       if (dropOnce.delete(item[2]!)) throw new TypeError("fetch failed");
       if (failOnce.delete(item[2]!))
         return Response.json({ err_msg: "Unavailable" }, { status: 503 });
-      const { annotation } = (await request.json()) as { annotation: unknown };
+      const { annotation } = (await request.json()) as { annotation: string };
       // Galaxy answers a collection update with the fields it changed; older servers drop the annotation.
       if (item[1] === "dataset_collections" && options.dropsCollectionAnnotations)
-        return Response.json({});
+        return galaxyReply("/api/histories/{history_id}/contents/{type}s/{id}", {}, "put");
       annotations.set(`${item[1]}/${item[2]}`, annotation);
-      return Response.json(item[1] === "dataset_collections" ? { annotation } : { id: item[2] });
+      return galaxyReply(
+        "/api/histories/{history_id}/contents/{type}s/{id}",
+        item[1] === "dataset_collections" ? { annotation } : { id: item[2]! },
+        "put",
+      );
     }
     return Response.json({ err_msg: `Unexpected ${request.method} ${path}` }, { status: 404 });
   };

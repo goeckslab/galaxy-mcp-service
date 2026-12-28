@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { postModern, startTestService } from "../helpers/service.js";
+import { galaxyReply } from "../helpers/galaxy-reply.js";
 
 const galaxy = { instance: "galaxy.example.test", url: "https://galaxy.example.test" };
 let stop: () => Promise<void> = async () => undefined;
@@ -29,9 +30,12 @@ async function service(pages: Dataset[][]) {
           const page = pages[Math.min(queries.length - 1, pages.length - 1)]!;
           // Like Galaxy, return only the datasets a type_id-in filter names.
           const named = url.searchParams.getAll("q").indexOf("type_id-in");
-          if (named < 0) return Response.json(page);
+          if (named < 0) return galaxyReply("/api/histories/{history_id}/contents", page);
           const wanted = url.searchParams.getAll("qv")[named]!.split(",");
-          return Response.json(page.filter((dataset) => wanted.includes(`dataset-${dataset.id}`)));
+          return galaxyReply(
+            "/api/histories/{history_id}/contents",
+            page.filter((dataset) => wanted.includes(`dataset-${dataset.id}`)),
+          );
         }
         return Response.json({ err_msg: "Unexpected request" }, { status: 404 });
       },

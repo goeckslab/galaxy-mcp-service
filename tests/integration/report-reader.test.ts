@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { readDatasetReport } from "../../apps/service/src/report-reader.js";
 import { postModern, startTestService } from "../helpers/service.js";
 import { rasterImage, reportPdf } from "../helpers/report.js";
+import { galaxyReply } from "../helpers/galaxy-reply.js";
 
 const png =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
@@ -42,7 +43,12 @@ function connection(
       expect(request.url).toMatch(/^https:\/\/galaxy\.example\.test\/galaxy\/api\/datasets\//);
       if (new URL(request.url).pathname.endsWith("/display"))
         return new Response(typeof content === "string" ? content : new Uint8Array(content));
-      return Response.json({ name: "QC report", state: "ok", file_ext: format, ...metadata });
+      return galaxyReply("/api/datasets/{dataset_id}", {
+        name: "QC report",
+        state: "ok",
+        file_ext: format,
+        ...metadata,
+      });
     }),
   };
 }
@@ -224,7 +230,9 @@ it("does not invent missing figures and discloses merged cells and invalid text 
 it("enforces streamed byte limits and does not leave partial report files", async () => {
   const conn = connection();
   conn.fetchImpl
-    .mockImplementationOnce(async () => Response.json({ state: "ok", file_ext: "html" }))
+    .mockImplementationOnce(async () =>
+      galaxyReply("/api/datasets/{dataset_id}", { state: "ok", file_ext: "html" }),
+    )
     .mockImplementationOnce(
       async () =>
         new Response(
@@ -290,7 +298,11 @@ it("keeps same-id reports isolated by account and instance, without a shared rep
           expect(request.headers.get("x-api-key")).toBe(`fixture-${instance}`);
           return request.url.includes("/display")
             ? new Response(`Only ${instance} evidence`)
-            : Response.json({ state: "ok", file_ext: "txt", name: `${instance} report` });
+            : galaxyReply("/api/datasets/{dataset_id}", {
+                state: "ok",
+                file_ext: "txt",
+                name: `${instance} report`,
+              });
         },
       };
       return readDatasetReport(args, conn, new AbortController().signal);
@@ -332,7 +344,9 @@ it("bounds concurrent reads, releases capacity after failure, and cancels error 
   const cancelled = vi.fn();
   const denied = connection();
   denied.fetchImpl
-    .mockImplementationOnce(async () => Response.json({ state: "ok", file_ext: "html" }))
+    .mockImplementationOnce(async () =>
+      galaxyReply("/api/datasets/{dataset_id}", { state: "ok", file_ext: "html" }),
+    )
     .mockImplementationOnce(
       async () => new Response(new ReadableStream({ cancel: cancelled }), { status: 403 }),
     );

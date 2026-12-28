@@ -5,6 +5,7 @@ import { expect, it } from "vitest";
 import { loadUniversalAuth } from "../../apps/service/src/auth.js";
 import { createUsage } from "../../apps/service/src/usage.js";
 import { modernRequest, startTestService } from "../helpers/service.js";
+import { galaxyReply, otherReply } from "../helpers/galaxy-reply.js";
 
 it("routes one authorization concurrently across sites with identical handles and no fallback or credential disclosure", async () => {
   const issuer = "https://auth.example.test";
@@ -24,7 +25,7 @@ it("routes one authorization concurrently across sites with identical handles an
       const url = new URL(request.url);
       if (url.origin === issuer) {
         if (request.method === "GET")
-          return Response.json({
+          return otherReply({
             issuer,
             authorization_endpoint: `${issuer}/auth`,
             token_endpoint: `${issuer}/token`,
@@ -35,7 +36,7 @@ it("routes one authorization concurrently across sites with identical handles an
             scopes_supported: ["galaxy:full"],
             token_endpoint_auth_methods_supported: ["none"],
           });
-        return Response.json({
+        return otherReply({
           active: true,
           iss: issuer,
           aud: resource,
@@ -62,27 +63,30 @@ it("routes one authorization concurrently across sites with identical handles an
         file_ext: "html",
         extension: "html",
         history_content_type: "dataset",
-      };
+      } as const;
       if (url.pathname.endsWith("/api/histories"))
-        return Response.json(
-          request.method === "POST"
-            ? { id: "h1", name: `${site} created history` }
-            : [{ id: "h1", name: `${site} history`, state: "ok" }],
-        );
-      if (url.pathname.endsWith("/api/histories/h1/contents")) return Response.json([dataset]);
+        return request.method === "POST"
+          ? galaxyReply("/api/histories", { id: "h1", name: `${site} created history` }, "post")
+          : galaxyReply("/api/histories", [{ id: "h1", name: `${site} history` }]);
+      if (url.pathname.endsWith("/api/histories/h1/contents"))
+        return galaxyReply("/api/histories/{history_id}/contents", [dataset]);
       if (url.pathname.endsWith("/api/datasets/d1/display"))
         return new Response(`<h1>${site} findings</h1><img src="data:image/png;base64,${png}">`);
       if (url.pathname.endsWith("/api/datasets/d1/get_content_as_text"))
-        return Response.json({ item_data: `<h1>${site} findings</h1>`, truncated: false });
-      if (url.pathname.endsWith("/api/datasets/d1")) return Response.json(dataset);
+        return galaxyReply("/api/datasets/{dataset_id}/get_content_as_text", {
+          item_data: `<h1>${site} findings</h1>`,
+          truncated: false,
+        });
+      if (url.pathname.endsWith("/api/datasets/d1"))
+        return galaxyReply("/api/datasets/{dataset_id}", dataset);
       if (url.pathname.endsWith("/api/tool_requests/r1"))
-        return Response.json({
+        return galaxyReply("/api/tool_requests/{id}", {
           state: "submitted",
           jobs: [{ id: "j1" }],
           implicit_collections: [],
         });
       if (url.pathname.endsWith("/api/jobs/j1"))
-        return Response.json({
+        return galaxyReply("/api/jobs/{job_id}", {
           id: "j1",
           state: site === "us" ? "ok" : "running",
           history_id: "h1",
