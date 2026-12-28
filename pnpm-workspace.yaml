@@ -4,3 +4,7 @@ packages:
 allowBuilds:
   esbuild: true
 
+
+# galaxy-mcp and the galaxy-ops it was built with, packed from one commit (see vendor/README.md).
+overrides:
+  "@galaxyproject/galaxy-ops": file:vendor/galaxyproject-galaxy-ops-0.5.0.tgz
