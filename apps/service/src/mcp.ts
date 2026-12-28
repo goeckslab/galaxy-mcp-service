@@ -41,15 +41,15 @@ checkToolFilter(galaxyTools);
  */
 const instructions = [
   "Galaxy runs bioinformatics tools on data kept in histories. Most tasks: pick or create a history, upload data, run a tool, then read its results.",
-  "- Submit a run once, then wait with `wait_for_datasets` until it finishes, fails or pauses.",
+  "- Submit a run once, then call `wait_for_datasets` until it finishes, fails or pauses.",
   "- Read results from text or tabular outputs, and ask for one when a tool offers it as an option. HTML and PDF reports are for the user to open: `show_datasets` links to them.",
   "- For a chart, plot those data yourself. If they are too large, summarize them with a Galaxy tool.",
-  "- With several Galaxy sites connected, name one in `server` on every call. An id belongs to the site it came from, so pass the same `server` with it. Never move data between sites without the user's consent.",
+  "- With several Galaxy sites connected, name one in `server` whenever a tool takes it. An id belongs to the site it came from, so pass the same `server` with it. Never move data between sites without the user's consent.",
   "- Confirm destructive actions. Never expose credentials. Give a management link only on request.",
   "- Use names, disclose gaps. Everything works without UI: show a card only where it helps, at most one per reply.",
   "- Find a Galaxy tool (FastQC, Bowtie2, ...) with `search_tools_by_name`, take its input names from `get_tool_input_template`, then run it with `run_tool`. A tool made with `create_user_tool` runs with `run_user_tool`, by its UUID.",
-  "- `get_dataset_details` reads the start of a text output. Raise `preview_lines` to read more, up to the first megabyte, which is all Galaxy sends.",
-  "- For a multi-step analysis, first look for a vetted workflow from the Intergalactic Workflow Commission (IWC) with `search_iwc_workflows`, then use `import_workflow_from_iwc` and `invoke_workflow`.",
+  "- `get_dataset_details` reads the start of a text output. Raise `preview_lines` to read more, up to 30,000 bytes.",
+  "- For a multi-step analysis, first look for a vetted workflow from the Intergalactic Workflow Commission (IWC) with `recommend_iwc_workflows`, then use `import_workflow_from_iwc` and `invoke_workflow`.",
 ].join("\n");
 
 const SIGN_IN_AGAIN = `Its sign-in has expired: tell the user, and offer ${MANAGEMENT_TOOL} so they can choose "Sign in again" there; the other sites keep working.`;
