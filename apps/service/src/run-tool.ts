@@ -88,7 +88,7 @@ interface ToolRun {
   implicit_collections: Output[];
 }
 interface ToolRequest {
-  state_message?: unknown;
+  state_message?: string | { err_msg?: string } | null;
   jobs: { id: string }[];
   implicit_collections: { id: string; output_name: string }[];
 }
@@ -242,10 +242,8 @@ async function submitLegacy(args: RunInput, ctx: GalaxyContext): Promise<ToolRun
 }
 
 /** Galaxy's reason for a request it could not turn into jobs: a string in 26.0, an object from 26.1 on. */
-const reason = (message: unknown): string =>
-  typeof message === "string" && message
-    ? message
-    : String((message as { err_msg?: unknown } | null)?.err_msg ?? "it gave no reason");
+const reason = (message: ToolRequest["state_message"]) =>
+  (typeof message === "string" ? message : message?.err_msg) || "it gave no reason";
 
 async function submit(args: RunInput, ctx: GalaxyContext): Promise<ToolRun> {
   if (ctx.baseUrl !== undefined && legacySubmissionHosts.has(new URL(ctx.baseUrl).hostname))

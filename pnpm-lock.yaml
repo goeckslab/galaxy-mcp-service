@@ -18,8 +18,8 @@ importers:
         specifier: ^10.0.1
         version: 10.0.1(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))
       '@galaxyproject/galaxy-api-client':
-        specifier: 26.1.1
-        version: 26.1.1(typescript@6.0.3)
+        specifier: 26.1.2
+        version: 26.1.2(typescript@6.0.3)
       '@modelcontextprotocol/client':
         specifier: 2.6.0
         version: 2.6.0
@@ -314,11 +314,6 @@ packages:
   '@eslint/plugin-kit@0.7.3':
     resolution: {integrity: sha512-IkO+/KEUvwbVpiURZg+P7zF74z5Jxe0UgJxVni+RtoHQ6IZieXaO02kmadomap/q+l6bc/jdPGGqTjhuZnuz1Q==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
-
-  '@galaxyproject/galaxy-api-client@26.1.1':
-    resolution: {integrity: sha512-ZMytU56O4js4me9m5W9bhBQNkPC1I8/MS1ZEbxTmepQc7ljipI0XGGBHi+7dpNbdeuS3N7ppPetMd72WMvhTkg==}
-    peerDependencies:
-      typescript: '>=4.5.0'
 
   '@galaxyproject/galaxy-api-client@26.1.2':
     resolution: {integrity: sha512-+hZS5LxUez1pALSIRSauEXdqZlebWIcKznRvxhCavTzOjIpqhL12w3tbtjUR3DtsUtYzDWPfYV39qzsDxjVlNA==}
@@ -2170,11 +2165,6 @@ snapshots:
     dependencies:
       '@eslint/core': 1.2.1
       levn: 0.4.1
-
-  '@galaxyproject/galaxy-api-client@26.1.1(typescript@6.0.3)':
-    dependencies:
-      openapi-fetch: 0.17.0
-      typescript: 6.0.3
 
   '@galaxyproject/galaxy-api-client@26.1.2(typescript@6.0.3)':
     dependencies:

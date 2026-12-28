@@ -33,7 +33,7 @@
   "devDependencies": {
     "@eslint/compat": "^2.1.1",
     "@eslint/js": "^10.0.1",
-    "@galaxyproject/galaxy-api-client": "26.1.1",
+    "@galaxyproject/galaxy-api-client": "26.1.2",
     "@modelcontextprotocol/client": "2.6.0",
     "@types/express": "^5.0.0",
     "@types/node": "^22.20.8",

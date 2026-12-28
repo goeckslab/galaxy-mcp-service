@@ -4,13 +4,8 @@ import { includeIgnoreFile } from "@eslint/compat";
 import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 
-// Rules that read types run on the code that stays here: the broker and the service's own
-// layer (HTTP app, sign-in checking, connections, logging, public pages, usage). The tools and
-// cards are moving to galaxyproject/galaxy-mcp, where they are linted.
-const typeChecked = [
-  "apps/broker/src/**/*.ts",
-  "apps/service/src/{app,auth,galaxy-connection,index,public-pages,request-log,usage}.ts",
-];
+// Rules that read types run on all of the broker and the service.
+const typeChecked = ["apps/*/src/**/*.ts"];
 
 export default tseslint.config(
   // What Git ignores (builds, dependencies, virtualenvs, local copies) is not ours to lint.
