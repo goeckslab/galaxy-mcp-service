@@ -110,14 +110,13 @@ class UserCheckTest(unittest.TestCase):
 
 
 REPLIES = {
-    "get_galaxy_connections": {"connections": [{"instance": "usegalaxy"}]},
-    "get_histories": {"histories": []},
+    "get_galaxy_connections": {"data": {"connections": [{"server": "usegalaxy"}]}},
+    "get_histories": {"data": []},
     "create_history": {"data": {"id": "history"}},
-    "start_file_upload": {"upload": {"url": f"{ORIGIN}/upload", "session_id": "session"}},
+    "start_file_upload": {"data": {"upload_url": f"{ORIGIN}/upload", "session_id": "session"}},
     "finish_file_upload": {"data": {"outputs": [{"id": "dataset"}]}},
-    "wait_for_datasets": {"data": {"done": True, "failed": [], "missing": []}},
-    "run_tool": {"data": {"toolRequestId": "run"}},
-    "get_run_status": {"run": {"state": "completed", "jobs": {"failed": 0}}},
+    "wait_for_datasets": {"data": {"done": True, "datasets": [{"state": "ok"}]}},
+    "run_tool": {"data": {"outputs": [{"id": "output"}]}},
 }
 
 

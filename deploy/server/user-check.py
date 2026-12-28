@@ -215,37 +215,23 @@ class Session:
         return content
 
 
-def wait(session, instance, history, dataset):
+def wait(session, server, history, dataset):
     """Until the dataset is ready; Galaxy's queue on a busy day takes minutes."""
     for _ in range(WAIT_ROUNDS):
         data = session.call(
             "wait_for_datasets",
             {
-                "instance": instance,
-                "historyId": history,
-                "datasetIds": [dataset],
-                "timeoutSeconds": 45,
+                "server": server,
+                "history_id": history,
+                "dataset_ids": [dataset],
+                "timeout_seconds": 45,
             },
         )["data"]
-        if data["failed"] or data["missing"]:
-            raise CheckFailed(f"dataset {dataset} failed in Galaxy")
         if data["done"]:
+            if [item["state"] for item in data["datasets"]] != ["ok"]:
+                raise CheckFailed(f"dataset {dataset} failed in Galaxy")
             return
     raise CheckFailed(f"dataset {dataset} still processing after {WAIT_ROUNDS * 45 // 60} minutes")
-
-
-def wait_run(session, instance, run_id):
-    """Until the tool run has finished, as get_run_status reports it."""
-    for _ in range(WAIT_ROUNDS):
-        run = session.call(
-            "get_run_status", {"instance": instance, "kind": "tool", "runId": run_id}
-        )["run"]
-        if run["state"] == "completed":
-            return
-        if run["jobs"]["failed"] or run["state"] == "failed":
-            raise CheckFailed(f"run {run_id} failed: {run.get('message', '')}")
-        time.sleep(45)
-    raise CheckFailed(f"run {run_id} not finished after {WAIT_ROUNDS * 45 // 60} minutes")
 
 
 def check(path):
@@ -254,29 +240,29 @@ def check(path):
     step = "connection"
     try:
         session = Session(path, connection)
-        sites = session.call("get_galaxy_connections", {})["connections"]
+        sites = session.call("get_galaxy_connections", {})["data"]["connections"]
         if len(sites) != 1:
             raise CheckFailed(f"{len(sites)} Galaxy sites; connect it again with exactly one")
-        instance = sites[0]["instance"]
+        server = sites[0]["server"]
 
         step = "history"
-        histories = session.call("get_histories", {"instance": instance, "limit": 20})["histories"]
+        histories = session.call("get_histories", {"server": server, "limit": 20})["data"]
         history = next((item["id"] for item in histories if item["name"] == HISTORY_NAME), None)
         if history is None:
             history = session.call(
                 "create_history",
                 {
-                    "instance": instance,
-                    "historyName": HISTORY_NAME,
+                    "server": server,
+                    "history_name": HISTORY_NAME,
                     "purpose": "Scheduled check of the hosted service.",
                 },
             )["data"]["id"]
 
         step = "local file upload"
-        target = {"instance": instance, "historyId": history, "fileName": "user-check.txt"}
-        upload = session.call("start_file_upload", {**target, "size": len(FILE_BYTES)})["upload"]
+        target = {"server": server, "file_name": "user-check.txt"}
+        upload = session.call("start_file_upload", {**target, "size": len(FILE_BYTES)})["data"]
         status, _, _ = request(
-            upload["url"],
+            upload["upload_url"],
             FILE_BYTES,
             {
                 "Tus-Resumable": "1.0.0",
@@ -287,23 +273,24 @@ def check(path):
         )
         if status != 204:
             raise CheckFailed(f"sending the file answered HTTP {status}")
-        dataset = session.call("finish_file_upload", {**target, "sessionId": upload["session_id"]})[
-            "data"
-        ]["outputs"][0]["id"]
-        wait(session, instance, history, dataset)
+        dataset = session.call(
+            "finish_file_upload",
+            {**target, "history_id": history, "session_id": upload["session_id"]},
+        )["data"]["outputs"][0]["id"]
+        wait(session, server, history, dataset)
 
         step = "tool run"
         run = session.call(
             "run_tool",
             {
-                "instance": instance,
-                "historyId": history,
-                "toolId": "cat1",
+                "server": server,
+                "history_id": history,
+                "tool_id": "cat1",
                 "inputs": {"input1": {"src": "hda", "id": dataset}},
                 "purpose": "Scheduled check that a tool runs on an uploaded file.",
             },
         )
-        wait_run(session, instance, run["data"]["toolRequestId"])
+        wait(session, server, history, run["data"]["outputs"][0]["id"])
     except CheckFailed as error:
         return f"{step}: {error}"
     except Exception as error:
