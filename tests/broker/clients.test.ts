@@ -130,6 +130,7 @@ describe("Built-in and metadata-document clients", () => {
       }
       for (const redirect_uri of callbacks) {
         const issued = await codeFor("us", clientId, undefined, { redirect_uri });
+        expect(issued.html).toContain(`<strong>${client?.clientName}</strong>`);
         const response = await exchange(issued, { redirect_uri });
         expect(response.status).toBe(200);
         const body = (await response.json()) as Tokens;

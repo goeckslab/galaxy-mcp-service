@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 
 import { errors, type Provider } from "oidc-provider";
 
-import { isClaudeMetadataUrl } from "./clients.js";
+import { clientLabel } from "./clients.js";
 import { ConnectionProblem } from "./faults.js";
 import { failureStatus, markBrowser, readForm, showProblem, type Context } from "./http.js";
 import {
@@ -77,10 +77,6 @@ export function createManagement(deps: {
   };
   const actionToken = (action: Action) => deps.actions.add(action);
 
-  const clientLabelFor = (clientId: string) =>
-    // As on the consent page: a Claude metadata URL is shown as its trusted origin.
-    deps.clientNames.get(clientId) || (isClaudeMetadataUrl(clientId) ? "claude.ai" : clientId);
-
   const renderConnections = async (ctx: Context, managed: Managed, notice = "") => {
     const credential = await store.managedCredential(managed.accountId, managed.sourceGrant);
     let connection: Parameters<typeof connectionsPage>[1];
@@ -90,7 +86,7 @@ export function createManagement(deps: {
           (name) => !credential.connections.some((value) => value.instance === name),
         ) && credential.connections.length < MAX_CONNECTIONS;
       connection = {
-        client: clientLabelFor(credential.clientId),
+        client: clientLabel(deps.clientNames, credential.clientId),
         expiresAt: credential.expiresAt,
         sites: await Promise.all(
           credential.connections.map(async (value) => ({
@@ -154,7 +150,7 @@ export function createManagement(deps: {
         fixed: instance !== undefined,
         other: instance === undefined,
       }),
-      client: clientLabelFor(credential.clientId),
+      client: clientLabel(deps.clientNames, credential.clientId),
       oneSite: instance !== undefined,
     });
   };
