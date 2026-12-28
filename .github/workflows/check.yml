@@ -22,6 +22,7 @@ jobs:
       - run: corepack enable
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3
       - run: pipx install ruff==0.14.10
+      - run: pipx run zizmor==1.33.1 --offline .github/workflows
       - run: pnpm install --frozen-lockfile
       - run: pnpm check:all
       - run: docker build --platform linux/amd64 -t galaxy-mcp-service:check .

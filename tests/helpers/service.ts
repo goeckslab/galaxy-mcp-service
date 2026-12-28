@@ -65,7 +65,7 @@ export const callTool = (
   });
 
 export const issuer = "https://auth.example.test";
-export const resource = "http://127.0.0.1/mcp";
+const resource = "http://127.0.0.1/mcp";
 
 /**
  * Sign-in against a fictional broker. `tokens` says what each token's introspection answers beyond

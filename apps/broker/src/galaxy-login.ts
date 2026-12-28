@@ -193,5 +193,3 @@ export function createGalaxyLogins(
       token(instance, { grant_type: "refresh_token", refresh_token: refreshToken }),
   };
 }
-
-export type GalaxyLogins = ReturnType<typeof createGalaxyLogins>;

@@ -237,10 +237,11 @@ describe("Connecting Galaxy sites on the consent page", () => {
       (await fetch(`${config.issuer}/readyz`, { headers: { host: "127.0.0.1" } })).status,
     ).toBe(200);
     const cancellation = await authorization();
-    const cancelled = await resume(
-      cancellation,
-      await consent(cancellation, "us", { action: "cancel" }),
-    );
+    const cancelPage = await consent(cancellation, "us", { action: "cancel" });
+    const cancelHtml = await cancelPage.clone().text();
+    expect(cancelHtml).toContain("Connection cancelled. Returning to your AI app…");
+    expect(cancelHtml).not.toContain("Finishing your Galaxy connection");
+    const cancelled = await resume(cancellation, cancelPage);
     expect(cancelled.status).toBe(303);
     expect(new URL(cancelled.headers.get("location")!).searchParams.get("error")).toBe(
       "access_denied",
@@ -296,11 +297,17 @@ describe("Connecting Galaxy sites on the consent page", () => {
   });
 
   it("enforces the persisted interaction rate limit", async () => {
-    const auth = await authorization();
-    for (let attempt = 0; attempt < 29; attempt++) {
-      expect((await auth.browser.request(auth.location)).status).toBe(200);
+    // The limit counts by the minute; a run that crossed into the next one started over.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const auth = await authorization();
+      for (let attempt = 0; attempt < 29; attempt++) {
+        expect((await auth.browser.request(auth.location)).status).toBe(200);
+      }
+      expect((await auth.browser.request(auth.location)).status).toBe(429);
+    } finally {
+      vi.useRealTimers();
     }
-    expect((await auth.browser.request(auth.location)).status).toBe(429);
   });
 
   it("supports library form_post responses and changing Galaxy account in the same browser", async () => {

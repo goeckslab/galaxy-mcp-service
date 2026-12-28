@@ -18,6 +18,7 @@ APPS = [
     ("https://chatgpt.com/", "ChatGPT/Codex"),
     ("https://vscode.dev/", "VS Code"),
     ("galaxy-gemini-cli", "Gemini CLI"),
+    ("galaxy-gemini", "Gemini"),
     ("galaxy-claude", "Claude (registered)"),
 ]
 

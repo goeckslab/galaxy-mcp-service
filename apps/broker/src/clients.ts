@@ -46,6 +46,23 @@ export function isAllowedMetadataClient(client: {
   );
 }
 
+/**
+ * The Gemini web app's callback: each custom app a user adds gets its own ID at the end, so this is
+ * registered with a * and matched by isGeminiCallback. Google's relay hands the code to whatever
+ * project the path names. Nobody can create a project with this prefix, as Google Cloud project IDs
+ * cannot contain "_"; between Gemini users we rely, as with other hosted clients, on the client
+ * returning the code only to the account that started connecting.
+ */
+export const geminiCallback =
+  "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-*";
+
+export function isGeminiCallback(value: string): boolean {
+  return (
+    value.startsWith(geminiCallback.slice(0, -1)) &&
+    /^[\w.-]{1,128}$/.test(value.slice(geminiCallback.length - 1))
+  );
+}
+
 // AI clients registered here, each with the callbacks it documents; there is no open dynamic
 // registration. The URL-shaped IDs are the clients' published metadata documents, registered here
 // with only their code flow: Claude Code omits OIDC's application_type and VS Code also declares
@@ -73,6 +90,20 @@ const publicClients: ClientMetadata[] = [
     redirect_uris: ["http://127.0.0.1/", "https://vscode.dev/redirect"],
     token_endpoint_auth_method: "none",
   },
+  // Cursor's published identity, which Grok Bot also uses.
+  {
+    client_id: "https://cursor.com/oauth/mcp-client.json",
+    client_name: "Cursor",
+    application_type: "native",
+    redirect_uris: [
+      "https://www.cursor.com/agents/mcp/oauth/callback",
+      "https://www.cursor.com/bot/mcp/oauth/callback",
+      "https://grok.com/connectors-oauth-exchange-code/",
+      "http://localhost:8787/callback",
+      "http://127.0.0.1:8787/callback",
+    ],
+    token_endpoint_auth_method: "none",
+  },
   {
     client_id: "galaxy-cursor",
     client_name: "Cursor",
@@ -88,6 +119,14 @@ const publicClients: ClientMetadata[] = [
     client_name: "Gemini CLI",
     application_type: "native",
     redirect_uris: ["http://localhost/oauth/callback"],
+    token_endpoint_auth_method: "none",
+  },
+  // The Gemini web app reads no metadata document; its users enter this ID with no secret.
+  {
+    client_id: "galaxy-gemini",
+    client_name: "Gemini",
+    application_type: "web",
+    redirect_uris: [geminiCallback],
     token_endpoint_auth_method: "none",
   },
   {
@@ -161,4 +200,12 @@ export function applicationClients(configured: ClientMetadata[], resourceClientI
     }
   }
   return clients;
+}
+
+/**
+ * The name shown to the user: ours for a registered client. A fetched document's name is
+ * self-asserted, so such a client shows its trusted origin instead.
+ */
+export function clientLabel(names: ReadonlyMap<string, string>, clientId: string) {
+  return names.get(clientId) || (isClaudeMetadataUrl(clientId) ? "claude.ai" : clientId);
 }

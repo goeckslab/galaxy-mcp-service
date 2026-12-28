@@ -10,8 +10,9 @@ Run the checks:
 pnpm check:all
 ```
 
-- `pnpm check` alone covers lint, formatting, types and the service tests; `check:all` adds the Python lint and format check ([ruff](https://docs.astral.sh/ruff/), for example in a virtualenv), the deploy-script tests and the broker tests (Docker needed), as CI runs them.
-- The container build runs `pnpm check` too, so a release with a failing lint, format, type or service test does not build. `pnpm format` fixes the formatting. The broker and deploy tests run only here and in CI.
+- `pnpm check` alone covers lint, unused exports and dependencies ([knip](https://knip.dev/)), formatting, types and the service tests; `check:all` adds the Python lint and format check ([ruff](https://docs.astral.sh/ruff/), for example in a virtualenv), the deploy-script tests and the broker tests (Docker needed), as CI runs them.
+- The container build runs `pnpm check` too, so a release that fails one of them does not build. `pnpm format` fixes the formatting. The broker and deploy tests run only here and in CI.
+- In a test's fake Galaxy, answer with `galaxyReply` (`tests/helpers/galaxy-reply.ts`): it refuses fields and values that the real Galaxy does not send.
 - A change to a tool's name, schema or description usually needs `tests/contract` and `tests/integration` updated.
 
 ## Commits
@@ -24,7 +25,7 @@ pnpm check:all
 ## Review
 
 1. Open a pull request against `main`.
-2. CI ([`.github/workflows/check.yml`](.github/workflows/check.yml)) must pass: the checks above, then a `linux/amd64` image build and a container smoke test.
+2. CI ([`.github/workflows/check.yml`](.github/workflows/check.yml)) must pass: a scan of the workflows ([zizmor](https://docs.zizmor.sh/)), the checks above, then a `linux/amd64` image build and a container smoke test. [`audit.yml`](.github/workflows/audit.yml) looks for known vulnerabilities daily and when the lockfile changes; one that has no fix yet need not hold up your change.
 3. A maintainer reviews it. Push fixes as new commits.
 4. Merging does not deploy. A maintainer tags and releases as in the [operations runbook](docs/operations.md).
 

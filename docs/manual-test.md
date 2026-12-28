@@ -24,7 +24,9 @@ Use an account on test.galaxyproject.org. A connect form expires after ten minut
 | Area | Do | Expect |
 | --- | --- | --- |
 | Pages | Open `/`, `/support`, `/privacy`, `/terms`, `/favicon.png` | 200; images and styles show; the setup steps on `/` name both ways to connect a site (sign in, API key) |
+| Connect | Read the connect page | It names the app that is connecting, for example "Claude Code" when connecting from Claude Code |
 | Connect | Submit a wrong key; a key with a space or an invisible character; a ticked site with no key; no site | 400 with a message saying which |
+| Connect | Press Cancel on the connect page | "Connection cancelled. Returning to your AI app…", then the client reports that access was denied |
 | Connect | Submit the test account's key | The client gets a token; `get_galaxy_connections` lists the site as connected |
 | Token | Refresh after ten minutes | New access token; the refresh token changes |
 | Tools | `get_user`, `get_histories`, `create_history` with a purpose | Results, each naming its site under `server`; the history's annotation is the purpose |
@@ -48,7 +50,7 @@ Then stop the two processes and the database, and delete the test histories.
 Hosted AI clients such as claude.ai and ChatGPT cannot reach your computer. Add a staging run when the change touches:
 
 - cards: in claude.ai and ChatGPT, rescan the tools, ask for your histories, for one history and for chosen datasets; open a row, upload a file from the card, open Galaxy and "Manage connections"; clients without cards must still work;
-- how a client registers or connects (built-in clients, client metadata documents): connect from that client;
+- how a client registers or connects (built-in clients, client metadata documents): connect from that client; for Cursor's published identity, from both Cursor and Grok Bot;
 - the deployed setup: the Dockerfile, [`deploy/lightsail.compose.json`](../deploy/lightsail.compose.json), the [Caddyfile](../deploy/Caddyfile) or the [release playbook](../deploy/server/release.yml).
 
 To bring one up:

@@ -1,4 +1,8 @@
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { knownSites } from "../../apps/broker/src/sites.js";
@@ -95,4 +99,21 @@ it("lists the same Galaxy sites in the site map, the authorization page and the 
     ...file("apps/service/public/home.html").matchAll(/<a href="([^"]+)">[^<]+<span>/g),
   ].map((link) => link[1]);
   expect(linked.sort()).toEqual(sites);
+});
+
+it("writes every setting the Compose file requires into the staging settings", () => {
+  const directory = mkdtempSync(join(tmpdir(), "staging-settings-"));
+  try {
+    const script = fileURLToPath(new URL("../../deploy/test-settings.mjs", import.meta.url));
+    execFileSync(process.execPath, [script, "staging", "mcp.example.org"], { cwd: directory });
+    const written = [
+      ...readFileSync(join(directory, "lightsail.env"), "utf8").matchAll(/^(\w+)=./gm),
+    ].map((setting) => setting[1]);
+    const required = [...JSON.stringify(lightsail).matchAll(/\$\{(\w+):\?/g)].map(
+      (setting) => setting[1],
+    );
+    expect(written).toEqual(expect.arrayContaining(required));
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
 });

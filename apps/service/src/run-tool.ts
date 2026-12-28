@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 import {
   classifyHttp,
   GalaxyError,
@@ -239,8 +241,6 @@ async function submitLegacy(args: RunInput, ctx: GalaxyContext): Promise<ToolRun
   };
 }
 
-const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
 /** Galaxy's reason for a request it could not turn into jobs: a string in 26.0, an object from 26.1 on. */
 const reason = (message: unknown): string =>
   typeof message === "string" && message
@@ -295,7 +295,7 @@ async function readRun(id: string, toolId: string, ctx: GalaxyContext): Promise<
       (state = String(await ask(ctx.client.GET, "/api/tool_requests/{id}/state", path))) === "new"
     ) {
       if (Date.now() + POLL_MS > deadline) return { ...run, incomplete: true };
-      await pause(POLL_MS);
+      await sleep(POLL_MS, undefined, { signal: ctx.signal });
     }
     const request = await ask<ToolRequest>(ctx.client.GET, "/api/tool_requests/{id}", path);
     // Galaxy ends a request as submitted even when it could make none of its jobs.

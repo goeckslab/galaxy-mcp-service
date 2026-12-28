@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { loadUniversalAuth } from "../../apps/service/src/auth.js";
+import { otherReply } from "../helpers/galaxy-reply.js";
 
 const issuer = "https://auth.example.test";
 const resource = "https://mcp.example.test/mcp";
@@ -30,12 +31,12 @@ function load(
     fetchImpl: async (input, init) => {
       const request = new Request(input, init);
       expect(request.redirect).toBe("error");
-      if (request.method === "GET") return Response.json({ ...metadata, ...overrides });
+      if (request.method === "GET") return otherReply({ ...metadata, ...overrides });
       expect(request.url).toBe(`${issuer}/introspect`);
       expect(request.headers.get("authorization")).toBe(
         `Basic ${Buffer.from("fixture-client:fixture-secret").toString("base64")}`,
       );
-      return Response.json({
+      return otherReply({
         active: true,
         aud: audience,
         iss: issuer,

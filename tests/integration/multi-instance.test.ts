@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 
 import { createUsage } from "../../apps/service/src/usage.js";
+import { galaxyReply, otherReply } from "../helpers/galaxy-reply.js";
 import { callTool, startTestService, testAuth } from "../helpers/service.js";
 
 it("sends each call to the site it names, never to another, and counts it there", async () => {
@@ -25,9 +26,10 @@ it("sends each call to the site it names, never to another, and counts it there"
       requests.push(`${request.method} ${url.href}`);
       // Both sites use the same ids.
       const history = { id: "h1", name: `${site} history` };
-      if (url.pathname.endsWith("/api/tools/cat1"))
-        return Response.json({ id: "cat1", inputs: [] });
-      return Response.json(request.method === "POST" ? history : [history]);
+      if (url.pathname.endsWith("/api/tools/cat1")) return otherReply({ id: "cat1", inputs: [] });
+      return request.method === "POST"
+        ? galaxyReply("/api/histories", history, "post")
+        : galaxyReply("/api/histories", [history]);
     },
   );
   const usageDir = mkdtempSync(join(tmpdir(), "usage-"));
@@ -104,7 +106,7 @@ it("starts nothing for a client that left while its token was checked", async ()
     }),
     (request) => {
       requests.push(request.url);
-      return Response.json({});
+      return otherReply({});
     },
   );
   const { verifier } = auth;

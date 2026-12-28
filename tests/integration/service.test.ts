@@ -2,6 +2,7 @@ import { get } from "node:http";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { galaxyReply } from "../helpers/galaxy-reply.js";
 import { callTool, issuer, startTestService, testAuth, withClient } from "../helpers/service.js";
 
 let baseUrl: string;
@@ -140,7 +141,7 @@ describe("HTTP MCP service", () => {
         expect([key, bearer]).toEqual(
           url.host === "us.example.test" ? ["secret-us", null] : [null, "Bearer secret-eu"],
         );
-        return Response.json([{ id: `h-${url.host}`, name: "History" }]);
+        return galaxyReply("/api/histories", [{ id: `h-${url.host}`, name: "History" }]);
       },
     );
     await expect(
@@ -215,7 +216,7 @@ describe("HTTP MCP service", () => {
       }),
       (_request, url) => {
         asked.push(url.host);
-        return Response.json([]);
+        return galaxyReply("/api/histories", []);
       },
     );
     const service = await startTestService({ auth });
@@ -255,7 +256,7 @@ describe("HTTP MCP service", () => {
           { instance: "us", url: "https://us.example.test/galaxy", api_key: "secret-us" },
         ],
       }),
-      () => Response.json([]),
+      () => galaxyReply("/api/histories", []),
     );
     const service = await startTestService({ auth, publicBaseUrl: "https://mcp.example.test" });
     try {

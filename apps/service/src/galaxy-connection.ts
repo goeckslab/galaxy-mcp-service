@@ -55,7 +55,7 @@ export function authenticatedGalaxies(authInfo: AuthInfo): GalaxyConnection[] {
  * The connection's fetch with this request's cancellation, a deadline per exchange, and no redirects.
  * A sign-in's access token goes to Galaxy as a bearer token where the API key header would have.
  */
-export function requestFetch(
+function requestFetch(
   connection: { fetchImpl?: typeof fetch; tokenType?: "bearer" | undefined },
   signal: AbortSignal,
 ): typeof fetch {

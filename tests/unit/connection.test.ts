@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createRequestGalaxyContext } from "../../apps/service/src/galaxy-connection.js";
+import { galaxyReply } from "../helpers/galaxy-reply.js";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -64,7 +65,9 @@ describe("request-scoped Galaxy connection", () => {
 
   it("starts a fresh HTTP deadline on each poll and refuses already-cancelled dispatch", async () => {
     const timeout = vi.spyOn(AbortSignal, "timeout");
-    const fetchImpl = vi.fn<typeof fetch>().mockImplementation(async () => Response.json([]));
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () => galaxyReply("/api/histories", []));
     const controller = new AbortController();
     const galaxy = createRequestGalaxyContext(
       { baseUrl: "https://galaxy.example.test", apiKey: "fixture-key", fetchImpl },

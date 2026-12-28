@@ -39,12 +39,29 @@ describe("Built-in and metadata-document clients", () => {
       ["http://127.0.0.1:43115/", "https://vscode.dev/redirect"],
     ],
     [
+      "https://cursor.com/oauth/mcp-client.json",
+      [
+        "https://www.cursor.com/agents/mcp/oauth/callback",
+        "https://www.cursor.com/bot/mcp/oauth/callback",
+        "https://grok.com/connectors-oauth-exchange-code/",
+        "http://localhost:8787/callback",
+        "http://127.0.0.1:8787/callback",
+      ],
+    ],
+    [
       "galaxy-cursor",
       ["http://localhost:8787/callback", "https://www.cursor.com/agents/mcp/oauth/callback"],
     ],
     [
       "galaxy-gemini-cli",
       ["http://localhost:43116/oauth/callback", "http://localhost:43117/oauth/callback"],
+    ],
+    [
+      "galaxy-gemini",
+      [
+        "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-0123456789abcdef01234567",
+        "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-1234567890-mcp_example_org",
+      ],
     ],
     ["galaxy-grok-build", ["http://localhost:3120/callback", "http://127.0.0.1:43118/callback"]],
     [
@@ -68,7 +85,8 @@ describe("Built-in and metadata-document clients", () => {
       expect(client?.applicationType).toBe(
         clientId.startsWith("https://grok.com/") ||
           clientId.startsWith("https://antigravity.google/") ||
-          clientId === "galaxy-chatgpt"
+          clientId === "galaxy-chatgpt" ||
+          clientId === "galaxy-gemini"
           ? "web"
           : "native",
       );
@@ -81,6 +99,20 @@ describe("Built-in and metadata-document clients", () => {
         "https://grok.com/connectors-oauth-exchange-code",
         "https://grok.com:444/connectors-oauth-exchange-code/",
         "https://console.x.ai/connectors-oauth-exchange-code/?next=evil",
+        "https://oauth-redirect.googleusercontent.com/r/attacker-project",
+        "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-",
+        "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-*",
+        "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-1/../attacker-project",
+        "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-1%2F..%2Fattacker",
+        "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-1?next=evil",
+        "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-1#evil",
+        "https://oauth-redirect.googleusercontent.com/a/user_bound_custom-mcp-1",
+        "https://oauth-redirect.googleusercontent.com.attacker.example/r/user_bound_custom-mcp-1",
+        "http://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-1",
+        "https://cursor.com/bot/mcp/oauth/callback",
+        "https://www.cursor.com/bot/mcp/oauth/callback/extra",
+        "https://www.cursor.com.attacker.example/bot/mcp/oauth/callback",
+        "cursor://anysphere.cursor-mcp/oauth/callback",
       ]) {
         expect(client?.redirectUriAllowed(redirect)).toBe(false);
         const params = new URLSearchParams({
@@ -98,6 +130,7 @@ describe("Built-in and metadata-document clients", () => {
       }
       for (const redirect_uri of callbacks) {
         const issued = await codeFor("us", clientId, undefined, { redirect_uri });
+        expect(issued.html).toContain(`<strong>${client?.clientName}</strong>`);
         const response = await exchange(issued, { redirect_uri });
         expect(response.status).toBe(200);
         const body = (await response.json()) as Tokens;
@@ -249,6 +282,8 @@ describe("Built-in and metadata-document clients", () => {
         "http://claude.ai/oauth/metadata",
         "https://claude.ai/oauth/metadata?redirect=evil",
         "https://claude.ai/profile/metadata",
+        "https://cursor.com/oauth/other-client.json",
+        "https://cursor.com/oauth/mcp-client.json?redirect=evil",
       ])
         await expect(
           broker.provider.Client.find(id).catch(() => undefined),

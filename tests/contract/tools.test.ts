@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { toolTitles } from "../../apps/service/src/tools.js";
+import { galaxyReply } from "../helpers/galaxy-reply.js";
 import { startTestService, testAuth, withClient } from "../helpers/service.js";
 
 const site = "https://galaxy.example.test";
@@ -17,7 +18,7 @@ beforeAll(async () => {
   const auth = await testAuth(
     { site },
     () => ({ galaxy_connections: [{ instance: "site", url: site, api_key: "key" }] }),
-    () => Response.json([]),
+    () => galaxyReply("/api/histories", []),
   );
   service = await startTestService({ auth });
   tools = await withClient(service.baseUrl, "token", async (client) => {

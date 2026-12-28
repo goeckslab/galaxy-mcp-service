@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 
+import { galaxyReply, otherReply } from "../helpers/galaxy-reply.js";
 import { callTool, startTestService } from "../helpers/service.js";
 
 type Answer = Response | undefined | Promise<Response | undefined>;
@@ -22,19 +23,26 @@ async function run(
         const body = text ? JSON.parse(text) : {};
         const given = await galaxy(route, body);
         if (given) return given;
-        if (route === "POST /api/jobs") return Response.json({ tool_request_id: "r1" });
-        if (route === "GET /api/tool_requests/r1/state") return Response.json("submitted");
+        if (route === "POST /api/jobs")
+          return galaxyReply("/api/jobs", { tool_request_id: "r1" }, "post");
+        if (route === "GET /api/tool_requests/r1/state")
+          return galaxyReply("/api/tool_requests/{id}/state", "submitted");
         if (route === "GET /api/tool_requests/r1")
-          return Response.json({ jobs: [{ id: "j1" }], implicit_collections: [] });
+          return galaxyReply("/api/tool_requests/{id}", {
+            jobs: [{ id: "j1" }],
+            implicit_collections: [],
+          });
         if (route === "GET /api/jobs/j1")
-          return Response.json({
+          return galaxyReply("/api/jobs/{job_id}", {
             outputs: { out: { id: "d2", src: "hda" } },
             output_collections: { parts: { id: "c1", src: "hdca" } },
           });
         if (route === "GET /api/histories/h1/contents")
-          return Response.json([{ id: "d2", annotation: null }]);
+          return galaxyReply("/api/histories/{history_id}/contents", [
+            { id: "d2", annotation: null },
+          ]);
         if (route === "PUT /api/histories/h1/contents")
-          return Response.json([{ id: "d2", annotation: body.annotation }]);
+          return otherReply([{ id: "d2", annotation: body.annotation }]);
         throw new Error(`Unexpected request: ${route}`);
       },
     },
@@ -61,7 +69,8 @@ it("submits nested inputs in strict mode and answers with the jobs, the outputs 
     if (route === "POST /api/jobs") submitted = body;
     if (route === "PUT /api/histories/h1/contents") note = body.annotation;
     // Galaxy takes a moment to turn the request into jobs.
-    if (route.endsWith("/state") && states++ === 0) return Response.json("new");
+    if (route.endsWith("/state") && states++ === 0)
+      return galaxyReply("/api/tool_requests/{id}/state", "new");
     return undefined;
   });
   expect(submitted).toEqual({
@@ -88,7 +97,10 @@ it("submits nested inputs in strict mode and answers with the jobs, the outputs 
 it("lists a collection that several jobs fill together once", async () => {
   const { answer } = await run((route) =>
     route === "GET /api/tool_requests/r1"
-      ? Response.json({ jobs: [{ id: "j1" }, { id: "j1" }], implicit_collections: [] })
+      ? galaxyReply("/api/tool_requests/{id}", {
+          jobs: [{ id: "j1" }, { id: "j1" }],
+          implicit_collections: [],
+        })
       : undefined,
   );
   expect(answer.value.data).toMatchObject({ output_collections: [{ id: "c1" }] });
@@ -113,9 +125,9 @@ it("passes on Galaxy's refusal of an input the tool does not have, and runs noth
 
 it("reports a request Galaxy could not turn into jobs as failed, with its reason", async () => {
   const { answer } = await run((route) => {
-    if (route.endsWith("/state")) return Response.json("failed");
+    if (route.endsWith("/state")) return galaxyReply("/api/tool_requests/{id}/state", "failed");
     if (route === "GET /api/tool_requests/r1")
-      return Response.json({
+      return galaxyReply("/api/tool_requests/{id}", {
         jobs: [],
         implicit_collections: [],
         state_message: { err_msg: "Dataset d9 is deleted" },
@@ -139,7 +151,7 @@ it("never makes an accepted run look failed when a later read fails", async () =
 
 it("does not guess when Galaxy accepts a run without naming it, or a gateway hides the answer", async () => {
   const unnamed = await run((route) =>
-    route === "POST /api/jobs" ? Response.json({}) : undefined,
+    route === "POST /api/jobs" ? galaxyReply("/api/jobs", {}, "post") : undefined,
   );
   expect(unnamed.answer.text).toMatch(/outcome unknown/);
   const gateway = await run((route) =>
@@ -166,7 +178,7 @@ it.each([
       if (route === "POST /api/jobs") return Response.json({ err_msg: "broken" }, { status });
       if (route !== "POST /api/tools") return undefined;
       submitted = body;
-      return Response.json({ jobs: [{ id: "j1" }], outputs: [{ id: "d2", output_name: "out" }] });
+      return otherReply({ jobs: [{ id: "j1" }], outputs: [{ id: "d2", output_name: "out" }] });
     },
     { ...site, inputs: { reads: { __class__: "Batch", values: [{ src: "hda", id: "d1" }] } } },
   );
@@ -221,7 +233,7 @@ it("nests the flat keys of an input template before it submits them", async () =
   let submitted;
   const { answer, requests } = await run(
     (route, body) => {
-      if (route === "GET /api/tools/example") return Response.json(grouped);
+      if (route === "GET /api/tools/example") return otherReply(grouped);
       if (route === "POST /api/jobs") submitted = body.inputs;
       return undefined;
     },
@@ -261,7 +273,7 @@ it("leaves a flat key the tool has no place for, for Galaxy to refuse by name", 
   };
   await run(
     (route, body) => {
-      if (route === "GET /api/tools/example") return Response.json(grouped);
+      if (route === "GET /api/tools/example") return otherReply(grouped);
       if (route === "POST /api/jobs") submitted = body.inputs;
       return undefined;
     },
@@ -271,7 +283,7 @@ it("leaves a flat key the tool has no place for, for Galaxy to refuse by name", 
   submitted = undefined;
   await run(
     (route, body) => {
-      if (route === "GET /api/tools/example") return Response.json(grouped);
+      if (route === "GET /api/tools/example") return otherReply(grouped);
       if (route === "POST /api/jobs") submitted = body.inputs;
       return undefined;
     },

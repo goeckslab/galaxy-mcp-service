@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { BrokerConfig } from "../../apps/broker/src/broker.js";
+import { createBroker, type BrokerConfig } from "../../apps/broker/src/broker.js";
 import { loadUniversalAuth } from "../../apps/service/src/auth.js";
 import { callTool, startTestService } from "../helpers/service.js";
 import {
@@ -493,5 +493,38 @@ describe("Signing in through a site's login provider", () => {
     } finally {
       await restartBroker(signInConfig);
     }
+  });
+
+  it("stores nothing when the login provider cannot be reached", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const down = { ...signInConfig.galaxyLogins!.test!, issuer: "http://127.0.0.1:1/realm" };
+    const stored = async () =>
+      (await database.query("SELECT id FROM galaxy_broker_models WHERE model='GalaxySignIn'")).rows;
+    try {
+      await restartBroker({ ...signInConfig, galaxyLogins: { test: down } });
+      const auth = await authorization();
+      const before = await stored();
+      const submitted = await auth.browser.request(auth.location, {
+        method: "POST",
+        headers: { origin: config.issuer, "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams(
+          ticked({ csrf: auth.csrf, consent: "yes", action: "connect", "login.test": "yes" }),
+        ),
+      });
+      expect(submitted.status).toBe(500);
+      expect(logged).toHaveBeenCalledWith(expect.stringMatching(/^Broker consent failed: /));
+      expect(await stored()).toEqual(before);
+    } finally {
+      logged.mockRestore();
+      await restartBroker(signInConfig);
+    }
+  });
+
+  it("refuses to start with a query in a login provider's address, which discovery would lose", async () => {
+    const issuer = `${provider.realm()}?tenant=a`;
+    const login = { ...signInConfig.galaxyLogins!.test!, issuer };
+    await expect(createBroker({ ...signInConfig, galaxyLogins: { test: login } })).rejects.toThrow(
+      "has credentials, a query or a fragment",
+    );
   });
 });
