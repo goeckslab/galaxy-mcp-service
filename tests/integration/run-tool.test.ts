@@ -85,6 +85,18 @@ it("submits nested inputs in strict mode and answers with the jobs, the outputs 
   expect(requests).not.toContain("POST /api/tools");
 });
 
+it("lists a collection that several jobs fill together once", async () => {
+  const { answer } = await run((route) =>
+    route === "GET /api/tool_requests/r1"
+      ? Response.json({ jobs: [{ id: "j1" }, { id: "j1" }], implicit_collections: [] })
+      : undefined,
+  );
+  expect(answer.value.data).toMatchObject({ output_collections: [{ id: "c1" }] });
+  expect((answer.value.data as { output_collections: unknown[] }).output_collections).toHaveLength(
+    1,
+  );
+});
+
 it("passes on Galaxy's refusal of an input the tool does not have, and runs nothing", async () => {
   const { answer, requests } = await run((route) =>
     route === "POST /api/jobs"

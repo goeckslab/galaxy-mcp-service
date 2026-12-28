@@ -243,6 +243,10 @@ async function readRun(id: string, toolId: string, ctx: GalaxyContext): Promise<
         run.outputs.push(...listed(named(made.outputs), "hda"));
         run.output_collections.push(...listed(named(made.output_collections), "hdca"));
       }
+      // Each job of a run mapped over a collection names the collection they fill together.
+      run.output_collections = [
+        ...new Map(run.output_collections.map((made) => [made.id, made])).values(),
+      ];
     }
   } catch {
     return { ...run, incomplete: true };
