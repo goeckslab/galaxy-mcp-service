@@ -40,6 +40,13 @@ export default tseslint.config(
     },
   },
   {
+    // Faults go through logFault, which logs which error it was and never a message that can
+    // quote a key. index.ts reports starting and failing to start.
+    files: ["apps/broker/src/**/*.ts"],
+    ignores: ["apps/broker/src/{faults,index}.ts"],
+    rules: { "no-console": "error" },
+  },
+  {
     files: typeChecked,
     extends: [tseslint.configs.recommendedTypeCheckedOnly],
     languageOptions: {
