@@ -162,3 +162,11 @@ export function applicationClients(configured: ClientMetadata[], resourceClientI
   }
   return clients;
 }
+
+/**
+ * The name shown to the user: ours for a registered client. A fetched document's name is
+ * self-asserted, so such a client shows its trusted origin instead.
+ */
+export function clientLabel(names: ReadonlyMap<string, string>, clientId: string) {
+  return names.get(clientId) || (isClaudeMetadataUrl(clientId) ? "claude.ai" : clientId);
+}

@@ -24,6 +24,7 @@ Use an account on test.galaxyproject.org. A connect form expires after ten minut
 | Area | Do | Expect |
 | --- | --- | --- |
 | Pages | Open `/`, `/support`, `/privacy`, `/terms`, `/favicon.png` | 200; images and styles show; the setup steps on `/` name both ways to connect a site (sign in, API key) |
+| Connect | Read the connect page | It names the app that is connecting, for example "Claude Code" when connecting from Claude Code |
 | Connect | Submit a wrong key; a key with a space or an invisible character; a ticked site with no key; no site | 400 with a message saying which |
 | Connect | Submit the test account's key | The client gets a token; `get_galaxy_connections` lists the site |
 | Token | Refresh after ten minutes | New access token; the refresh token changes |

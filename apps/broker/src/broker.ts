@@ -35,6 +35,9 @@ export async function createBroker(config: BrokerConfig) {
     },
     logins.refresh,
   );
+  const clientNames = new Map(
+    clients.map((client) => [client.client_id, client.client_name || client.client_id]),
+  );
   const policy = interactionPolicy.base();
   policy
     .get("login")!
@@ -154,9 +157,7 @@ export async function createBroker(config: BrokerConfig) {
     issuerOrigin: issuer.origin,
     resource,
     resourceClient: { id: config.resourceClientId, secret: config.resourceClientSecret },
-    clientNames: new Map(
-      clients.map((client) => [client.client_id, client.client_name || client.client_id]),
-    ),
+    clientNames,
     signInNext: (ctx, pending) => signIn.next(ctx, pending),
   });
   const signIn = createSignIn({
@@ -179,6 +180,7 @@ export async function createBroker(config: BrokerConfig) {
     issuerOrigin: issuer.origin,
     resource,
     resourceClientId: config.resourceClientId,
+    clientNames,
     lifetime,
     signInNext: signIn.next,
   });
