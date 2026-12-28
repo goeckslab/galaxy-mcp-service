@@ -19,7 +19,8 @@ import { z } from "zod";
  * has the fields galaxy-mcp's does: the jobs and the outputs to wait for.
  *
  * Where that endpoint is broken, runs go through the legacy one after all: always on the Galaxies in
- * legacySubmissionHosts, and elsewhere when /api/jobs answers 500.
+ * legacySubmissionHosts, and elsewhere when Galaxy answers /api/jobs with a 500 of its own. The
+ * reply to such a run says that the input names were not checked.
  */
 
 /**
@@ -44,6 +45,29 @@ async function ask<T>(send: unknown, path: string, init: unknown): Promise<T> {
   return data;
 }
 
+/** Galaxy's own refusals and failures carry err_msg; a proxy's do not. */
+const fromGalaxy = (error: unknown) =>
+  (error as { err_msg?: unknown } | null | undefined)?.err_msg !== undefined;
+
+/**
+ * Sends a run. When the answer is lost, Galaxy may have the run all the same, so the error says so:
+ * a plain failure would be tried again, and the tool would run twice.
+ */
+async function send<T extends { error?: unknown; response: Response }>(
+  request: Promise<T>,
+): Promise<T> {
+  const lost = (why: string) =>
+    new GalaxyError(
+      `Galaxy's answer was lost (${why}), so the run may have started. Look for it with get_history_contents before submitting it again.`,
+    );
+  const answer = await request.catch((error: unknown) => {
+    throw lost(error instanceof Error ? error.message : String(error));
+  });
+  const { status } = answer.response;
+  if (status === 408 || (status >= 500 && !fromGalaxy(answer.error))) throw lost(`HTTP ${status}`);
+  return answer;
+}
+
 interface Output {
   id: string;
   src: "hda" | "hdca";
@@ -53,6 +77,8 @@ interface ToolRun {
   tool_request_id?: string;
   /** Present when not all jobs and outputs could be read before the reply. */
   incomplete?: true;
+  /** Present when the legacy route took the run, which drops an input it does not know. */
+  inputs_unchecked?: true;
   jobs: { id: string }[];
   outputs: Output[];
   output_collections: Output[];
@@ -105,26 +131,34 @@ const listed = (items: Listed, src: Output["src"]): Output[] =>
   );
 
 async function submitLegacy(args: RunInput, ctx: GalaxyContext): Promise<ToolRun> {
-  const reply = await ask<{
-    jobs?: { id: string }[];
-    outputs?: Listed;
-    output_collections?: Listed;
-    implicit_collections?: Listed;
-  }>(ctx.client.POST, "/api/tools", {
-    body: {
-      tool_id: args.tool_id,
-      ...(args.tool_version !== undefined && { tool_version: args.tool_version }),
-      history_id: args.history_id,
-      inputs: legacyInputs(args.inputs),
-      // The nested input format, the one Galaxy's own tool form sends.
-      input_format: "21.01",
-    },
-  });
+  const {
+    data: reply,
+    error,
+    response,
+  } = await send(
+    (ctx.client.POST as unknown as Send)<{
+      jobs?: { id: string }[];
+      outputs?: Listed;
+      output_collections?: Listed;
+      implicit_collections?: Listed;
+    }>("/api/tools", {
+      body: {
+        tool_id: args.tool_id,
+        ...(args.tool_version !== undefined && { tool_version: args.tool_version }),
+        history_id: args.history_id,
+        inputs: legacyInputs(args.inputs),
+        // The nested input format, the one Galaxy's own tool form sends.
+        input_format: "21.01",
+      },
+    }),
+  );
+  if (!response.ok || error || reply == null) throw classifyHttp(response.status, error);
   if (!reply.jobs?.length)
     throw new GalaxyError(
       `Galaxy reported no jobs for tool ${args.tool_id} in history ${args.history_id}; check the history before submitting again.`,
     );
   return {
+    inputs_unchecked: true,
     jobs: reply.jobs.map(({ id }) => ({ id })),
     outputs: listed(reply.outputs, "hda"),
     output_collections: listed(reply.output_collections, "hdca"),
@@ -143,18 +177,19 @@ const reason = (message: unknown): string =>
 async function submit(args: RunInput, ctx: GalaxyContext): Promise<ToolRun> {
   if (ctx.baseUrl !== undefined && legacySubmissionHosts.has(new URL(ctx.baseUrl).hostname))
     return submitLegacy(args, ctx);
-  const { data, error, response } = await ctx.client.POST("/api/jobs", {
-    body: {
-      tool_id: args.tool_id,
-      ...(args.tool_version !== undefined && { tool_version: args.tool_version }),
-      history_id: args.history_id,
-      inputs: args.inputs,
-      strict: true,
-      send_email_notification: false,
-    },
-  });
-  // A 500 from Galaxy itself leaves no request that will run, so the legacy route can take the run.
-  // A gateway's 502-504 may hide a request Galaxy accepted, so those are not retried.
+  const { data, error, response } = await send(
+    ctx.client.POST("/api/jobs", {
+      body: {
+        tool_id: args.tool_id,
+        ...(args.tool_version !== undefined && { tool_version: args.tool_version }),
+        history_id: args.history_id,
+        inputs: args.inputs,
+        strict: true,
+        send_email_notification: false,
+      },
+    }),
+  );
+  // A 500 of Galaxy's own (send refuses a proxy's) leaves no request that will run, so the legacy route can take it.
   if (response.status === 500) return submitLegacy(args, ctx);
   if (error || !data) throw classifyHttp(response.status, error);
   const id: unknown = data.tool_request_id;
@@ -239,7 +274,7 @@ const runToolOp: Operation<typeof runInput, ToolRun & { noted: number }> = {
   name: "run_tool",
   domain: "tools",
   summary:
-    "Run a Galaxy tool, with inputs shaped as get_tool_input_template gives them. Galaxy refuses an input it does not know. " +
+    "Run a Galaxy tool, with inputs shaped as get_tool_input_template gives them. Galaxy refuses an input it does not know; where it cannot check, the reply says so. " +
     "Answers with the jobs and outputs Galaxy made, without waiting for them to finish: follow them with wait_for_datasets, or get_job_details for a failed one, and do not submit again while they run. " +
     "Give purpose, why, as briefly as makes it clear; it is saved on the outputs.",
   input: runInput,
@@ -249,7 +284,7 @@ const runToolOp: Operation<typeof runInput, ToolRun & { noted: number }> = {
     data: run,
     message: run.incomplete
       ? `Galaxy accepted the run of ${args.tool_id}, but not all of its jobs and outputs could be read yet. Do not submit it again: it can still start, and would then run twice. Look for it with get_history_contents.`
-      : `Started ${args.tool_id} in history ${args.history_id}: ${run.jobs.length} job(s). ${noted ? `Purpose saved on ${noted} output(s).` : "The purpose could not be saved on the outputs."}`,
+      : `Started ${args.tool_id} in history ${args.history_id}: ${run.jobs.length} job(s)${run.tool_request_id && run.jobs.length > MAX_JOBS ? `, with the outputs of the first ${MAX_JOBS} listed` : ""}. ${noted ? `Purpose saved on ${noted} output(s).` : "The purpose could not be saved on the outputs."}${run.inputs_unchecked ? " This Galaxy did not check the input names and runs with the default for one it does not know: compare the parameters in get_job_details with what you sent." : ""}`,
   }),
 };
 

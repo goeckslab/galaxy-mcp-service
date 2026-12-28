@@ -133,8 +133,15 @@ it("does not guess when Galaxy accepts a run without naming it, or a gateway hid
   const gateway = await run((route) =>
     route === "POST /api/jobs" ? new Response("", { status: 504 }) : undefined,
   );
-  expect(gateway.answer.isError).toBe(true);
   expect(gateway.requests).toEqual(["POST /api/jobs"]);
+  const cut = await run(
+    (route) => (route === "POST /api/tools" ? Promise.reject(new Error("reset")) : undefined),
+    { baseUrl: "https://usegalaxy.eu" },
+  );
+  for (const { answer } of [gateway, cut]) {
+    expect(answer.isError).toBe(true);
+    expect(answer.text).toContain("the run may have started");
+  }
 });
 
 it.each([
@@ -144,7 +151,7 @@ it.each([
   let submitted;
   const { answer, requests } = await run(
     (route, body) => {
-      if (route === "POST /api/jobs") return new Response("{}", { status });
+      if (route === "POST /api/jobs") return Response.json({ err_msg: "broken" }, { status });
       if (route !== "POST /api/tools") return undefined;
       submitted = body;
       return Response.json({ jobs: [{ id: "j1" }], outputs: [{ id: "d2", output_name: "out" }] });
@@ -161,5 +168,6 @@ it.each([
     jobs: [{ id: "j1" }],
     outputs: [{ id: "d2", src: "hda", output_name: "out" }],
   });
+  expect(answer.value.message).toContain("did not check the input names");
   expect(requests.includes("POST /api/jobs")).toBe(status === 500);
 });
