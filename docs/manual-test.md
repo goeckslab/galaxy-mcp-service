@@ -30,6 +30,7 @@ Use an account on test.galaxyproject.org. A connect form expires after ten minut
 | Tools | `get_user`, `get_histories`, `create_history` with a purpose | Results, each naming its site under `server`; the history's annotation is the purpose |
 | Tools | `upload_file_from_url`, then `wait_for_datasets` without ids | It lists the upload while it runs, then reports nothing processing |
 | Tools | `run_tool` (`cat1` on the upload) with a purpose, then `wait_for_datasets` with the output's id from the reply | Done; the output's annotation is the purpose |
+| Tools | `get_tool_input_template` for DESeq2, fill in the datasets and `run_tool` with the rest unchanged | Accepted; the output selector is a list, `["pdf"]` |
 | Tools | `run_tool` with an input the tool does not have | Refused, with the input's name; nothing runs |
 | Tools | With two sites connected, `get_histories` without `server`, then with each | Refused, naming both; then each site's own histories |
 | Tools | `start_file_upload`, send the file to its `upload_url`, `finish_file_upload`, then `wait_for_datasets` | The file is a dataset in the history |
