@@ -49,7 +49,9 @@ export function isAllowedMetadataClient(client: {
 /**
  * The Gemini web app's callback: each custom app a user adds gets its own ID at the end, so this is
  * registered with a * and matched by isGeminiCallback. Google's relay hands the code to whatever
- * project the path names, so only this prefix is safe: Google Cloud project IDs cannot contain "_".
+ * project the path names. Nobody can create a project with this prefix, as Google Cloud project IDs
+ * cannot contain "_"; between Gemini users we rely, as with other hosted clients, on the client
+ * returning the code only to the account that started connecting.
  */
 export const geminiCallback =
   "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-*";

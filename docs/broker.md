@@ -129,7 +129,7 @@ Changing `BROKER_LOOKUP_KEY` ends every connection. If the current key may have 
   | ChatGPT with the Galaxy plugin | `galaxy-chatgpt` |
 
 - When upgrading these, recheck their published identities and callbacks: [Codex](https://learn.chatgpt.com/docs/extend/mcp), [Claude](https://claude.com/docs/connectors/building/authentication), [VS Code](https://vscode.dev/oauth/client-metadata.json), [Cursor](https://cursor.com/docs/mcp), [Gemini CLI](https://geminicli.com/docs/tools/mcp-server/), [Gemini web app](https://developers.google.com/connected-apps/mcp/oauth), [Grok](https://grok.com/oauth/mcp-client.json).
-- Any other client: add it to `BROKER_CLIENTS_JSON` with the exact redirect URI from its official docs, never a guessed one or a wildcard. Only the Gemini web app is matched by a pattern, because each custom app added there has its own callback. A public native client:
+- Any other client: add it to `BROKER_CLIENTS_JSON` with the exact redirect URI from its official docs, never a guessed one or a wildcard. Only the Gemini web app is matched by a pattern, because each custom app added there has its own callback, shown under **Advanced features** while adding it. A public native client:
 
   ```json
   [{"client_id": "example-native-client", "client_name": "Example native client", "application_type": "native",
