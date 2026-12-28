@@ -304,6 +304,9 @@ function placeholder(p: Param): unknown {
   return (Array.isArray(values) ? values : [values]).map(item);
 }
 
+/** Types whose empty default means none; the tool request API refuses "" for them. */
+const typesWithoutEmptyValue = new Set<unknown>(["data_column", "color", "directory_uri"]);
+
 function describedDefault(p: Param): unknown {
   const ptype = p.type;
   if (ptype === "data") {
@@ -311,8 +314,9 @@ function describedDefault(p: Param): unknown {
     return p.multiple === true ? [ref] : ref;
   }
   if (ptype === "data_collection") return { src: "hdca", id: "<collection_id>" };
-  const value = p.value ?? p.default;
-  if (isSet(p.optional) && p.value === null) return null;
+  const given = p.value === "" && typesWithoutEmptyValue.has(ptype) ? null : p.value;
+  if (isSet(p.optional) && given === null) return null;
+  const value = given ?? p.default;
   if (ptype === "integer" || ptype === "float") {
     const min = numericValue(p.min) ?? -Infinity;
     const max = numericValue(p.max) ?? Infinity;
