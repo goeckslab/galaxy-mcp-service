@@ -35,7 +35,7 @@ const galaxyTools = {
 checkToolFilter(galaxyTools);
 
 const instructions =
-  "Galaxy tools work without UI. With several sites connected, pass server on every call and keep it with ids; get_galaxy_connections lists them. No transfers between sites without consent. Reads show nothing; show_* tools open a card: only where it helps, at most one per reply. Inspect inputs; submit once, then wait_for_datasets. Use names, disclose gaps. Management links on request. Confirm destructive actions. Never expose credentials.";
+  "Galaxy tools work without UI. With several sites connected, pass server on every call and keep it with ids. No cross-site transfers without consent. Show cards only where they help, at most one per reply. Inspect inputs; submit once, then wait_for_datasets. Read text and tables, not HTML or PDF reports: show_datasets links to those. Summarize large data with a Galaxy tool; plot from data yourself. Use names, disclose gaps. Management links on request. Confirm destructive actions. Never expose credentials.";
 
 const SIGN_IN_AGAIN = `Its sign-in has expired: tell the user, and offer ${MANAGEMENT_TOOL} so they can choose "Sign in again" there; the other sites keep working.`;
 
