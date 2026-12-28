@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import type { BrokerConfig } from "../../apps/broker/src/broker.js";
 import { loadUniversalAuth } from "../../apps/service/src/auth.js";
-import { modernRequest, startTestService } from "../helpers/service.js";
+import { callTool, startTestService } from "../helpers/service.js";
 import {
   Browser,
   type Tokens,
@@ -245,21 +245,15 @@ describe("Signing in through a site's login provider", () => {
     });
     const mcp = await startTestService({ auth: service });
     try {
-      const request = modernRequest("tools/call", {
-        name: "get_histories",
-        arguments: { instance: "test" },
-      });
-      request.headers.set("authorization", `Bearer ${issued.access_token}`);
-      const payload = await (
-        await fetch(`${mcp.baseUrl}/mcp`, {
-          method: "POST",
-          headers: request.headers,
-          body: JSON.stringify(request.body),
-        })
-      ).json();
-      expect(payload.result.structuredContent).toMatchObject({
-        galaxy: { instance: "test" },
-        histories: [{ name: "Signed-in test history" }],
+      const histories = await callTool(
+        mcp.baseUrl,
+        "get_histories",
+        { server: "test" },
+        issued.access_token,
+      );
+      expect(histories.value).toMatchObject({
+        server: "test",
+        data: [{ name: "Signed-in test history" }],
       });
       expect(apiRequests).toContain(`GET /signin/api/histories bearer:${access} key:`);
       expect(mcp.logs.join(" ")).not.toContain(access);

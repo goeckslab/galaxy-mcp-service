@@ -1,7 +1,5 @@
 # Pinned by digest; Dependabot proposes updates.
 FROM node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS base
-RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-pil poppler-utils fonts-dejavu-core \
-  && rm -rf /var/lib/apt/lists/*
 
 FROM base AS build
 
@@ -11,6 +9,7 @@ RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig*.json ./
 COPY apps/service/package.json apps/service/package.json
 COPY apps/broker/package.json apps/broker/package.json
+COPY vendor vendor
 RUN pnpm install --frozen-lockfile
 
 COPY apps apps
@@ -27,12 +26,12 @@ RUN corepack enable && chown node:node /app
 COPY --chown=node:node LICENSE package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY --chown=node:node apps/service/package.json apps/service/package.json
 COPY --chown=node:node apps/broker/package.json apps/broker/package.json
+COPY --chown=node:node vendor vendor
 
 USER node
 RUN pnpm install --prod --frozen-lockfile
 
 COPY --chown=node:node --from=build /app/apps/service/dist apps/service/dist
-COPY --chown=node:node --from=build /app/apps/service/src/report-reader.py apps/service/dist/report-reader.py
 COPY --chown=node:node --from=build /app/apps/service/public apps/service/public
 COPY --chown=node:node --from=build /app/apps/broker/dist apps/broker/dist
 # Where the service keeps its usage counts (USAGE_DIR); a mounted volume takes this owner.

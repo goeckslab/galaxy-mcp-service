@@ -1,27 +1,25 @@
 import {
   classifyHttp,
   GalaxyError,
-  isJobSuccess,
-  isJobTerminal,
-  type AnyOperation,
+  runWithEnvelope,
+  updatePurpose,
   type GalaxyContext,
-  type ImplicitCollectionRef,
-  type JobDetail,
   type Operation,
 } from "@galaxyproject/galaxy-ops";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
 /**
- * Tool runs through Galaxy's tool request API (POST /api/jobs, strict), answered as soon as Galaxy
- * accepts the request, plus the read of a request's progress and a template in the nested shape
- * that API takes. galaxy-ops' own run_tool posts to the legacy /api/tools (still so in 0.5), and
- * its tool request path waits for the jobs to finish, so these live here, in place of the patch
- * this service used to apply to galaxy-ops, until galaxy-ops offers them.
+ * run_tool and get_tool_input_template, in place of galaxy-mcp's own.
  *
- * Where the tool request API is broken, runs go through the legacy /api/tools instead: always on
- * the Galaxies in legacySubmissionHosts, and elsewhere when /api/jobs answers 500. That route starts
- * jobs at once and makes no tool request, so a run's handle is then "jobs:" and its job ids, and
- * the reads below take it in place of a tool request id.
+ * galaxy-mcp submits to Galaxy's legacy /api/tools, which drops an input it does not know and runs
+ * with that parameter's default. These submit to /api/jobs in strict mode, where Galaxy refuses
+ * such an input by name, and give a template in the nested shape that endpoint takes. The reply
+ * has the fields galaxy-mcp's does: the jobs and the outputs to wait for.
+ *
+ * Where that endpoint is broken, runs go through the legacy one after all: always on the Galaxies in
+ * legacySubmissionHosts, and elsewhere when /api/jobs answers 500.
  */
 
 /**
@@ -29,99 +27,63 @@ import { z } from "zod";
  * 2026: requests stay "new" with no jobs, and some tools answer 500, while /api/tools runs them.
  */
 const legacySubmissionHosts = new Set(["usegalaxy.eu"]);
-const LEGACY_RUN = "jobs:";
 
-/** The job ids a legacy run's handle names, or undefined for a tool request id. */
-export function legacyRunJobs(id: string): string[] | undefined {
-  if (!id.startsWith(LEGACY_RUN)) return undefined;
-  const jobs = id.slice(LEGACY_RUN.length).split(",");
-  return jobs.length > 0 && jobs.every((job) => /^[A-Za-z0-9]+$/.test(job)) ? jobs : undefined;
+/** How long a run waits for Galaxy to turn the accepted request into jobs, and how often it asks. */
+const EXPAND_MS = 25_000;
+const POLL_MS = 500;
+/** A tool mapped over a collection can make hundreds of jobs; the outputs of the first are listed. */
+const MAX_JOBS = 20;
+
+type Answer<T> = Promise<{ data?: T; error?: unknown; response: Response }>;
+type Send = <T>(path: string, init: unknown) => Answer<T>;
+
+/** One request to an endpoint, some of which Galaxy's OpenAPI description leaves out; throws unless Galaxy answers it. */
+async function ask<T>(send: unknown, path: string, init: unknown): Promise<T> {
+  const { data, error, response } = await (send as Send)<T>(path, init);
+  if (!response.ok || error || data == null) throw classifyHttp(response.status, error);
+  return data;
 }
 
-type Read<T> = { data?: T; error?: unknown; response: Response };
-const answered = <T>(data: T): Read<T> => ({ data, response: new Response(null, { status: 200 }) });
-
-/** Galaxy's record of a tool request; for a legacy run, what its handle says: submitted, with its jobs. */
-export async function readToolRequest(
-  ctx: GalaxyContext,
-  id: string,
-): Promise<Read<ToolRequestDetail>> {
-  const jobs = legacyRunJobs(id);
-  if (jobs)
-    return answered({
-      state: "submitted",
-      jobs: jobs.map((job) => ({ id: job })),
-      implicit_collections: [],
-    });
-  return (await ctx.client.GET("/api/tool_requests/{id}", {
-    params: { path: { id } },
-  })) as Read<ToolRequestDetail>;
+interface Output {
+  id: string;
+  src: "hda" | "hdca";
+  output_name?: string;
 }
-
-/** A tool request's state; a legacy run's jobs exist from the start, so it is "submitted". */
-export async function readToolRequestState(ctx: GalaxyContext, id: string): Promise<Read<unknown>> {
-  if (legacyRunJobs(id)) return answered("submitted");
-  return (await ctx.client.GET("/api/tool_requests/{id}/state", {
-    params: { path: { id } },
-  })) as Read<unknown>;
+interface ToolRun {
+  tool_request_id?: string;
+  /** Present when not all jobs and outputs could be read before the reply. */
+  incomplete?: true;
+  jobs: { id: string }[];
+  outputs: Output[];
+  output_collections: Output[];
+  implicit_collections: Output[];
 }
-
-/** A request Galaxy accepted and will expand into jobs; resume it rather than submitting again. */
-export interface ToolRequestRecovery {
-  toolRequestId: string;
-  toolId?: string;
-  historyId?: string;
-  jobIds: string[];
-}
-
-interface ToolSubmission {
-  toolRequestId: string;
-  toolId: string;
-  historyId: string;
-  state: "accepted";
-}
-
-interface ToolRequestStatus {
-  toolRequestId: string;
-  requestState: string;
-  state: "pending" | "ok" | "error" | "empty";
-  stateMessage?: unknown;
-  jobs: JobDetail[];
-  implicitCollections: ImplicitCollectionRef[];
-}
-
-interface ToolRequestDetail {
-  state?: unknown;
+interface ToolRequest {
   state_message?: unknown;
   jobs: { id: string }[];
-  implicit_collections: ImplicitCollectionRef[];
-  request?: { tool_id?: unknown; history_id?: unknown };
-}
-
-/** A failure that still names the request, so a caller resumes it instead of submitting again. */
-function tracked(
-  error: unknown,
-  recovery: ToolRequestRecovery,
-): GalaxyError & { recovery: ToolRequestRecovery } {
-  const result = (
-    error instanceof GalaxyError
-      ? error
-      : new GalaxyError(error instanceof Error ? error.message : String(error), { cause: error })
-  ) as GalaxyError & { recovery: ToolRequestRecovery };
-  result.recovery = recovery;
-  return result;
+  implicit_collections: { id: string; output_name: string }[];
 }
 
 const runInput = {
-  toolId: z.string().describe("Tool id, e.g. 'fastqc/0.74'"),
-  historyId: z.string().describe("Encoded history id to run in"),
+  tool_id: z.string().min(1).describe("Tool id, e.g. 'fastqc/0.74'"),
+  history_id: z.string().min(1).describe("Encoded history id to run in"),
   inputs: z
     .record(z.string(), z.unknown())
     .describe(
-      "Nested tool inputs: data refs as {src:'hda',id}, batches as {__class__:'Batch',values:[...]}",
+      "Nested tool inputs, shaped as get_tool_input_template gives them: data refs as {src:'hda',id}, batches as {__class__:'Batch',values:[...]}",
     ),
-  toolVersion: z.string().optional().describe("Optional explicit tool version"),
+  tool_version: z.string().optional().describe("Optional explicit tool version"),
+  purpose: z
+    .string()
+    .trim()
+    .min(1)
+    .max(300)
+    .refine((value) => !/\p{Cc}/u.test(value), "One paragraph, no line breaks")
+    .describe(
+      "Why this run is submitted, as briefly as makes it clear, e.g. 'Check read quality before trimming'. Saved as an annotation on the outputs so the reason stays visible in Galaxy. Anyone the history is shared with can read it: state the analysis purpose only, no personal details.",
+    ),
 };
+type RunInput = z.infer<z.ZodObject<typeof runInput>>;
 
 /** Batches as the legacy route takes them, {batch: true, values}, in place of the tool request API's {__class__: "Batch", values}. */
 function legacyInputs(value: unknown): unknown {
@@ -134,60 +96,58 @@ function legacyInputs(value: unknown): unknown {
     : Object.fromEntries(entries);
 }
 
-async function submitLegacy(
-  args: z.infer<z.ZodObject<typeof runInput>>,
-  ctx: GalaxyContext,
-): Promise<ToolSubmission> {
-  // The nested "21.01" input format is the one Galaxy's tool form sends.
-  const post = ctx.client.POST as unknown as (
-    path: string,
-    init: unknown,
-  ) => Promise<Read<{ jobs?: { id?: unknown }[] }>>;
-  const { data, error, response } = await post("/api/tools", {
+type Listed = { id?: unknown; output_name?: unknown }[] | undefined;
+const listed = (items: Listed, src: Output["src"]): Output[] =>
+  (items ?? []).flatMap(({ id, output_name: name }) =>
+    typeof id === "string"
+      ? [{ id, src, ...(typeof name === "string" && { output_name: name }) }]
+      : [],
+  );
+
+async function submitLegacy(args: RunInput, ctx: GalaxyContext): Promise<ToolRun> {
+  const reply = await ask<{
+    jobs?: { id: string }[];
+    outputs?: Listed;
+    output_collections?: Listed;
+    implicit_collections?: Listed;
+  }>(ctx.client.POST, "/api/tools", {
     body: {
-      tool_id: args.toolId,
-      ...(args.toolVersion !== undefined && { tool_version: args.toolVersion }),
-      history_id: args.historyId,
+      tool_id: args.tool_id,
+      ...(args.tool_version !== undefined && { tool_version: args.tool_version }),
+      history_id: args.history_id,
       inputs: legacyInputs(args.inputs),
+      // The nested input format, the one Galaxy's own tool form sends.
       input_format: "21.01",
     },
   });
-  if (error || !data) throw classifyHttp(response.status, error);
-  const jobs = (data.jobs ?? []).map((job) => job.id);
-  if (
-    jobs.length === 0 ||
-    !jobs.every((job): job is string => typeof job === "string" && /^[A-Za-z0-9]+$/.test(job))
-  ) {
+  if (!reply.jobs?.length)
     throw new GalaxyError(
-      `Galaxy reported no usable jobs for tool ${args.toolId} in history ${args.historyId}; check the history before submitting again.`,
+      `Galaxy reported no jobs for tool ${args.tool_id} in history ${args.history_id}; check the history before submitting again.`,
     );
-  }
   return {
-    toolRequestId: LEGACY_RUN + jobs.join(","),
-    toolId: args.toolId,
-    historyId: args.historyId,
-    state: "accepted",
+    jobs: reply.jobs.map(({ id }) => ({ id })),
+    outputs: listed(reply.outputs, "hda"),
+    output_collections: listed(reply.output_collections, "hdca"),
+    implicit_collections: listed(reply.implicit_collections, "hdca"),
   };
 }
 
-function usesLegacySubmission(ctx: GalaxyContext): boolean {
-  try {
-    return ctx.baseUrl !== undefined && legacySubmissionHosts.has(new URL(ctx.baseUrl).hostname);
-  } catch {
-    return false;
-  }
-}
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function submitToolRequest(
-  args: z.infer<z.ZodObject<typeof runInput>>,
-  ctx: GalaxyContext,
-): Promise<ToolSubmission> {
-  if (usesLegacySubmission(ctx)) return submitLegacy(args, ctx);
-  const submit = await ctx.client.POST("/api/jobs", {
+/** Galaxy's reason for a request it could not turn into jobs: a string in 26.0, an object from 26.1 on. */
+const reason = (message: unknown): string =>
+  typeof message === "string" && message
+    ? message
+    : String((message as { err_msg?: unknown } | null)?.err_msg ?? "it gave no reason");
+
+async function submit(args: RunInput, ctx: GalaxyContext): Promise<ToolRun> {
+  if (ctx.baseUrl !== undefined && legacySubmissionHosts.has(new URL(ctx.baseUrl).hostname))
+    return submitLegacy(args, ctx);
+  const { data, error, response } = await ctx.client.POST("/api/jobs", {
     body: {
-      tool_id: args.toolId,
-      ...(args.toolVersion !== undefined && { tool_version: args.toolVersion }),
-      history_id: args.historyId,
+      tool_id: args.tool_id,
+      ...(args.tool_version !== undefined && { tool_version: args.tool_version }),
+      history_id: args.history_id,
       inputs: args.inputs,
       strict: true,
       send_email_notification: false,
@@ -195,75 +155,103 @@ async function submitToolRequest(
   });
   // A 500 from Galaxy itself leaves no request that will run, so the legacy route can take the run.
   // A gateway's 502-504 may hide a request Galaxy accepted, so those are not retried.
-  if (submit.response.status === 500) return submitLegacy(args, ctx);
-  if (submit.error || !submit.data) throw classifyHttp(submit.response.status, submit.error);
-  const toolRequestId: unknown = submit.data.tool_request_id;
-  if (typeof toolRequestId !== "string" || !toolRequestId.trim()) {
+  if (response.status === 500) return submitLegacy(args, ctx);
+  if (error || !data) throw classifyHttp(response.status, error);
+  const id: unknown = data.tool_request_id;
+  if (typeof id !== "string" || !id.trim())
     throw new GalaxyError(
-      `Galaxy returned no tool request id for tool ${args.toolId} in history ${args.historyId}; submission outcome unknown; do not resubmit automatically.`,
+      `Galaxy returned no tool request id for tool ${args.tool_id} in history ${args.history_id}; submission outcome unknown; do not resubmit automatically.`,
     );
-  }
-  return { toolRequestId, toolId: args.toolId, historyId: args.historyId, state: "accepted" };
+  return readRun(id, args.tool_id, ctx);
 }
 
-const submitToolOp: Operation<typeof runInput, ToolSubmission> = {
+/**
+ * The jobs and outputs of an accepted request. From here on the run is under way whatever a read
+ * says, so a slow or failed read must not look like a failed run, which would be submitted again:
+ * the reply then holds what is known, marked incomplete.
+ */
+async function readRun(id: string, toolId: string, ctx: GalaxyContext): Promise<ToolRun> {
+  const run: ToolRun = {
+    tool_request_id: id,
+    jobs: [],
+    outputs: [],
+    output_collections: [],
+    implicit_collections: [],
+  };
+  const path = { params: { path: { id } } };
+  let failed: ToolRequest | undefined;
+  try {
+    const deadline = Date.now() + EXPAND_MS;
+    let state = "new";
+    while (
+      (state = String(await ask(ctx.client.GET, "/api/tool_requests/{id}/state", path))) === "new"
+    ) {
+      if (Date.now() + POLL_MS > deadline) return { ...run, incomplete: true };
+      await pause(POLL_MS);
+    }
+    const request = await ask<ToolRequest>(ctx.client.GET, "/api/tool_requests/{id}", path);
+    // Galaxy ends a request as submitted even when it could make none of its jobs.
+    if (state === "failed" || (!request.jobs.length && !request.implicit_collections.length)) {
+      failed = request;
+    } else {
+      run.jobs = request.jobs.map((job) => ({ id: job.id }));
+      run.implicit_collections = listed(request.implicit_collections, "hdca");
+      for (const job of run.jobs.slice(0, MAX_JOBS)) {
+        const made = await ask<
+          Record<"outputs" | "output_collections", Record<string, { id: string }>>
+        >(ctx.client.GET, "/api/jobs/{id}", { params: { path: { id: job.id } } });
+        const named = (outputs: Record<string, { id: string }> | undefined) =>
+          Object.entries(outputs ?? {}).map(([name, output]) => ({
+            id: output.id,
+            output_name: name,
+          }));
+        run.outputs.push(...listed(named(made.outputs), "hda"));
+        run.output_collections.push(...listed(named(made.output_collections), "hdca"));
+      }
+    }
+  } catch {
+    return { ...run, incomplete: true };
+  }
+  if (failed)
+    throw new GalaxyError(`Galaxy could not start ${toolId}: ${reason(failed.state_message)}`);
+  return run;
+}
+
+/** Runs the tool, then saves the purpose on its outputs. A purpose that fails never fails the run. */
+async function runTool(args: RunInput, ctx: GalaxyContext): Promise<ToolRun & { noted: number }> {
+  const run = await submit(args, ctx);
+  const datasetIds = run.outputs.map(({ id }) => id);
+  let noted = 0;
+  if (datasetIds.length)
+    try {
+      const saved = await updatePurpose(
+        { historyId: args.history_id, datasetIds, purpose: args.purpose },
+        ctx,
+      );
+      noted = saved.updated.length;
+    } catch {
+      // The run stands; the message says that no output kept the purpose.
+    }
+  return { ...run, noted };
+}
+
+const runToolOp: Operation<typeof runInput, ToolRun & { noted: number }> = {
   name: "run_tool",
   domain: "tools",
   summary:
-    "Submit nested tool inputs and return an accepted request handle immediately. Pass the returned toolRequestId as runId to get_run_status for progress and outputs; do not submit again while that run is pending.",
+    "Run a Galaxy tool, with inputs shaped as get_tool_input_template gives them. Galaxy refuses an input it does not know. " +
+    "Answers with the jobs and outputs Galaxy made, without waiting for them to finish: follow them with wait_for_datasets, or get_job_details for a failed one, and do not submit again while they run. " +
+    "Give purpose, why, as briefly as makes it clear; it is saved on the outputs.",
   input: runInput,
   readOnly: false,
-  run: submitToolRequest,
-  project: (o) => ({
-    message: legacyRunJobs(o.toolRequestId)
-      ? `Galaxy started job(s) for ${o.toolId}; run handle ${o.toolRequestId}; execution is not yet complete.`
-      : `Tool request ${o.toolRequestId} accepted; execution is not yet complete.`,
+  run: runTool,
+  project: ({ noted, ...run }, args) => ({
+    data: run,
+    message: run.incomplete
+      ? `Galaxy accepted the run of ${args.tool_id}, but not all of its jobs and outputs could be read yet. Do not submit it again: it can still start, and would then run twice. Look for it with get_history_contents.`
+      : `Started ${args.tool_id} in history ${args.history_id}: ${run.jobs.length} job(s). ${noted ? `Purpose saved on ${noted} output(s).` : "The purpose could not be saved on the outputs."}`,
   }),
 };
-
-/** One read of a request and its jobs; never submits or waits. */
-export async function getToolRequestStatus(
-  { toolRequestId: id }: { toolRequestId: string },
-  ctx: GalaxyContext,
-): Promise<ToolRequestStatus> {
-  const recovery: ToolRequestRecovery = { toolRequestId: id, jobIds: [] };
-  try {
-    const { data: detail, error, response } = await readToolRequest(ctx, id);
-    if (error || !detail) throw classifyHttp(response.status, error);
-    const refs = detail.jobs ?? [];
-    recovery.jobIds = refs.map((ref) => ref.id);
-    if (typeof detail.request?.tool_id === "string") recovery.toolId = detail.request.tool_id;
-    if (typeof detail.request?.history_id === "string")
-      recovery.historyId = detail.request.history_id;
-    const jobs: JobDetail[] = [];
-    for (const ref of refs) {
-      const job = await ctx.client.GET("/api/jobs/{job_id}", {
-        params: { path: { job_id: ref.id } },
-      });
-      if (job.error || !job.data) throw classifyHttp(job.response.status, job.error);
-      jobs.push(job.data as JobDetail);
-    }
-    const requestState = String(detail.state);
-    const failed =
-      requestState === "failed" ||
-      jobs.some((job) => isJobTerminal(job.state ?? "") && !isJobSuccess(job.state ?? ""));
-    const complete =
-      requestState === "submitted" &&
-      jobs.length > 0 &&
-      jobs.every((job) => isJobSuccess(job.state ?? ""));
-    const empty = requestState === "submitted" && jobs.length === 0;
-    return {
-      toolRequestId: id,
-      requestState,
-      state: failed ? "error" : empty ? "empty" : complete ? "ok" : "pending",
-      stateMessage: detail.state_message,
-      jobs,
-      implicitCollections: detail.implicit_collections ?? [],
-    };
-  } catch (error) {
-    throw tracked(error, recovery);
-  }
-}
 
 // The template in the tool request API's nested shape: a section is an object, a conditional an
 // object holding its test parameter, a repeat an array, with each parameter's declared default.
@@ -398,7 +386,7 @@ function summarizeParam(p: Param): Param {
   return out;
 }
 
-const templateInput = { toolId: z.string().describe("tool id") };
+const templateInput = { tool_id: z.string().min(1).describe("Tool id, e.g. 'fastqc/0.74'") };
 
 const getToolInputTemplateOp: Operation<
   typeof templateInput,
@@ -409,30 +397,57 @@ const getToolInputTemplateOp: Operation<
   summary:
     "Return a ready-to-fill inputs skeleton for a Galaxy tool, plus a compact parameter summary. Call before run_tool when unsure how to shape inputs.",
   input: templateInput,
-  async run(i, ctx) {
-    // The tool record is not in Galaxy's OpenAPI description, so read it untyped.
-    const get = ctx.client.GET as unknown as (
-      path: string,
-      init: unknown,
-    ) => Promise<{ data?: Param; error?: unknown; response: Response }>;
-    const { data, error, response } = await get("/api/tools/{tool_id}", {
-      params: { path: { tool_id: i.toolId }, query: { io_details: true, link_details: false } },
+  async run({ tool_id: id }, ctx) {
+    const tool = await ask<Param>(ctx.client.GET, "/api/tools/{tool_id}", {
+      params: { path: { tool_id: id }, query: { io_details: true, link_details: false } },
     });
-    if (error || data == null) throw classifyHttp(response.status, error);
-    const inputs = params(data.inputs);
+    const inputs = params(tool.inputs);
     return {
-      tool_id: i.toolId,
+      tool_id: id,
       inputs_template: buildInputTemplate(inputs),
       parameters: inputs.map(summarizeParam),
     };
   },
-  project: (out, i) => ({
-    message: `Input template for ${i.toolId} (${out.parameters.length} top-level param(s))`,
+  project: (out) => ({
+    message: `Input template for ${out.tool_id} (${out.parameters.length} top-level param(s))`,
   }),
 };
 
-/** The operations above, standing in for galaxy-ops' own run_tool and get_tool_input_template. */
-export const toolRequestOperations: AnyOperation[] = [
-  submitToolOp,
-  getToolInputTemplateOp,
-] as unknown as AnyOperation[];
+/** Registers both tools on galaxy-mcp's server, which was built without its own. */
+export function registerRunTool(
+  server: McpServer,
+  serverParameter: { server: z.ZodType },
+  galaxyFor: (
+    name: string | undefined,
+  ) => { name: string; ctx: GalaxyContext } | { refusal: string },
+): void {
+  for (const operation of [runToolOp, getToolInputTemplateOp]) {
+    const { name, summary, input } = operation;
+    server.registerTool(
+      name,
+      {
+        description: summary,
+        inputSchema: z.object({ ...input, ...serverParameter }).strict(),
+        annotations: { readOnlyHint: operation.readOnly !== false, destructiveHint: false },
+        _meta: { ui: { visibility: ["model"] } },
+      },
+      async (given: Record<string, unknown>, { signal }): Promise<CallToolResult> => {
+        const { server: site, ...args } = given;
+        const galaxy = galaxyFor(site as string | undefined);
+        const result =
+          "refusal" in galaxy
+            ? { success: false, message: galaxy.refusal }
+            : await runWithEnvelope(operation as never, args as never, { ...galaxy.ctx, signal });
+        // Worded and shaped as galaxy-mcp's own results are.
+        return result.success && "name" in galaxy
+          ? {
+              content: [{ type: "text", text: JSON.stringify({ ...result, server: galaxy.name }) }],
+            }
+          : {
+              content: [{ type: "text", text: `Error calling tool '${name}': ${result.message}` }],
+              isError: true,
+            };
+      },
+    );
+  }
+}

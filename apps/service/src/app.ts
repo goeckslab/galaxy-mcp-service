@@ -1,30 +1,23 @@
-import express, { type ErrorRequestHandler, type Request, type RequestHandler } from "express";
+import express, { type ErrorRequestHandler, type RequestHandler } from "express";
+import { requireBearerAuth } from "@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js";
 import {
-  createMcpExpressApp,
   getOAuthProtectedResourceMetadataUrl,
   mcpAuthMetadataRouter,
-  requireBearerAuth,
-} from "@modelcontextprotocol/express";
-import { toNodeHandler } from "@modelcontextprotocol/node";
-import { isJSONRPCRequest } from "@modelcontextprotocol/server";
+} from "@modelcontextprotocol/sdk/server/auth/router.js";
+import { hostHeaderValidation } from "@modelcontextprotocol/sdk/server/middleware/hostHeaderValidation.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 
-import {
-  extractRequestMetadata,
-  metadataLog,
-  requestId,
-  requireModernProtocolHeader,
-} from "./request-log.js";
+import { extractRequestMetadata, metadataLog, requestId } from "./request-log.js";
 
 import type { UniversalAuth } from "./auth.js";
 import type { GalaxyConnection } from "./galaxy-connection.js";
-import { createGalaxyMcpHandler } from "./mcp.js";
+import { connectServer, type McpOptions } from "./mcp.js";
 import type { Usage } from "./usage.js";
 import { publicFile, publicPage, publicPageCsp, publicPagePaths } from "./public-pages.js";
 
 export interface AppOptions {
   auth?: UniversalAuth;
   galaxy?: GalaxyConnection;
-  host?: string;
   log?: (line: string) => void;
   publicBaseUrl?: string;
   /** Tool-call and user counts; see usage.ts. */
@@ -52,15 +45,6 @@ function allowedHostnames(publicBaseUrl?: string): string[] {
   return [...hostnames];
 }
 
-function requestHeaders(req: Request): Headers {
-  const headers = new Headers();
-  for (const [name, value] of Object.entries(req.headers)) {
-    if (typeof value === "string") headers.set(name, value);
-    else if (Array.isArray(value)) value.forEach((item) => headers.append(name, item));
-  }
-  return headers;
-}
-
 export function createApp(options: AppOptions = {}) {
   if (options.auth !== undefined && options.galaxy !== undefined) {
     throw new Error("Universal OAuth mode cannot use a shared Galaxy connection");
@@ -68,68 +52,15 @@ export function createApp(options: AppOptions = {}) {
   const log = options.log ?? console.log;
   const allowedHosts = allowedHostnames(options.publicBaseUrl);
   const publicOrigin = options.publicBaseUrl?.trim() ? new URL(options.publicBaseUrl) : undefined;
-  const mcpHandler = createGalaxyMcpHandler(
-    (error) =>
-      metadataLog(
-        {
-          timestamp: new Date().toISOString(),
-          event: "mcp_error",
-          error_name: error.name,
-          jsonrpc_error_code: "code" in error ? (error as { code?: unknown }).code : undefined,
-        },
-        log,
-      ),
-    options.galaxy,
-    publicOrigin?.protocol === "https:" ? publicOrigin.origin : undefined,
-    options.auth?.createManagementLink,
-    options.auth && new URL(options.auth.oauthMetadata.issuer).origin,
-    options.usage,
-  );
-  const nodeHandler = toNodeHandler(
-    {
-      async fetch(request, handlerOptions) {
-        const response = await mcpHandler.fetch(request, handlerOptions);
-        if (
-          response.status >= 400 &&
-          response.headers.get("content-type")?.includes("application/json")
-        ) {
-          try {
-            const payload: unknown = await response.clone().json();
-            const error =
-              payload !== null && typeof payload === "object" && "error" in payload
-                ? payload.error
-                : undefined;
-            const code =
-              error !== null && typeof error === "object" && "code" in error
-                ? error.code
-                : undefined;
-            if (typeof code === "number") {
-              metadataLog(
-                {
-                  timestamp: new Date().toISOString(),
-                  event: "mcp_response_error",
-                  request_id: requestId(request.headers.get("x-request-id")),
-                  http_status: response.status,
-                  jsonrpc_error_code: code,
-                },
-                log,
-              );
-            }
-          } catch {
-            // A non-JSON error body is still recorded by request_complete.
-          }
-        }
-        return response;
-      },
-    },
-    {
-      onerror: (error) =>
-        metadataLog(
-          { timestamp: new Date().toISOString(), event: "adapter_error", error_name: error.name },
-          log,
-        ),
-    },
-  );
+  const mcpOptions: McpOptions = {
+    ...(options.galaxy && { galaxy: options.galaxy }),
+    ...(publicOrigin?.protocol === "https:" && { origin: publicOrigin.origin }),
+    ...(options.auth && {
+      authOrigin: new URL(options.auth.oauthMetadata.issuer).origin,
+      createManagementLink: options.auth.createManagementLink,
+    }),
+    ...(options.usage && { usage: options.usage }),
+  };
   const app = express();
   app.disable("x-powered-by");
   app.use((req, res, next) => {
@@ -140,13 +71,7 @@ export function createApp(options: AppOptions = {}) {
     }
     next();
   });
-  app.use(
-    createMcpExpressApp({
-      host: options.host ?? "127.0.0.1",
-      allowedHosts,
-      jsonLimit: "256kb",
-    }).disable("x-powered-by"),
-  );
+  app.use(hostHeaderValidation(allowedHosts), express.json({ limit: "256kb" }));
 
   const galaxyIconPng = publicFile("galaxy-icon.png");
   app.get(["/favicon.ico", "/favicon.png"], (_req, res) => {
@@ -200,7 +125,12 @@ export function createApp(options: AppOptions = {}) {
       metadataLog(
         {
           event: "request_complete",
-          ...extractRequestMetadata(body, requestHeaders(req), req.method, id),
+          ...extractRequestMetadata(
+            body,
+            { get: (name) => req.header(name) ?? null },
+            req.method,
+            id,
+          ),
           http_status: res.statusCode,
           ...(typeof res.locals.jsonrpc_error_code === "number" && {
             jsonrpc_error_code: res.locals.jsonrpc_error_code,
@@ -212,20 +142,38 @@ export function createApp(options: AppOptions = {}) {
     next();
   });
 
-  const mcpRoute: RequestHandler = (req, res, next) => {
-    if (req.method === "POST" && isJSONRPCRequest(req.body)) {
-      const mismatch = requireModernProtocolHeader(req.body, req.header("mcp-protocol-version"));
-      if (mismatch !== undefined) {
-        res.locals.jsonrpc_error_code = mismatch.code;
-        const id =
-          req.body !== null && typeof req.body === "object" && "id" in req.body
-            ? req.body.id
-            : null;
-        res.status(400).json({ jsonrpc: "2.0", id, error: mismatch });
-        return;
-      }
+  // Each request gets its own server and transport, so nothing of one caller's is held for the next.
+  const mcpRoute: RequestHandler = async (req, res) => {
+    // No sessions: no stream to resume (GET) and none to end (DELETE).
+    if (req.method !== "POST") {
+      res
+        .set("Allow", "POST")
+        .status(405)
+        .json({
+          jsonrpc: "2.0",
+          id: null,
+          error: { code: -32000, message: "Method not allowed." },
+        });
+      return;
     }
-    void nodeHandler(req, res, req.body).catch(next);
+    const transport = new StreamableHTTPServerTransport();
+    transport.onerror = (error) =>
+      metadataLog(
+        {
+          timestamp: new Date().toISOString(),
+          event: "mcp_error",
+          request_id: requestId(req.header("x-request-id")),
+          error_name: error.name,
+        },
+        log,
+      );
+    const gone = new AbortController();
+    const server = await connectServer(transport, mcpOptions, req.auth, gone.signal);
+    res.on("close", () => {
+      gone.abort();
+      void server.close();
+    });
+    await transport.handleRequest(req, res, req.body);
   };
   if (options.auth === undefined) {
     app.all("/mcp", mcpRoute);
@@ -280,10 +228,8 @@ export function createApp(options: AppOptions = {}) {
 
   return {
     app,
-    mcpHandler,
-    async close(): Promise<void> {
+    close(): void {
       options.usage?.stop();
-      await mcpHandler.close();
     },
   };
 }

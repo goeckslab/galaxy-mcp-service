@@ -1,10 +1,7 @@
-import {
-  OAuthError,
-  OAuthErrorCode,
-  type AuthInfo,
-  type OAuthMetadata,
-  type OAuthTokenVerifier,
-} from "@modelcontextprotocol/server";
+import { InvalidTokenError, ServerError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
+import type { OAuthTokenVerifier } from "@modelcontextprotocol/sdk/server/auth/provider.js";
+import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
+import type { OAuthMetadata } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { z } from "zod";
 
 const GALAXY_SCOPE = "galaxy:full";
@@ -193,32 +190,25 @@ export async function loadUniversalAuth(config: UniversalAuthConfig): Promise<Un
           signal: AbortSignal.timeout(10_000),
         });
       } catch {
-        throw new OAuthError(
-          OAuthErrorCode.ServerError,
-          "The authorization server is unavailable.",
-        );
+        throw new ServerError("The authorization server is unavailable.");
       }
       if (!response.ok) {
-        throw new OAuthError(OAuthErrorCode.ServerError, "Token introspection failed.");
+        throw new ServerError("Token introspection failed.");
       }
 
       let payload: unknown;
       try {
         payload = await response.json();
       } catch {
-        throw new OAuthError(
-          OAuthErrorCode.ServerError,
-          "Token introspection returned invalid JSON.",
-        );
+        throw new ServerError("Token introspection returned invalid JSON.");
       }
       if (
         z.object({ active: z.boolean() }).passthrough().safeParse(payload).data?.active !== true
       ) {
-        throw new OAuthError(OAuthErrorCode.InvalidToken, "The access token is inactive.");
+        throw new InvalidTokenError("The access token is inactive.");
       }
       const parsed = activeTokenSchema.safeParse(payload);
-      if (!parsed.success)
-        throw new OAuthError(OAuthErrorCode.InvalidToken, "The access token is incomplete.");
+      if (!parsed.success) throw new InvalidTokenError("The access token is incomplete.");
 
       const scopes = Array.isArray(parsed.data.scope)
         ? parsed.data.scope
@@ -238,10 +228,7 @@ export async function loadUniversalAuth(config: UniversalAuthConfig): Promise<Un
           (value) => !instances.has(value.instance) || value.url !== instances.get(value.instance),
         )
       ) {
-        throw new OAuthError(
-          OAuthErrorCode.InvalidToken,
-          "The access token is not valid for this service.",
-        );
+        throw new InvalidTokenError("The access token is not valid for this service.");
       }
 
       const connections = values.map((value) => ({

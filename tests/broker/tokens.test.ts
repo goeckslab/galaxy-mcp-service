@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { loadUniversalAuth } from "../../apps/service/src/auth.js";
-import { modernRequest, startTestService } from "../helpers/service.js";
+import { callTool, startTestService } from "../helpers/service.js";
 import {
   type Tokens,
   apiRequests,
@@ -61,23 +61,17 @@ describe("Tokens, grants and introspection", () => {
     try {
       await Promise.all(
         ["us", "eu"].map(async (instance) => {
-          const request = modernRequest("tools/call", {
-            name: "get_histories",
-            arguments: { instance },
+          const histories = await callTool(
+            mcp.baseUrl,
+            "get_histories",
+            { server: instance },
+            issued.access_token,
+          );
+          expect(histories.value).toMatchObject({
+            server: instance,
+            data: [{ name: `Private ${instance} history` }],
           });
-          request.headers.set("authorization", `Bearer ${issued.access_token}`);
-          const response = await fetch(`${mcp.baseUrl}/mcp`, {
-            method: "POST",
-            headers: request.headers,
-            body: JSON.stringify(request.body),
-          });
-          expect(response.status).toBe(200);
-          const payload = await response.json();
-          expect(payload.result.structuredContent).toMatchObject({
-            galaxy: { instance, url: config.instances[instance] },
-            histories: [{ name: `Private ${instance} history` }],
-          });
-          expect(JSON.stringify(payload)).not.toMatch(/fixture-.*-key/);
+          expect(histories.text).not.toMatch(/fixture-.*-key/);
         }),
       );
       expect(mcp.logs.join(" ")).not.toContain(issued.access_token);
@@ -187,15 +181,7 @@ describe("Tokens, grants and introspection", () => {
         [us.access_token, "us"],
         [eu.access_token, "eu"],
       ]) {
-        const request = modernRequest("tools/call", { name: "get_histories", arguments: {} });
-        request.headers.set("authorization", `Bearer ${token}`);
-        const response = await fetch(`${mcp.baseUrl}/mcp`, {
-          method: "POST",
-          headers: request.headers,
-          body: JSON.stringify(request.body),
-        });
-        expect(response.status).toBe(200);
-        const output = await response.text();
+        const { text: output } = await callTool(mcp.baseUrl, "get_histories", {}, token);
         expect(output).toContain(`Private ${instance} history`);
         expect(output).not.toMatch(/fixture-.*-key/);
       }

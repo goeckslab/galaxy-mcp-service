@@ -1,0 +1,165 @@
+import { expect, it } from "vitest";
+
+import { callTool, startTestService } from "../helpers/service.js";
+
+type Answer = Response | undefined | Promise<Response | undefined>;
+
+/** Runs one tool on a fictional Galaxy; `galaxy` answers first, the rest is a run that works. */
+async function run(
+  galaxy: (route: string, body: Record<string, unknown>) => Answer,
+  { baseUrl = "https://galaxy.example.test", ...args }: Record<string, unknown> = {},
+) {
+  const requests: string[] = [];
+  const service = await startTestService({
+    galaxy: {
+      baseUrl: baseUrl as string,
+      apiKey: "key",
+      fetchImpl: async (input, init) => {
+        const request = new Request(input, init);
+        const route = `${request.method} ${new URL(request.url).pathname}`;
+        requests.push(route);
+        const text = await request.text();
+        const body = text ? JSON.parse(text) : {};
+        const given = await galaxy(route, body);
+        if (given) return given;
+        if (route === "POST /api/jobs") return Response.json({ tool_request_id: "r1" });
+        if (route === "GET /api/tool_requests/r1/state") return Response.json("submitted");
+        if (route === "GET /api/tool_requests/r1")
+          return Response.json({ jobs: [{ id: "j1" }], implicit_collections: [] });
+        if (route === "GET /api/jobs/j1")
+          return Response.json({
+            outputs: { out: { id: "d2", src: "hda" } },
+            output_collections: { parts: { id: "c1", src: "hdca" } },
+          });
+        if (route === "GET /api/histories/h1/contents")
+          return Response.json([{ id: "d2", annotation: null }]);
+        if (route === "PUT /api/histories/h1/contents")
+          return Response.json([{ id: "d2", annotation: body.annotation }]);
+        throw new Error(`Unexpected request: ${route}`);
+      },
+    },
+  });
+  try {
+    const answer = await callTool(service.baseUrl, "run_tool", {
+      tool_id: "example",
+      history_id: "h1",
+      inputs: { settings: { threshold: 12 } },
+      purpose: "Filter reads by quality",
+      ...args,
+    });
+    return { answer, requests };
+  } finally {
+    await service.stop();
+  }
+}
+
+it("submits nested inputs in strict mode and answers with the jobs, the outputs and the saved purpose", async () => {
+  let submitted;
+  let note;
+  let states = 0;
+  const { answer, requests } = await run((route, body) => {
+    if (route === "POST /api/jobs") submitted = body;
+    if (route === "PUT /api/histories/h1/contents") note = body.annotation;
+    // Galaxy takes a moment to turn the request into jobs.
+    if (route.endsWith("/state") && states++ === 0) return Response.json("new");
+    return undefined;
+  });
+  expect(submitted).toEqual({
+    tool_id: "example",
+    history_id: "h1",
+    inputs: { settings: { threshold: 12 } },
+    strict: true,
+    send_email_notification: false,
+  });
+  expect(answer.value).toMatchObject({
+    server: "galaxy.example.test",
+    data: {
+      tool_request_id: "r1",
+      jobs: [{ id: "j1" }],
+      outputs: [{ id: "d2", src: "hda", output_name: "out" }],
+      output_collections: [{ id: "c1", src: "hdca", output_name: "parts" }],
+    },
+    message: expect.stringContaining("Purpose saved on 1 output(s)."),
+  });
+  expect(note).toBe("AI assistant: Filter reads by quality");
+  expect(requests).not.toContain("POST /api/tools");
+});
+
+it("passes on Galaxy's refusal of an input the tool does not have, and runs nothing", async () => {
+  const { answer, requests } = await run((route) =>
+    route === "POST /api/jobs"
+      ? Response.json(
+          { err_msg: "Validation problem: threshhold: Extra inputs are not permitted" },
+          { status: 400 },
+        )
+      : undefined,
+  );
+  expect(answer.isError).toBe(true);
+  expect(answer.text).toContain("threshhold");
+  expect(requests).toEqual(["POST /api/jobs"]);
+});
+
+it("reports a request Galaxy could not turn into jobs as failed, with its reason", async () => {
+  const { answer } = await run((route) => {
+    if (route.endsWith("/state")) return Response.json("failed");
+    if (route === "GET /api/tool_requests/r1")
+      return Response.json({
+        jobs: [],
+        implicit_collections: [],
+        state_message: { err_msg: "Dataset d9 is deleted" },
+      });
+    return undefined;
+  });
+  expect(answer.isError).toBe(true);
+  expect(answer.text).toContain("Dataset d9 is deleted");
+});
+
+it("never makes an accepted run look failed when a later read fails", async () => {
+  const { answer } = await run((route) =>
+    route === "GET /api/jobs/j1" ? new Response("", { status: 502 }) : undefined,
+  );
+  expect(answer.isError).toBe(false);
+  expect(answer.value).toMatchObject({
+    data: { tool_request_id: "r1", incomplete: true, jobs: [{ id: "j1" }] },
+    message: expect.stringContaining("Do not submit it again"),
+  });
+});
+
+it("does not guess when Galaxy accepts a run without naming it, or a gateway hides the answer", async () => {
+  const unnamed = await run((route) =>
+    route === "POST /api/jobs" ? Response.json({}) : undefined,
+  );
+  expect(unnamed.answer.text).toMatch(/outcome unknown/);
+  const gateway = await run((route) =>
+    route === "POST /api/jobs" ? new Response("", { status: 504 }) : undefined,
+  );
+  expect(gateway.answer.isError).toBe(true);
+  expect(gateway.requests).toEqual(["POST /api/jobs"]);
+});
+
+it.each([
+  ["a Galaxy that never starts such requests", { baseUrl: "https://usegalaxy.eu" }, 200],
+  ["a Galaxy that answers 500", {}, 500],
+])("submits through the legacy endpoint on %s", async (_name, site, status) => {
+  let submitted;
+  const { answer, requests } = await run(
+    (route, body) => {
+      if (route === "POST /api/jobs") return new Response("{}", { status });
+      if (route !== "POST /api/tools") return undefined;
+      submitted = body;
+      return Response.json({ jobs: [{ id: "j1" }], outputs: [{ id: "d2", output_name: "out" }] });
+    },
+    { ...site, inputs: { reads: { __class__: "Batch", values: [{ src: "hda", id: "d1" }] } } },
+  );
+  expect(submitted).toEqual({
+    tool_id: "example",
+    history_id: "h1",
+    input_format: "21.01",
+    inputs: { reads: { batch: true, values: [{ src: "hda", id: "d1" }] } },
+  });
+  expect(answer.value.data).toMatchObject({
+    jobs: [{ id: "j1" }],
+    outputs: [{ id: "d2", src: "hda", output_name: "out" }],
+  });
+  expect(requests.includes("POST /api/jobs")).toBe(status === 500);
+});

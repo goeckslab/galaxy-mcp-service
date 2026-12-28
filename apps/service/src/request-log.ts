@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 
-export const PROTOCOL_VERSION_META_KEY = "io.modelcontextprotocol/protocolVersion";
 export const CLIENT_INFO_META_KEY = "io.modelcontextprotocol/clientInfo";
 export const CLIENT_CAPABILITIES_META_KEY = "io.modelcontextprotocol/clientCapabilities";
 
@@ -8,12 +7,6 @@ const sensitiveKey = /(authorization|cookie|credential|password|secret|token|api
 const safeIdentifier = /^[A-Za-z0-9._-]{1,128}$/;
 
 type UnknownRecord = Record<string, unknown>;
-
-export interface HeaderMismatch {
-  code: -32020;
-  message: string;
-  data: { mismatch: { header: string; body: string } };
-}
 
 export interface RequestMetadata {
   timestamp: string;
@@ -74,29 +67,6 @@ function requestMeta(body: unknown): UnknownRecord | undefined {
 
 export function requestId(value?: string | null): string {
   return value !== undefined && value !== null && safeIdentifier.test(value) ? value : randomUUID();
-}
-
-/**
- * SDK v2 validates the other modern routing headers itself. Its protocol-version
- * header is only a cross-check, while this service requires it for modern requests.
- */
-export function requireModernProtocolHeader(
-  body: unknown,
-  headerValue?: string,
-): HeaderMismatch | undefined {
-  const claimedVersion = requestMeta(body)?.[PROTOCOL_VERSION_META_KEY];
-  if (typeof claimedVersion !== "string") return undefined;
-  if (headerValue === claimedVersion) return undefined;
-  return {
-    code: -32020,
-    message: "HeaderMismatch: MCP-Protocol-Version must match the request _meta envelope",
-    data: {
-      mismatch: {
-        header: headerValue ?? "(missing)",
-        body: claimedVersion,
-      },
-    },
-  };
 }
 
 export function extractRequestMetadata(

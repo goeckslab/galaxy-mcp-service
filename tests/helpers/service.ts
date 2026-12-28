@@ -1,35 +1,13 @@
 import type { AddressInfo } from "node:net";
 import { once } from "node:events";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
 import { createApp, type AppOptions } from "../../apps/service/src/app.js";
+import { loadUniversalAuth } from "../../apps/service/src/auth.js";
 
-export const modernMeta = {
-  "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-  "io.modelcontextprotocol/clientInfo": { name: "probe-test", version: "0.1.0" },
-  "io.modelcontextprotocol/clientCapabilities": {},
-};
-
-export function modernRequest(
-  method: string,
-  params: Record<string, unknown> = {},
-  id: string | number = 1,
-) {
-  const body = { jsonrpc: "2.0", id, method, params: { ...params, _meta: modernMeta } };
-  const headers = new Headers({
-    accept: "application/json, text/event-stream",
-    "content-type": "application/json",
-    "mcp-protocol-version": "2026-07-28",
-    "mcp-method": method,
-  });
-  if (typeof params.name === "string") headers.set("mcp-name", params.name);
-  return { body, headers };
-}
-
-export async function startTestService(
-  options: Pick<AppOptions, "auth" | "galaxy" | "publicBaseUrl" | "usage"> = {},
-) {
+export async function startTestService(options: AppOptions = {}) {
   const logs: string[] = [];
-  const service = createApp({ ...options, host: "127.0.0.1", log: (line) => logs.push(line) });
+  const service = createApp({ ...options, log: (line) => logs.push(line) });
   const server = service.app.listen(0, "127.0.0.1");
   await once(server, "listening");
   const address = server.address() as AddressInfo;
@@ -41,21 +19,104 @@ export async function startTestService(
       await new Promise<void>((resolve, reject) =>
         server.close((error) => (error === undefined ? resolve() : reject(error))),
       );
-      await service.close();
+      service.close();
     },
   };
 }
 
-export async function postModern(
+/** Runs `test` with an MCP client connected to the service, and closes the client after it. */
+export async function withClient<T>(
   baseUrl: string,
-  method: string,
-  params: Record<string, unknown> = {},
-  id: string | number = 1,
-): Promise<Response> {
-  const request = modernRequest(method, params, id);
-  return fetch(`${baseUrl}/mcp`, {
-    method: "POST",
-    headers: request.headers,
-    body: JSON.stringify(request.body),
-  });
+  token: string | undefined,
+  test: (client: Client) => Promise<T>,
+): Promise<T> {
+  const client = new Client({ name: "service-test", version: "1" }, { capabilities: {} });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
+      ...(token && { requestInit: { headers: { authorization: `Bearer ${token}` } } }),
+    }),
+  );
+  try {
+    return await test(client);
+  } finally {
+    await client.close();
+  }
 }
+
+export interface ToolAnswer {
+  isError: boolean;
+  text: string;
+  /** A successful reply's JSON. */
+  value: Record<string, unknown> & { data?: unknown; server?: string; message?: string };
+}
+
+/** Calls one tool as a fresh client would. */
+export const callTool = (
+  baseUrl: string,
+  name: string,
+  args: Record<string, unknown> = {},
+  token?: string,
+): Promise<ToolAnswer> =>
+  withClient(baseUrl, token, async (client) => {
+    const result = await client.callTool({ name, arguments: args });
+    const text = (result.content as { text: string }[])[0]!.text;
+    const isError = result.isError === true;
+    return { isError, text, value: isError ? {} : JSON.parse(text) };
+  });
+
+export const issuer = "https://auth.example.test";
+export const resource = "http://127.0.0.1/mcp";
+
+/**
+ * Sign-in against a fictional broker. `tokens` says what each token's introspection answers beyond
+ * the usual claims, and `galaxy` answers every request that is not the broker's.
+ */
+export const testAuth = (
+  instances: Record<string, string>,
+  tokens: (token: string) => object | Response,
+  galaxy: (request: Request, url: URL) => Response | Promise<Response>,
+) =>
+  loadUniversalAuth({
+    metadataUrl: `${issuer}/.well-known/oauth-authorization-server`,
+    resourceServerUrl: resource,
+    introspectionClientId: "resource",
+    introspectionClientSecret: "fixture-secret",
+    instancesJson: JSON.stringify(instances),
+    fetchImpl: async (input, init) => {
+      const request = new Request(input, init);
+      const url = new URL(request.url);
+      if (request.redirect !== "error") throw new Error("A redirect could carry a credential away");
+      if (url.origin !== issuer) return galaxy(request, url);
+      if (request.method === "GET")
+        return Response.json({
+          issuer,
+          authorization_endpoint: `${issuer}/auth`,
+          token_endpoint: `${issuer}/token`,
+          introspection_endpoint: `${issuer}/introspect`,
+          introspection_endpoint_auth_methods_supported: ["client_secret_basic"],
+          code_challenge_methods_supported: ["S256"],
+          response_types_supported: ["code"],
+          scopes_supported: ["galaxy:full"],
+          token_endpoint_auth_methods_supported: ["none"],
+        });
+      if (
+        request.headers.get("authorization") !==
+        `Basic ${Buffer.from("resource:fixture-secret").toString("base64")}`
+      )
+        return Response.json({}, { status: 401 });
+      if (url.pathname === "/management/ticket")
+        return Response.json({ url: `${issuer}/connections/${"t".repeat(43)}`, expires_in: 300 });
+      const answer = tokens(new URLSearchParams(await request.text()).get("token")!);
+      if (answer instanceof Response) return answer;
+      return Response.json({
+        active: true,
+        iss: issuer,
+        aud: resource,
+        sub: "account-1",
+        client_id: "client",
+        exp: Math.floor(Date.now() / 1000) + 600,
+        scope: "galaxy:full",
+        ...answer,
+      });
+    },
+  });
