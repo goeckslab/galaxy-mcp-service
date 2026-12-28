@@ -292,8 +292,20 @@ describe("HTTP MCP service", () => {
     );
     await client.connect(new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`)));
     try {
-      // Some clients cut longer guidance off.
-      expect(client.getInstructions()!.length).toBeLessThanOrEqual(512);
+      const guidance = client.getInstructions()!;
+      // OpenAI asks for the key points in the first 512 characters; some clients keep only 2,048.
+      expect(guidance.slice(0, 512)).toMatch(
+        /Submit a run once[^]*Read results from text or tabular outputs[^]*plot those data yourself[^]*with a Galaxy tool\./,
+      );
+      // Codex keeps 1,000 bytes of a plugin's server.
+      expect(guidance.slice(0, 1000)).toContain("Never expose credentials.");
+      expect(guidance.length).toBeLessThanOrEqual(2048);
+      const { tools } = await client.listTools();
+      const offered = new Set(
+        tools.flatMap((tool) => [tool.name, ...Object.keys(tool.inputSchema.properties ?? {})]),
+      );
+      const named = [...guidance.matchAll(/`(\w+)`/g)].map((match) => match[1]!);
+      expect(named.filter((name) => !offered.has(name))).toEqual([]);
       const result = await client.callTool({ name: "get_histories", arguments: {} });
       expect(result.isError).toBe(true);
       expect(JSON.stringify(result.content)).toContain("No Galaxy is configured");

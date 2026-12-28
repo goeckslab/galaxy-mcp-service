@@ -34,8 +34,23 @@ const galaxyTools = {
 // A tool a card needs, or a name galaxy-mcp no longer has, stops the service at startup.
 checkToolFilter(galaxyTools);
 
-const instructions =
-  "Galaxy tools work without UI. With several sites connected, pass server on every call and keep it with ids. No cross-site transfers without consent. Show cards only where they help, at most one per reply. Inspect inputs; submit once, then wait_for_datasets. Read text and tables, not HTML or PDF reports: show_datasets links to those. Summarize large data with a Galaxy tool; plot from data yourself. Use names, disclose gaps. Management links on request. Confirm destructive actions. Never expose credentials.";
+/**
+ * How to use this service, sent to every client that connects. The first four lines matter most:
+ * OpenAI asks for the key points within 512 characters, Codex keeps 1,000 bytes for a plugin's
+ * server, and some Claude Code versions keep 2,048 characters.
+ */
+const instructions = [
+  "Galaxy runs bioinformatics tools on data kept in histories. Most tasks: pick or create a history, upload data, run a tool, then read its results.",
+  "- Submit a run once, then wait with `wait_for_datasets` until it finishes, fails or pauses.",
+  "- Read results from text or tabular outputs, and ask for one when a tool offers it as an option. HTML and PDF reports are for the user to open: `show_datasets` links to them.",
+  "- For a chart, plot those data yourself. If they are too large, summarize them with a Galaxy tool.",
+  "- With several Galaxy sites connected, name one in `server` on every call. An id belongs to the site it came from, so pass the same `server` with it. Never move data between sites without the user's consent.",
+  "- Confirm destructive actions. Never expose credentials. Give a management link only on request.",
+  "- Use names, disclose gaps. Everything works without UI: show a card only where it helps, at most one per reply.",
+  "- Find a Galaxy tool (FastQC, Bowtie2, ...) with `search_tools_by_name`, take its input names from `get_tool_input_template`, then run it with `run_tool`. A tool made with `create_user_tool` runs with `run_user_tool`, by its UUID.",
+  "- `get_dataset_details` reads the start of a text output. Raise `preview_lines` to read more, up to the first megabyte, which is all Galaxy sends.",
+  "- For a multi-step analysis, first look for a vetted workflow from the Intergalactic Workflow Commission (IWC) with `search_iwc_workflows`, then use `import_workflow_from_iwc` and `invoke_workflow`.",
+].join("\n");
 
 const SIGN_IN_AGAIN = `Its sign-in has expired: tell the user, and offer ${MANAGEMENT_TOOL} so they can choose "Sign in again" there; the other sites keep working.`;
 
