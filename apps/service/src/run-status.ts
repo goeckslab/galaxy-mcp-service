@@ -14,7 +14,7 @@ import {
 } from "./tool-requests.js";
 
 export type RunKind = "tool" | "workflow";
-export type RunState =
+type RunState =
   "accepted" | "queued" | "running" | "completed" | "failed" | "cancelled" | "empty" | "unknown";
 export interface RunStatus {
   kind: RunKind;
@@ -37,7 +37,7 @@ export interface RunStatus {
   /** The tool run's jobs, for get_job_details. */
   job_ids?: string[];
 }
-export interface RunOutput {
+interface RunOutput {
   name: string;
   id: string;
   src: "hda" | "hdca";

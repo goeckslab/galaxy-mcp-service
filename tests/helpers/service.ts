@@ -3,7 +3,7 @@ import { once } from "node:events";
 
 import { createApp, type AppOptions } from "../../apps/service/src/app.js";
 
-export const modernMeta = {
+const modernMeta = {
   "io.modelcontextprotocol/protocolVersion": "2026-07-28",
   "io.modelcontextprotocol/clientInfo": { name: "probe-test", version: "0.1.0" },
   "io.modelcontextprotocol/clientCapabilities": {},

@@ -19,10 +19,10 @@ export const apiRequests: string[] = [];
 export const bearerUsers = new Map<string, string | null>();
 export let databaseUrl: string;
 export let galaxy: Server;
-export let server: Server;
+let server: Server;
 export let broker: Awaited<ReturnType<typeof createBroker>>;
 export let config: BrokerConfig;
-export let handler: RequestListener = (_req, res) => {
+let handler: RequestListener = (_req, res) => {
   res.writeHead(503).end();
 };
 export let database: pg.Pool;

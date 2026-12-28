@@ -5,7 +5,7 @@ import type { Sites } from "./sites.js";
 import { MAX_CONNECTIONS } from "./store.js";
 import { isLoopback } from "./web.js";
 
-export const escapeHtml = (value: string) =>
+const escapeHtml = (value: string) =>
   value.replace(
     /[&<>"']/g,
     (character) =>
@@ -21,7 +21,7 @@ export const escapeHtml = (value: string) =>
 /** Shared look of every broker page: neutral colours, one 4/8px spacing scale, thin borders instead of
  * heavy shadows, near-black primary buttons and outlined secondary ones. The colours follow the
  * system setting: these pages open outside the AI app, so there is no host theme to read. */
-export const baseStyle = [
+const baseStyle = [
   ":root{color-scheme:light dark;--bg:#fafafa;--card:#fff;--fg:#18181b;--on-fg:#fff;",
   "--muted:#71717a;--border:#e4e4e7;--strong:#d4d4d8;--selected:#a1a1aa;--hover:#f4f4f5;",
   "--shadow:rgb(0 0 0/.04);--danger:#b91c1c;--danger-line:#fecaca;--danger-hover:#fef2f2;",
@@ -55,7 +55,7 @@ export const baseStyle = [
 ].join("");
 
 /** A single centred card, for forms and short notices. */
-export const cardStyle =
+const cardStyle =
   baseStyle +
   [
     "main{max-width:480px;margin:0 auto;padding:32px;background:var(--card);",
@@ -65,7 +65,7 @@ export const cardStyle =
   ].join("");
 
 /** The two numbered steps of linking a sign-in on the Galaxy site. */
-export const linkStyle = [
+const linkStyle = [
   ".sub{color:var(--muted)}",
   ".steps{list-style:none;margin:24px 0 0;padding:0}",
   ".steps li{position:relative;margin:0;padding:0 0 24px 40px}",
@@ -88,7 +88,7 @@ export const linkStyle = [
 
 /** The site picker. Long host names and status labels wrap instead of widening the card; without
  * :has() every site stays open, which still works. */
-export const formStyle = [
+const formStyle = [
   "label{display:block}",
   "input[type=checkbox],input[type=radio]{margin:0;width:16px;height:16px;flex:none;",
   "accent-color:var(--fg)}",
@@ -125,7 +125,7 @@ export const formStyle = [
 ].join("");
 
 /** The connection-management page. */
-export const manageStyle =
+const manageStyle =
   baseStyle +
   [
     "main{max-width:640px;margin:0 auto}",
