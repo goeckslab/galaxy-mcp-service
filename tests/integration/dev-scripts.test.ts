@@ -16,18 +16,15 @@ it.each([
       detached: true,
     });
     let output = "";
-    const answered = new Promise<void>((resolve) => {
-      for (const stream of [child.stdout, child.stderr])
-        stream.on("data", (chunk: Buffer) => {
-          output += chunk.toString();
-          if (output.includes(answer)) resolve();
-        });
-    });
+    for (const stream of [child.stdout, child.stderr])
+      stream.on("data", (chunk: Buffer) => (output += chunk.toString()));
     const exited = once(child, "exit");
-    await Promise.race([answered, exited]);
-    expect(output).toContain(answer);
-    process.kill(-child.pid!, "SIGKILL");
-    await exited;
+    try {
+      await expect.poll(() => output, { timeout: 20_000 }).toContain(answer);
+    } finally {
+      if (child.exitCode === null) process.kill(-child.pid!, "SIGKILL");
+      await exited;
+    }
   },
   30_000,
 );

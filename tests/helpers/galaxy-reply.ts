@@ -8,10 +8,15 @@ type Answer<P extends keyof GalaxyApiPaths, M extends Method> = M extends keyof 
   : GalaxyApiPaths[P][M] extends { responses: infer R }
     ? Json<R[keyof R & (200 | 201)]>
     : never;
-/** The description also lists the views a request can ask for; the service asks for none. */
+/**
+ * The description also lists the views a request can ask for; the service asks for none. It leaves
+ * a dataset's answer undescribed.
+ */
 type DefaultViews<P> = P extends "/api/histories"
   ? { get: components["schemas"]["HistorySummary"][] }
-  : unknown;
+  : P extends "/api/datasets/{dataset_id}"
+    ? { get: components["schemas"]["HDADetailed"] }
+    : unknown;
 
 type Named<T> = { [K in keyof T as string extends K ? never : K]: T[K] };
 /** `T` with any field left out. An object described without field names may hold anything. */
