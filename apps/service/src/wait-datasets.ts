@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
@@ -82,20 +84,6 @@ function result(value: z.infer<typeof output>): CallToolResult {
     structuredContent: value,
     ...(!value.success && { isError: true }),
   };
-}
-
-function sleep(ms: number, signal: AbortSignal) {
-  return new Promise<void>((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    signal.addEventListener(
-      "abort",
-      () => {
-        clearTimeout(timer);
-        resolve();
-      },
-      { once: true },
-    );
-  });
 }
 
 /** Galaxy holds no history under the id: 404, or 400 for an id it could not decode. */
@@ -253,7 +241,8 @@ async function waitForDatasets(
         message: message(summary, args.datasetIds === undefined),
       });
     }
-    await sleep(pollMs, signal);
+    // A cancelled call stops pausing and answers with what it has.
+    await sleep(pollMs, undefined, { signal }).catch(() => undefined);
   }
 }
 

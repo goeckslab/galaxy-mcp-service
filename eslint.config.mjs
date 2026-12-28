@@ -24,6 +24,22 @@ export default tseslint.config(
     },
   },
   {
+    files: ["apps/*/src/**/*.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "NewExpression[callee.name='Promise'] CallExpression[callee.name='setTimeout']" +
+            ":matches([arguments.0.name='resolve'], [arguments.0.type='ArrowFunctionExpression'])",
+          message:
+            "Pause with setTimeout from node:timers/promises and its signal: a hand-made pause " +
+            "leaves its abort listener behind.",
+        },
+      ],
+    },
+  },
+  {
     files: typeChecked,
     extends: [tseslint.configs.recommendedTypeCheckedOnly],
     languageOptions: {
