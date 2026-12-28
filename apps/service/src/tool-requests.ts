@@ -286,7 +286,25 @@ function numericValue(value: unknown): number | undefined {
   return Number.isFinite(number) ? number : undefined;
 }
 
+/** Whether a flag is set; Galaxy gives those of a group tag parameter as the tool's XML has them, as text. */
+const isSet = (flag: unknown) => String(flag).toLowerCase() === "true";
+
+/**
+ * A parameter's default as the tool request API takes it. Galaxy describes some defaults as its
+ * form takes them instead: one choice of a multiple select without its list, column numbers as
+ * text ("1,2"), and the single choice of a tree as a list.
+ */
 function placeholder(p: Param): unknown {
+  const value = describedDefault(p);
+  if (value === null || p.type === "data" || p.type === "data_collection") return value;
+  const isColumn = p.type === "data_column";
+  const item = (one: unknown) => (isColumn ? (numericValue(one) ?? one) : one);
+  if (!isSet(p.multiple)) return item(Array.isArray(value) ? value[0] : value);
+  const values = isColumn && typeof value === "string" ? value.split(",") : value;
+  return (Array.isArray(values) ? values : [values]).map(item);
+}
+
+function describedDefault(p: Param): unknown {
   const ptype = p.type;
   if (ptype === "data") {
     const ref = { src: "hda", id: "<dataset_id>" };
@@ -294,7 +312,7 @@ function placeholder(p: Param): unknown {
   }
   if (ptype === "data_collection") return { src: "hdca", id: "<collection_id>" };
   const value = p.value ?? p.default;
-  if (p.optional === true && p.value === null) return null;
+  if (isSet(p.optional) && p.value === null) return null;
   if (ptype === "integer" || ptype === "float") {
     const min = numericValue(p.min) ?? -Infinity;
     const max = numericValue(p.max) ?? Infinity;
