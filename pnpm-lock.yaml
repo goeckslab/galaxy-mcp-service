@@ -321,13 +321,13 @@ packages:
       typescript: '>=4.5.0'
 
   '@galaxyproject/galaxy-mcp@file:vendor/galaxyproject-galaxy-mcp-0.5.0.tgz':
-    resolution: {integrity: sha512-5PHbPnyTt48ROfux5CmAQgaL9q37r1VoJKzZdI5cAvYR4eg1jTGocIKs0P14FwqaDJ0hJvTv6X5y30KJGLrEdA==, tarball: file:vendor/galaxyproject-galaxy-mcp-0.5.0.tgz}
+    resolution: {integrity: sha512-3P6cuJ7aD6ua0+r9YHzpHxWKrjEdVCdygNesda3BRS3/ptN/HPfEncToJj5R2rOM82vgRGG1M+YQCXAT7F1ztQ==, tarball: file:vendor/galaxyproject-galaxy-mcp-0.5.0.tgz}
     version: 0.5.0
     engines: {node: '>=22.19'}
     hasBin: true
 
   '@galaxyproject/galaxy-ops@file:vendor/galaxyproject-galaxy-ops-0.5.0.tgz':
-    resolution: {integrity: sha512-y9+FT0xob9OBtOXslGnOzEUJi++tDZf8EpKp+vD2rUqIcndrZhV6XIcAGJJOhWb30fxNJuo3DKSKG0bM2GHrbw==, tarball: file:vendor/galaxyproject-galaxy-ops-0.5.0.tgz}
+    resolution: {integrity: sha512-t312iG3vEQmxUBrn18Uf7HEu6no1VqmNhuL8C7PLRhjGsFAKy+XRrj9PCjm99ZiByQyMnFeMNdBzYuJXYN8o7Q==, tarball: file:vendor/galaxyproject-galaxy-ops-0.5.0.tgz}
     version: 0.5.0
     engines: {node: '>=22.19'}
     peerDependencies:

@@ -38,6 +38,7 @@ export const toolTitles: Readonly<Record<string, string>> = {
   show_history: "Show history contents",
   cancel_workflow_invocation: "Cancel workflow invocation",
   create_collection: "Create dataset collection",
+  create_dataset: "Save a table or figure",
   create_history: "Create history",
   import_workflow_from_iwc: "Import IWC workflow",
   invoke_workflow: "Run workflow",
