@@ -31,6 +31,9 @@ export const toolTitles: Readonly<Record<string, string>> = {
   search_tools_by_name: "Search Galaxy tools",
   wait_for_datasets: "Wait for datasets",
   show_datasets: "Show datasets",
+  // For the cards alone: hosts keep these two from the model.
+  read_dataset_bytes: "Read a figure for a card",
+  read_pdf_library: "Read the PDF viewer for a card",
   show_histories: "Show Galaxy histories",
   show_history: "Show history contents",
   cancel_workflow_invocation: "Cancel workflow invocation",

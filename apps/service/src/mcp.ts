@@ -42,7 +42,7 @@ checkToolFilter(galaxyTools);
 const instructions = [
   "Galaxy runs bioinformatics tools on data kept in histories. Most tasks: pick or create a history, upload data, run a tool, then read its results.",
   "- Submit a run once, then call `wait_for_datasets` until it finishes, fails or pauses.",
-  "- Read results from text or tabular outputs, and ask for one when a tool offers it as an option. HTML and PDF reports are for the user to open: `show_datasets` links to them.",
+  "- Read results from text or tabular outputs, and ask for one when a tool offers it as an option. HTML and PDF reports are for the user: `show_datasets` shows or links them.",
   "- For a chart, plot those data yourself. If they are too large, summarize them with a Galaxy tool.",
   "- With several Galaxy sites connected, name one in `server` whenever a tool takes it. An id belongs to the site it came from, so pass the same `server` with it. Never move data between sites without the user's consent.",
   "- Confirm destructive actions. Never expose credentials. Give a management link only on request.",

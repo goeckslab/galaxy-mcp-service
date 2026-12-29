@@ -42,6 +42,7 @@ describe("Galaxy tool contract", () => {
       "get_connection_management_link",
       "get_galaxy_connections",
       "get_iwc_workflow_details",
+      "read_pdf_library",
       "recommend_biocontainer",
       "recommend_iwc_workflows",
       "search_iwc_workflows",
@@ -76,6 +77,13 @@ describe("Galaxy tool contract", () => {
     ]);
     expect(having("openWorldHint", true)).toContain("run_tool");
     expect(having("openWorldHint", false)).toContain("get_histories");
+  });
+
+  it("hands the cards PDF.js, whose file comes with galaxy-mcp", async () => {
+    const answer = await withClient(service.baseUrl, "token", (client) =>
+      client.callTool({ name: "read_pdf_library", arguments: {} }),
+    );
+    expect(answer.structuredContent).toMatchObject({ offset: 0, total: expect.any(Number) });
   });
 
   it("never offers a tool that reads or writes this server's own files", () => {
