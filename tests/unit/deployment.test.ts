@@ -89,7 +89,7 @@ describe("AWS deployment boundary", () => {
   });
 });
 
-it("lists the same Galaxy sites in the site map, the authorization page and the home page", () => {
+it("names every Galaxy site in the site map, and links all but the test server on the home page", () => {
   const file = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
   const sites = Object.values(
     JSON.parse(file("deploy/galaxy-instances.json")) as Record<string, string>,
@@ -98,7 +98,8 @@ it("lists the same Galaxy sites in the site map, the authorization page and the 
   const linked = [
     ...file("apps/service/public/home.html").matchAll(/<a href="([^"]+)">[^<]+<span>/g),
   ].map((link) => link[1]);
-  expect(linked.sort()).toEqual(sites);
+  // The test server works, but the home page does not offer it.
+  expect(linked.sort()).toEqual(sites.filter((url) => url !== "https://test.galaxyproject.org"));
 });
 
 it("writes every setting the Compose file requires into the staging settings", () => {
