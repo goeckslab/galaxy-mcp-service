@@ -50,7 +50,10 @@ const instructions = [
   "- Find a Galaxy tool (FastQC, Bowtie2, ...) with `search_tools_by_name`, take its input names from `get_tool_input_template`, then run it with `run_tool`. A tool made with `create_user_tool` runs with `run_user_tool`, by its UUID.",
   "- `get_dataset_details` reads the start of a text output. Raise `preview_lines` to read more, up to 30,000 bytes.",
   "- For a multi-step analysis, first look for a vetted workflow from the Intergalactic Workflow Commission (IWC) with `recommend_iwc_workflows`, then use `import_workflow_from_iwc` and `invoke_workflow`.",
-  '- For a final figure or table made from Galaxy data, offer once to save it to the history: a table or a still figure (PNG) with `create_dataset`; an interactive chart as a Notebook that draws it, made with `create_page` and a "vega" fenced block, because Galaxy shows a JSON or HTML chart file only as text. If you show it on a page that can call these tools, put a "Save to Galaxy" button there instead. Save only when the user agrees or clicks. Then name its history, and give a Notebook\'s `url` as it is: Galaxy shows the current history beside it.',
+  "- Offer once to save a final figure or table made from Galaxy data to its history, as tabular or PNG, with `create_dataset` or an upload. Save after a yes, nothing twice.",
+  '- On a page that can call these tools, a "Save to Galaxy" button is the offer. Offer only what this client can do.',
+  "- Then note source data and filters with `update_purpose`, and say what was saved, in which history, or what failed.",
+  '- Once an interactive chart is saved, ask "Keep the chart interactive in Galaxy too?" If yes, `create_page` with a "vega" block, naming the history. Give its `url`.',
 ].join("\n");
 
 const SIGN_IN_AGAIN = `Its sign-in has expired: tell the user, and offer ${MANAGEMENT_TOOL} so they can choose "Sign in again" there; the other sites keep working.`;
