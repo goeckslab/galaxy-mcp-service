@@ -52,7 +52,7 @@ const instructions = [
   "- For a multi-step analysis, first seek a vetted Intergalactic Workflow Commission (IWC) workflow with `recommend_iwc_workflows`, then use `import_workflow_from_iwc` and `invoke_workflow`.",
   "- Offer once to save the final figure (PNG) and its table (tabular, not a copy of the input) to the data's history. Save only after a yes, as files sent with `start_file_upload` and `finish_file_upload`. If your code cannot reach Galaxy, say nothing was saved and give the user the files. If asked again, make no copy: say where it is.",
   "- Note source data and filters with `update_purpose`, and say what was saved, in which history, or what failed.",
-  '- After saving an interactive chart, ask "Keep the chart interactive in Galaxy too?" If yes, `create_page` with the history\'s name and a "vega" block, and give its `url`. Say page, not notebook or artifact.',
+  '- After saving an interactive chart, ask "Keep the chart interactive in Galaxy too?" If yes, `create_page` with the history\'s name and the chart in it, and give its `url`. Say page, not notebook or artifact.',
 ].join("\n");
 
 const SIGN_IN_AGAIN = `Its sign-in has expired: tell the user, and offer ${MANAGEMENT_TOOL} so they can choose "Sign in again" there; the other sites keep working.`;
