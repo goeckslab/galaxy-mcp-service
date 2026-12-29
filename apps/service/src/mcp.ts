@@ -50,6 +50,7 @@ const instructions = [
   "- Find a Galaxy tool (FastQC, Bowtie2, ...) with `search_tools_by_name`, take its input names from `get_tool_input_template`, then run it with `run_tool`. A tool made with `create_user_tool` runs with `run_user_tool`, by its UUID.",
   "- `get_dataset_details` reads the start of a text output. Raise `preview_lines` to read more, up to 30,000 bytes.",
   "- For a multi-step analysis, first look for a vetted workflow from the Intergalactic Workflow Commission (IWC) with `recommend_iwc_workflows`, then use `import_workflow_from_iwc` and `invoke_workflow`.",
+  '- For a final figure or table made from Galaxy data, offer once to save it to the history with `create_dataset`. If you show it on a page that can call these tools, put a "Save to Galaxy" button there instead. Save only when the user agrees or clicks.',
 ].join("\n");
 
 const SIGN_IN_AGAIN = `Its sign-in has expired: tell the user, and offer ${MANAGEMENT_TOOL} so they can choose "Sign in again" there; the other sites keep working.`;
