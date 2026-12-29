@@ -71,7 +71,7 @@ export function createApp(options: AppOptions = {}) {
     }
     next();
   });
-  app.use(hostHeaderValidation(allowedHosts), express.json({ limit: "256kb" }));
+  app.use(hostHeaderValidation(allowedHosts));
 
   const galaxyIconPng = publicFile("galaxy-icon.png");
   app.get(["/favicon.ico", "/favicon.png"], (_req, res) => {
@@ -184,8 +184,35 @@ export function createApp(options: AppOptions = {}) {
     res.on("close", () => void server.close());
     await transport.handleRequest(req, res, req.body);
   };
+  // Read only once the caller is known to be signed in. The larger limit holds a 2 MB
+  // image in `upload_file_from_url`, in base64. Such a body stays in memory until its call is answered, so
+  // only a few are held at a time, and only from clients that say how long it is.
+  const smallBody = express.json({ limit: "256kb" });
+  const largeBody = express.json({ limit: "3mb" });
+  let largeBodies = 0;
+  const readBody: RequestHandler = (req, res, next) => {
+    if (!(Number(req.header("content-length")) > 256 * 1024)) return smallBody(req, res, next);
+    if (largeBodies >= 4) {
+      res
+        .set("Retry-After", "5")
+        .status(503)
+        .json({
+          jsonrpc: "2.0",
+          id: null,
+          error: { code: -32000, message: "Busy with other large files. Try again in a moment." },
+        });
+      return;
+    }
+    // A client that left while its token was checked would never give its turn back.
+    if (res.destroyed) return;
+    largeBodies += 1;
+    res.once("close", () => {
+      largeBodies -= 1;
+    });
+    largeBody(req, res, next);
+  };
   if (options.auth === undefined) {
-    app.all("/mcp", mcpRoute);
+    app.all("/mcp", readBody, mcpRoute);
   } else {
     app.all(
       "/mcp",
@@ -194,6 +221,7 @@ export function createApp(options: AppOptions = {}) {
         requiredScopes: options.auth.scopes,
         resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(options.auth.resourceServerUrl),
       }),
+      readBody,
       mcpRoute,
     );
   }

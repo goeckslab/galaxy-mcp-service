@@ -75,6 +75,9 @@ const httpServer = service.app.listen(port, host, () => {
   console.log(JSON.stringify({ event: "service_started", host, port }));
 });
 
+// A request that arrives a few bytes at a time holds one of the few turns for a large one.
+httpServer.requestTimeout = 60_000;
+
 let stopping = false;
 async function shutdown(signal: string): Promise<void> {
   if (stopping) return;
