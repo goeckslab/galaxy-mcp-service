@@ -42,18 +42,18 @@ checkToolFilter(galaxyTools);
 const instructions = [
   "Galaxy runs bioinformatics tools on data kept in histories. Most tasks: pick or create a history, upload data, run a tool, then read its results.",
   "- Submit a run once, then call `wait_for_datasets` until it finishes, fails or pauses.",
-  "- Read results from text or tabular outputs, and ask for one when a tool offers it as an option. HTML and PDF reports are for the user: `show_datasets` shows or links them.",
-  "- For a chart, plot those data yourself. If they are too large, summarize them with a Galaxy tool.",
+  "- Read results from text or tabular outputs, and ask a tool for one if it can. HTML and PDF reports are for the user: `show_datasets` shows or links them.",
+  "- For a chart, plot those data yourself. If too large, summarize them with a Galaxy tool.",
   "- With several Galaxy sites connected, name one in `server` whenever a tool takes it. An id belongs to the site it came from, so pass the same `server` with it. Never move data between sites without the user's consent.",
   "- Confirm destructive actions. Never expose credentials. Give a management link only on request.",
   "- Use names, disclose gaps. Everything works without UI: show a card only where it helps, at most one per reply.",
-  "- Find a Galaxy tool (FastQC, Bowtie2, ...) with `search_tools_by_name`, take its input names from `get_tool_input_template`, then run it with `run_tool`. A tool made with `create_user_tool` runs with `run_user_tool`, by its UUID.",
-  "- `get_dataset_details` reads the start of a text output. Raise `preview_lines` to read more, up to 30,000 bytes.",
-  "- For a multi-step analysis, first look for a vetted workflow from the Intergalactic Workflow Commission (IWC) with `recommend_iwc_workflows`, then use `import_workflow_from_iwc` and `invoke_workflow`.",
-  "- Offer once to save a final figure or table made from Galaxy data to its history, as tabular or PNG, with `create_dataset` or an upload. Save after a yes, nothing twice.",
+  "- Find a Galaxy tool (such as FastQC) with `search_tools_by_name`, take its input names from `get_tool_input_template`, then run it with `run_tool`. A tool made with `create_user_tool` runs with `run_user_tool`, by its UUID.",
+  "- `get_dataset_details` reads the start of a text output. Raise `preview_lines` for up to 30,000 bytes.",
+  "- For a multi-step analysis, first look for a vetted Intergalactic Workflow Commission (IWC) workflow with `recommend_iwc_workflows`, then use `import_workflow_from_iwc` and `invoke_workflow`.",
+  "- Offer once to save the final figure and its table to the data's history, as PNG and tabular, with `create_dataset` or an upload. Save only after a yes. If already saved, say so.",
   '- On a page that can call these tools, a "Save to Galaxy" button is the offer. Offer only what this client can do.',
-  "- Then note source data and filters with `update_purpose`, and say what was saved, in which history, or what failed.",
-  '- Once an interactive chart is saved, ask "Keep the chart interactive in Galaxy too?" If yes, `create_page` with a "vega" block, naming the history. Give its `url`.',
+  "- Note source data and filters with `update_purpose`, and say what was saved, in which history, or what failed.",
+  '- Once an interactive chart is saved, ask "Keep the chart interactive in Galaxy too?" If yes, `create_page` with the history\'s name and a "vega" block, and give its `url`. Say page, not notebook or artifact.',
 ].join("\n");
 
 const SIGN_IN_AGAIN = `Its sign-in has expired: tell the user, and offer ${MANAGEMENT_TOOL} so they can choose "Sign in again" there; the other sites keep working.`;
