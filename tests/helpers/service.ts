@@ -73,7 +73,7 @@ const resource = "http://127.0.0.1/mcp";
  */
 export const testAuth = (
   instances: Record<string, string>,
-  tokens: (token: string) => object | Response | Promise<object>,
+  tokens: (token: string) => object | Response,
   galaxy: (request: Request, url: URL) => Response | Promise<Response>,
 ) =>
   loadUniversalAuth({
@@ -106,7 +106,7 @@ export const testAuth = (
         return Response.json({}, { status: 401 });
       if (url.pathname === "/management/ticket")
         return Response.json({ url: `${issuer}/connections/${"t".repeat(43)}`, expires_in: 300 });
-      const answer = await tokens(new URLSearchParams(await request.text()).get("token")!);
+      const answer = tokens(new URLSearchParams(await request.text()).get("token")!);
       if (answer instanceof Response) return answer;
       return Response.json({
         active: true,

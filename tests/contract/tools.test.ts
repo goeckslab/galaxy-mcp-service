@@ -59,7 +59,6 @@ describe("Galaxy tool contract", () => {
     expect(having("readOnlyHint", false)).toEqual([
       "cancel_workflow_invocation",
       "create_collection",
-      "create_dataset",
       "create_history",
       "create_page",
       "create_user_tool",
