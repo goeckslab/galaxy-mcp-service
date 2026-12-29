@@ -321,7 +321,7 @@ packages:
       typescript: '>=4.5.0'
 
   '@galaxyproject/galaxy-mcp@file:vendor/galaxyproject-galaxy-mcp-0.5.0.tgz':
-    resolution: {integrity: sha512-N9M4PRmG6NI9lxAnLTG9iYGNhneBfIE9fe+vLQ1x+vtMtNa11bC7CpTtT7PolMObrvkFLlsy10g/AILpJtuDgg==, tarball: file:vendor/galaxyproject-galaxy-mcp-0.5.0.tgz}
+    resolution: {integrity: sha512-adsMpBh10p7Q6L6SwJZBzKOw9BiammJ1IjN4jNi4INac4rjON9on1GVboXtG6/LgCtvoQceSgAnGgoYRW4NZRA==, tarball: file:vendor/galaxyproject-galaxy-mcp-0.5.0.tgz}
     version: 0.5.0
     engines: {node: '>=22.19'}
     hasBin: true
