@@ -73,7 +73,7 @@ describe("HTTP MCP service", () => {
     expect(home).toContain('href="https://usegalaxy.org.au"');
     expect(home).toContain('href="https://usegalaxy.fr"');
     expect(home).toContain('href="https://usegalaxy.ca"');
-    expect(home).toContain('href="https://test.galaxyproject.org"');
+    expect(home).not.toContain("test.galaxyproject.org");
     expect(home).toContain('href="https://galaxy.cfdeworkspace.org"');
     expect(home).toContain('href="https://mcp.galaxyproject.org/connections"');
     expect(home).toContain("<code>https://mcp.galaxyproject.org/mcp</code>");
@@ -82,6 +82,7 @@ describe("HTTP MCP service", () => {
     expect(home).toContain("manage my Galaxy connections");
     expect(home).not.toContain("one selected instance per authorization");
     const support = await page("/support");
+    expect(support).not.toMatch(/test server|test\.galaxyproject\.org/i);
     expect(support).toContain('id="request-site"');
     expect(support).toContain(
       'href="https://github.com/galaxyproject/galaxy-hosted-plugin/issues"',
