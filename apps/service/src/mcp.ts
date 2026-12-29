@@ -50,7 +50,7 @@ const instructions = [
   "- Find a Galaxy tool (like FastQC) with `search_tools_by_name`, take its input names from `get_tool_input_template`, then run it with `run_tool`. A tool made with `create_user_tool` runs with `run_user_tool`, by its UUID.",
   "- `get_dataset_details` reads the start of a text output. Raise `preview_lines` for up to 30,000 bytes.",
   "- For a multi-step analysis, first seek a vetted Intergalactic Workflow Commission (IWC) workflow with `recommend_iwc_workflows`, then use `import_workflow_from_iwc` and `invoke_workflow`.",
-  "- Offer once to save the final figure (PNG) and its table (tabular, not a copy of the input) to the data's history. Save only after a yes, as files sent with `start_file_upload` and `finish_file_upload`. If your code cannot reach Galaxy, say nothing was saved and give the user the files. If asked again, make no copy: say where it is.",
+  "- Offer once to save the final figure (PNG) and its table (tabular, not a copy of the input) to the data's history. Save only after a yes, with `start_file_upload`. If your code cannot reach Galaxy, save a small table as text with `upload_file_from_url`; say what is not saved. If asked again, make no copy: say where it is.",
   "- Note source data and filters with `update_purpose`, and say what was saved, in which history, or what failed.",
   '- After saving an interactive chart, ask "Keep the chart interactive in Galaxy too?" If yes, `create_page` with the chart and the history\'s name, and give its `url`. Say page, not notebook or artifact.',
 ].join("\n");
