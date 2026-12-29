@@ -37,6 +37,24 @@ describe("Requests the MCP endpoint cannot read", () => {
     expect((await response.json()).error.message).toBe("Send one message per request.");
   });
 
+  it("takes the largest file create_dataset saves", async () => {
+    const content_base64 = Buffer.alloc(2_000_000).toString("base64");
+    const response = await post(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "create_dataset",
+          arguments: { history_id: "h1", name: "plot", file_type: "png", content_base64 },
+        },
+      }),
+    );
+    expect(response.status).toBe(200);
+    // Read, and refused only because this service has no Galaxy.
+    expect(await response.text()).toContain("No Galaxy is configured");
+  });
+
   it("answers a body over the limit with 413", async () => {
     const response = await post(JSON.stringify({ padding: "x".repeat(8 * 1024 * 1024) }));
     expect(response.status).toBe(413);

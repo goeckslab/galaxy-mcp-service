@@ -149,7 +149,7 @@ describe("HTTP MCP service", () => {
       startTestService({ auth, galaxy: { baseUrl: "https://shared.example.test", apiKey: "k" } }),
     ).rejects.toThrow("cannot use a shared Galaxy connection");
     const service = await startTestService({ auth, publicBaseUrl: "http://127.0.0.1" });
-    const status = async (token?: string) => {
+    const status = async (token?: string, padding = "") => {
       const response = await fetch(`${service.baseUrl}/mcp`, {
         method: "POST",
         headers: {
@@ -162,6 +162,7 @@ describe("HTTP MCP service", () => {
           id: 1,
           method: "tools/call",
           params: { name: "get_histories", arguments: {} },
+          padding,
         }),
       });
       await response.text();
@@ -170,6 +171,8 @@ describe("HTTP MCP service", () => {
     try {
       const [refused, challenge] = await status();
       expect(refused).toBe(401);
+      // Turned away before a body is read, however large.
+      expect((await status(undefined, "x".repeat(4 * 1024 * 1024)))[0]).toBe(401);
       expect(challenge).toContain(
         'resource_metadata="http://127.0.0.1/.well-known/oauth-protected-resource/mcp"',
       );

@@ -71,7 +71,7 @@ export function createApp(options: AppOptions = {}) {
     }
     next();
   });
-  app.use(hostHeaderValidation(allowedHosts), express.json({ limit: "256kb" }));
+  app.use(hostHeaderValidation(allowedHosts));
 
   const galaxyIconPng = publicFile("galaxy-icon.png");
   app.get(["/favicon.ico", "/favicon.png"], (_req, res) => {
@@ -184,8 +184,10 @@ export function createApp(options: AppOptions = {}) {
     res.on("close", () => void server.close());
     await transport.handleRequest(req, res, req.body);
   };
+  // Holds the 2 MB `create_dataset` takes, in base64. Read only once the caller is known to be signed in.
+  const readBody = express.json({ limit: "3mb" });
   if (options.auth === undefined) {
-    app.all("/mcp", mcpRoute);
+    app.all("/mcp", readBody, mcpRoute);
   } else {
     app.all(
       "/mcp",
@@ -194,6 +196,7 @@ export function createApp(options: AppOptions = {}) {
         requiredScopes: options.auth.scopes,
         resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(options.auth.resourceServerUrl),
       }),
+      readBody,
       mcpRoute,
     );
   }
