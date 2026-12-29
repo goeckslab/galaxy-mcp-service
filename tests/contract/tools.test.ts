@@ -61,6 +61,7 @@ describe("Galaxy tool contract", () => {
       "create_collection",
       "create_dataset",
       "create_history",
+      "create_page",
       "create_user_tool",
       "delete_user_tool",
       "finish_file_upload",
@@ -69,6 +70,7 @@ describe("Galaxy tool contract", () => {
       "run_tool",
       "run_user_tool",
       "start_file_upload",
+      "update_page",
       "update_purpose",
       "upload_file_from_url",
     ]);

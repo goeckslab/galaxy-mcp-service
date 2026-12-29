@@ -49,6 +49,11 @@ export const toolTitles: Readonly<Record<string, string>> = {
   finish_file_upload: "Finish file upload",
   list_user_tools: "List user-defined tools",
   get_user_tool: "Read user-defined tool",
+  // Notebooks, on the test server only.
+  create_page: "Create a Notebook",
+  get_page: "Read a Notebook",
+  list_pages: "List Notebooks",
+  update_page: "Update a Notebook",
   create_user_tool: "Create user-defined tool",
   delete_user_tool: "Deactivate user-defined tool",
   run_user_tool: "Run user-defined tool",
