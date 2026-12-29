@@ -1,6 +1,6 @@
 import { get } from "node:http";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { galaxyReply } from "../helpers/galaxy-reply.js";
 import { callTool, issuer, startTestService, testAuth, withClient } from "../helpers/service.js";
@@ -203,6 +203,57 @@ describe("HTTP MCP service", () => {
       expect((await status("token-us"))[0]).toBe(500);
       expect(requests).toHaveLength(asked);
       expect(service.logs.join("\n")).not.toMatch(/secret|token-us|token-eu|wrong-audience/);
+    } finally {
+      await service.stop();
+    }
+  });
+
+  it("takes a large call from a signed-in client, and only a few of them at a time", async () => {
+    const sites = { us: "https://us.example.test" };
+    const held: (() => void)[] = [];
+    const auth = await testAuth(
+      sites,
+      () => ({ galaxy_connections: [{ instance: "us", url: sites.us, api_key: "key" }] }),
+      async () => {
+        await new Promise<void>((resolve) => held.push(resolve));
+        return galaxyReply("/api/histories", []);
+      },
+    );
+    const service = await startTestService({ auth });
+    const post = async (body: unknown) => {
+      const response = await fetch(`${service.baseUrl}/mcp`, {
+        method: "POST",
+        headers: {
+          accept: "application/json, text/event-stream",
+          "content-type": "application/json",
+          authorization: "Bearer token",
+        },
+        body: JSON.stringify(body),
+      });
+      await response.text();
+      return [response.status, response.headers.get("retry-after")];
+    };
+    const read = (size: number) => ({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "get_histories", arguments: {}, _meta: { padding: "x".repeat(size) } },
+    });
+    try {
+      expect(await post([read(0)])).toEqual([400, null]);
+      expect(await post(read(4 * 1024 * 1024))).toEqual([413, null]);
+      const large = Array.from({ length: 4 }, () => post(read(2_700_000)));
+      await vi.waitFor(() => expect(held).toHaveLength(4));
+      expect(await post(read(300_000))).toEqual([503, "5"]);
+      const small = post(read(0));
+      await vi.waitFor(() => expect(held).toHaveLength(5));
+      for (const answer of held.splice(0)) answer();
+      expect(await Promise.all([...large, small])).toEqual(Array(5).fill([200, null]));
+      // Their turn is over, so another has room.
+      const next = post(read(300_000));
+      await vi.waitFor(() => expect(held).toHaveLength(1));
+      held[0]!();
+      expect(await next).toEqual([200, null]);
     } finally {
       await service.stop();
     }

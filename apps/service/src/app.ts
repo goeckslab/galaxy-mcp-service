@@ -184,8 +184,31 @@ export function createApp(options: AppOptions = {}) {
     res.on("close", () => void server.close());
     await transport.handleRequest(req, res, req.body);
   };
-  // Holds the 2 MB `create_dataset` takes, in base64. Read only once the caller is known to be signed in.
-  const readBody = express.json({ limit: "3mb" });
+  // Read only once the caller is known to be signed in. The larger limit holds the 2 MB
+  // `create_dataset` takes, in base64. Such a body stays in memory until its call is answered, so
+  // only a few are held at a time, and only from clients that say how long it is.
+  const smallBody = express.json({ limit: "256kb" });
+  const largeBody = express.json({ limit: "3mb" });
+  let largeBodies = 0;
+  const readBody: RequestHandler = (req, res, next) => {
+    if (!(Number(req.header("content-length")) > 256 * 1024)) return smallBody(req, res, next);
+    if (largeBodies >= 4) {
+      res
+        .set("Retry-After", "5")
+        .status(503)
+        .json({
+          jsonrpc: "2.0",
+          id: null,
+          error: { code: -32000, message: "Busy with other large files. Try again in a moment." },
+        });
+      return;
+    }
+    largeBodies += 1;
+    res.once("close", () => {
+      largeBodies -= 1;
+    });
+    largeBody(req, res, next);
+  };
   if (options.auth === undefined) {
     app.all("/mcp", readBody, mcpRoute);
   } else {
