@@ -1,4 +1,4 @@
-import { get } from "node:http";
+import { get, request as httpRequest } from "node:http";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -254,6 +254,48 @@ describe("HTTP MCP service", () => {
       await vi.waitFor(() => expect(held).toHaveLength(1));
       held[0]!();
       expect(await next).toEqual([200, null]);
+    } finally {
+      await service.stop();
+    }
+  });
+
+  it("keeps room for large calls when clients leave during the token check", async () => {
+    const sites = { us: "https://us.example.test" };
+    const checks: (() => void)[] = [];
+    let slow = true;
+    const auth = await testAuth(
+      sites,
+      async () => {
+        if (slow) await new Promise<void>((resolve) => checks.push(resolve));
+        return { galaxy_connections: [{ instance: "us", url: sites.us, api_key: "key" }] };
+      },
+      () => galaxyReply("/api/histories", []),
+    );
+    const service = await startTestService({ auth });
+    try {
+      for (let left = 1; left <= 4; left++) {
+        const leaving = httpRequest(`${service.baseUrl}/mcp`, {
+          method: "POST",
+          headers: {
+            authorization: "Bearer token",
+            "content-type": "application/json",
+            "content-length": 1_000_000,
+          },
+        });
+        leaving.on("error", () => undefined);
+        leaving.write("{");
+        await vi.waitFor(() => expect(checks).toHaveLength(left));
+        leaving.destroy();
+        await vi.waitFor(() => expect(leaving.closed).toBe(true));
+        // Time for the server to see it go, before the check answers.
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        checks[left - 1]!();
+      }
+      slow = false;
+      const large = { limit: 1, server: "us", padding: "x".repeat(300_000) };
+      expect((await callTool(service.baseUrl, "get_histories", large, "token")).text).not.toContain(
+        "Busy",
+      );
     } finally {
       await service.stop();
     }

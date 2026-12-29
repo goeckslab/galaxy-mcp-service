@@ -203,6 +203,8 @@ export function createApp(options: AppOptions = {}) {
         });
       return;
     }
+    // A client that left while its token was checked would never give its turn back.
+    if (res.destroyed) return;
     largeBodies += 1;
     res.once("close", () => {
       largeBodies -= 1;
