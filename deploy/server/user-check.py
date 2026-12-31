@@ -10,8 +10,11 @@ connection is a JSON file in the state directory, of one of two kinds:
             days before and reports when it has to be connected again.
 
 `run`, from the systemd timer galaxy-mcp-user-check.timer, goes through every connection. After a
-failure everything is tried again once, five minutes later; only what fails then is reported. Datasets go to one history a
-month. The service has no tool to delete it: delete old ones in Galaxy.
+failure everything is tried again once, five minutes later; only what fails then is reported.
+Datasets go to one history a month. The service has no tool to delete it: delete old ones in Galaxy.
+
+It runs on another machine than the service, installed by user-check.yml. Should it stop, the
+service's own monitor.sh notices that its calls no longer come.
 
 Usage:
   user-check.py connect NAME URL STATE_DIR   sign in with a browser anywhere; URL ends in /mcp
@@ -31,7 +34,6 @@ import html.parser
 import http.cookiejar
 import json
 import math
-import os
 import re
 import secrets
 import subprocess
@@ -784,7 +786,7 @@ ALERTS = {
 def run(state_dir):
     """Checks every connection and posts each one whose level changed or with a new failure.
 
-    Exits with an error when Slack refused a post, which the server monitor reports.
+    Exits with an error when Slack refused a post; the systemd unit then tries one of its own.
     """
     delivered_path = state_dir / "delivered.json"
     delivered = json.loads(delivered_path.read_text()) if delivered_path.exists() else {}
@@ -807,7 +809,7 @@ def run(state_dir):
         fields = [
             f"Connection={name}",
             f"Detail={detail}",
-            f"Host={os.environ.get('SERVER_NAME', '')}",
+            f"Service={json.loads(path.read_text())['resource']}",
         ]
         if subprocess.run([sys.executable, str(notify), color, title, *fields]).returncode == 0:
             delivered[name] = {"level": level, "failed": failed}

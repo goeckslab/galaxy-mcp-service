@@ -19,7 +19,7 @@ Run the two `node` commands in separate terminals; the service refuses to start 
 
 ## Checks
 
-The [user check](../deploy/server/user-check.py) does the rows marked "yes" under Script, daily on the live service and here when you run it (it asks for the test account's API key and saves nothing):
+The [user check](../deploy/server/user-check.py) does the rows marked "yes" under Script, [daily on the live service](operations.md#set-up-the-user-check), from another machine, and here when you run it (it asks for the test account's API key and saves nothing):
 
 ```sh
 python3 deploy/server/user-check.py once http://127.0.0.1:8080/mcp test
@@ -75,8 +75,8 @@ To bring one up:
      --env-file data/lightsail.env -f deploy/lightsail.compose.json up -d --wait'
    ```
 
-4. For a change to the release process, also [set up the server](operations.md#set-up-the-server) with `live_dir=/home/ubuntu/gms` and release a published tag to it with `release.yml`, as in [Rehearse on a test server](operations.md#rehearse-on-a-test-server).
-5. Connect the client to `https://HOST/mcp`, run the checks above that the change touches, then delete the instance.
+4. For a change to the release process, also [set up the server](operations.md#set-up-the-server) with `live_dir=/home/ubuntu/gms` and `max_user_check_hours: 0`, and release a published tag to it with `release.yml`, as in [Rehearse on a test server](operations.md#rehearse-on-a-test-server).
+5. Connect the client to `https://HOST/mcp`, run the checks above that the change touches, then delete the instance. Keep it when it also runs the [user check](operations.md#set-up-the-user-check) of the live service.
 
 ## After the release
 

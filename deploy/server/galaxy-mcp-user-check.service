@@ -5,9 +5,14 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-EnvironmentFile=/etc/galaxy-mcp/monitor.env
-EnvironmentFile=/etc/galaxy-mcp/slack.env
-ExecStart=/usr/bin/python3 -I /usr/local/lib/galaxy-mcp-monitor/user-check.py run /var/lib/galaxy-mcp-user-check
+EnvironmentFile=/etc/galaxy-mcp-user-check/slack.env
+ExecStart=/usr/bin/python3 -I /usr/local/lib/galaxy-mcp-user-check/user-check.py run /var/lib/galaxy-mcp-user-check
+# It posts what it finds itself; this is for when it crashed, ran too long or could not post.
+ExecStopPost=/bin/sh -c '[ "$SERVICE_RESULT" = success ] || exec /usr/bin/python3 -I /usr/local/lib/galaxy-mcp-user-check/notify-slack.py amber "Galaxy user check did not finish" "Result=$SERVICE_RESULT" "Log=journalctl -u galaxy-mcp-user-check"'
 StateDirectory=galaxy-mcp-user-check
 StateDirectoryMode=0700
 TimeoutStartSec=3h
+# A copy of the service may run on the same small machine: the check gives way to it.
+MemoryMax=128M
+OOMScoreAdjust=500
+Nice=10
