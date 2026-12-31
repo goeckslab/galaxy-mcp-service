@@ -56,7 +56,7 @@ check() {
   # last call. Before the first one there is nothing to miss.
   if [ "$MAX_USER_CHECK_HOURS" != 0 ] && last=$(stat -c %Y "$USER_CHECK_FILE" 2> /dev/null); then
     age=$(( ($(date +%s) - last) / 3600 ))
-    [ "$age" -lt "$MAX_USER_CHECK_HOURS" ] || amber="$amber no call from the user check for $age h (is its machine up?);"
+    [ "$age" -lt "$MAX_USER_CHECK_HOURS" ] || amber="$amber no call from the user check for $age h (is its machine up, and can it connect and post to Slack?);"
   fi
   if [ -n "$deploy_age" ]; then amber="$amber a deploy has run for $deploy_age min;"
   elif [ -n "$unfinished" ]; then amber="$amber $unfinished;"; fi

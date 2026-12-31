@@ -211,9 +211,9 @@ GitHub turns off scheduled workflows after 60 days without repository activity (
 
 It runs on a machine other than the production server, such as an always-on [staging server](manual-test.md#staging-when-needed): the test account's key then never lies on the production server, and the check comes from outside, as users do. It needs Python and systemd, about 30 MB of memory for a few minutes a day, and outgoing HTTPS. A copy of the service on the same machine can be released, rolled back or stopped without touching it. Deleting the machine ends the check: set it up elsewhere first.
 
-1. On that machine, paste the block of [Set up the server](#set-up-the-server) with `user-check.yml` instead of `setup.yml` in its last line, and `{}` as the variables. Run it again after a release that changes `deploy/server/user-check.py`.
+1. On that machine, paste the block of [Set up the server](#set-up-the-server) with `user-check.yml` instead of `setup.yml` in its last line, and `{}` as the variables. Run it again after a release that changes `deploy/server/`.
 2. Put a Slack webhook in `/etc/galaxy-mcp-user-check/slack.env` (`sudo nano`), one of its own for the same channel, so that either can be withdrawn alone. Test it: `sudo bash -c 'set -a; . /etc/galaxy-mcp-user-check/slack.env; python3 -I /usr/local/lib/galaxy-mcp-user-check/notify-slack.py success "Galaxy user check installed"'`.
-3. Connect it, below. The production monitor expects it daily from its first call on.
+3. Connect it, below. The production monitor expects it daily from its first call on. It also alerts when the check has nowhere to post: after a refused post, the check makes no calls until Slack takes one.
 
 Use a dedicated test account on usegalaxy.org that holds nothing else: one connection with its API key, which also checks the public pages, connecting and disconnecting, and one signed in with Galaxy SSO, with only that site ticked. `us` is the site's name in `GALAXY_INSTANCES_JSON`. In that machine's terminal, not while the check runs:
 

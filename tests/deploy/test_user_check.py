@@ -267,14 +267,17 @@ class AlertTest(unittest.TestCase):
         self.assertEqual(self.run_on(29), [])
         self.assertEqual(self.run_on(30), [("sso", "amber")])
 
-    def test_a_post_slack_refuses_fails_the_run_and_is_sent_again(self):
-        self.failures["key"] = [failed("history")] * 2
+    def test_after_a_refused_post_nothing_is_checked_until_slack_takes_one(self):
+        self.failures["key"] = [failed("history")] * 4
         self.slack_exit = 1
-        with self.assertRaises(SystemExit):
-            self.run_on(1)
+        for day in (1, 2):
+            with self.assertRaises(SystemExit):
+                self.run_on(day)
+            self.assertEqual(len(self.failures["key"]), 2)
         self.slack_exit = 0
-        self.failures["key"] = [failed("history")] * 2
-        self.assertEqual(self.run_on(2), [("key", "red")])
+        again = ("Detail=its last post was refused", "amber")
+        self.assertEqual(self.run_on(3), [again, ("key", "red")])
+        self.assertEqual(self.run_on(4), [("key", "green")])
 
 
 if __name__ == "__main__":

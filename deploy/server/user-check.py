@@ -783,15 +783,27 @@ ALERTS = {
 }
 
 
+def post(color, title, *fields):
+    """Whether Slack accepted the message."""
+    notify = Path(__file__).resolve().parent / "notify-slack.py"
+    return subprocess.run([sys.executable, str(notify), color, title, *fields]).returncode == 0
+
+
 def run(state_dir):
     """Checks every connection and posts each one whose level changed or with a new failure.
 
-    Exits with an error when Slack refused a post; the systemd unit then tries one of its own.
+    Exits with an error when Slack refused a post. The next run then checks nothing until Slack
+    takes posts again: with no calls coming, the service's monitor alerts through its own webhook.
     """
     delivered_path = state_dir / "delivered.json"
     delivered = json.loads(delivered_path.read_text()) if delivered_path.exists() else {}
-    notify = Path(__file__).resolve().parent / "notify-slack.py"
-    refused = False
+    unposted = state_dir / "unposted"
+    if unposted.exists():
+        if not post(
+            "amber", "Galaxy user check can post again", "Detail=its last post was refused"
+        ):
+            sys.exit("Slack still refuses posts; nothing checked.")
+        unposted.unlink()
     for path in sorted(state_dir.glob("*.json")):
         if path == delivered_path:
             continue
@@ -811,12 +823,12 @@ def run(state_dir):
             f"Detail={detail}",
             f"Service={json.loads(path.read_text())['resource']}",
         ]
-        if subprocess.run([sys.executable, str(notify), color, title, *fields]).returncode == 0:
+        if post(color, title, *fields):
             delivered[name] = {"level": level, "failed": failed}
             save(delivered_path, delivered)
         else:
-            refused = True
-    if refused:
+            unposted.touch()
+    if unposted.exists():
         sys.exit("Slack refused a post.")
 
 
