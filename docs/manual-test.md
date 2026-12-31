@@ -38,7 +38,7 @@ Use an account on test.galaxyproject.org. A connect form expires after ten minut
 | Tools | `update_dataset` and `update_history`: rename each, delete it, then restore it | Galaxy shows each change; the restored items open as before |
 | Tools | Delete a history, then in a new chat ask to restore it by its name | Found with `get_histories` and `deleted: true`, then restored |
 | Tools | `update_history` with `published: true` | Refused; the history stays private |
-| Tools | `run_tool`, then `cancel_job` with its job's id while it waits or runs, then `cancel_job` again | Cancelled, and Galaxy shows the outputs as deleted; then "had already ended" |
+| Tools | `run_tool`, then `cancel_job` with its job's id while it waits or runs, then `cancel_job` again | Cancelled, and Galaxy shows the outputs as deleted; then "had already ended or was being cancelled" |
 | Tools | `run_tool` with an input the tool does not have | Refused, with the input's name; nothing runs |
 | Tools | With two sites connected, `get_histories` without `server`, then with each | Refused, naming both; then each site's own histories |
 | Tools | `start_file_upload`, send the file to its `upload_url`, `finish_file_upload`, then `wait_for_datasets` | The file is a dataset in the history |

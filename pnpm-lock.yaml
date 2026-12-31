@@ -327,7 +327,7 @@ packages:
     hasBin: true
 
   '@galaxyproject/galaxy-ops@file:vendor/galaxyproject-galaxy-ops-0.5.0.tgz':
-    resolution: {integrity: sha512-vftyytEWDofpeybyh9NonhokwTwoR+Z8BCpZfdQryTdqlSQJF1WYsXvQrfDR/ItNErJnMeq4/NlIDofgGNrrXQ==, tarball: file:vendor/galaxyproject-galaxy-ops-0.5.0.tgz}
+    resolution: {integrity: sha512-PINywpvdt/2E2mcivMhrPVH9YHbHAqcHMiEcjAzW55v5pu6tnbsZKe70b0tr0w3WqL8HN0GjY++ew5mcNDy2rQ==, tarball: file:vendor/galaxyproject-galaxy-ops-0.5.0.tgz}
     version: 0.5.0
     engines: {node: '>=22.19'}
     peerDependencies:
