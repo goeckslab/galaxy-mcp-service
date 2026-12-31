@@ -202,7 +202,7 @@ All post to Slack when the state changes.
 
 - [Public health workflow](../.github/workflows/public-health.yml), every 15 minutes: `/readyz`, `/mcp`, `/.well-known/oauth-authorization-server`. Secrets `SLACK_WEBHOOK_URL` and `SLACK_MENTION_USER_ID` in the environment `alerts` (limited to `main`); variable `PUBLIC_HOST` optional.
 - Server monitor, a systemd timer every 15 minutes: red for a missing, stopped or unhealthy container or no Docker; amber for low disk or memory, a long or unfinished deploy, a user check that did not finish, or no successful public health run for an hour.
-- [User check](../deploy/server/user-check.py), a systemd timer once a day: the rows marked "yes" in the [manual test](manual-test.md#checks), as a user, for each connection it holds. Red when a check fails twice in a row, which can also be Galaxy itself; amber when Galaxy's queue took over 30 minutes, three days before a sign-in ends and once it has ended. It does not try a login provider. Its calls are left out of the usage counts.
+- [User check](../deploy/server/user-check.py), a systemd timer once a day: the rows marked "yes" in the [manual test](manual-test.md#checks), as a user, for each connection it holds. Red when something fails and the second try, five minutes later, fails too, which can also be Galaxy itself; amber when Galaxy's queue took over 30 minutes, three days before a sign-in ends and once it has ended. It does not try a login provider. Its calls are left out of the usage counts.
 
 GitHub turns off scheduled workflows after 60 days without repository activity (the monitor turns amber). Turn it back on under **Actions → Public health**.
 
@@ -217,7 +217,7 @@ $CHECK key usegalaxy-key https://mcp.galaxyproject.org/mcp us /var/lib/galaxy-mc
 $CHECK connect usegalaxy-sso https://mcp.galaxyproject.org/mcp /var/lib/galaxy-mcp-user-check
 ```
 
-- The API key stays in that directory, readable by root only, until you delete the file. If the server may be compromised, delete the key in Galaxy.
+- The API key stays in that directory, readable by root only, until you delete the file. A check that breaks off before it disconnects also leaves it in the service, encrypted, for up to 30 days, as any connection does. Deleting the key in Galaxy ends both.
 - The sign-in lasts 30 days: connect it again when an alert says so, and in the same browser delete last month's "Scheduled user check" history. The service cannot delete it. A day adds 22 datasets of under 1 KB.
 
 Then run it once with `sudo systemctl start galaxy-mcp-user-check` and read the result with `journalctl -u galaxy-mcp-user-check`.

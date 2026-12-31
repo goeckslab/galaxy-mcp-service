@@ -37,7 +37,7 @@ Use an account on test.galaxyproject.org. A connect form expires after ten minut
 | Connect | Press Cancel on the connect page | "Connection cancelled. Returning to your AI app…", then the client reports that access was denied | yes |
 | Connect | Submit the test account's key | The client gets a token; `get_galaxy_connections` lists the site as connected | yes |
 | Token | Refresh after ten minutes | New access token; the refresh token changes | yes, without waiting |
-| Tools | `get_user`, `get_histories`, `create_history` with a purpose | Results, each naming its site under `server`; the history's annotation is the purpose | yes |
+| Tools | `get_user`, `get_histories`, `create_history` with a purpose | Results, each naming its site under `server`; the history's annotation is the purpose | yes; it creates a history once a month |
 | Tools | `upload_file_from_url`, then `wait_for_datasets` without ids | It lists the upload while it runs, then reports nothing processing | yes |
 | Tools | `run_tool` (`cat1` on the upload) with a purpose, then `wait_for_datasets` with the output's id from the reply | Done; the output's annotation is the purpose | yes |
 | Tools | `get_tool_input_template` for DESeq2, fill in the datasets and `run_tool` with the rest unchanged | Accepted; the output selector is a list, `["pdf"]` | the template; no run |
@@ -46,7 +46,7 @@ Use an account on test.galaxyproject.org. A connect form expires after ten minut
 | Tools | `run_tool` with an input the tool does not have | Refused, with the input's name; nothing runs | yes |
 | Tools | With two sites connected, `get_histories` without `server`, then with each | Refused, naming both; then each site's own histories | no: another site's outage would look like ours |
 | Tools | `start_file_upload`, send the file to its `upload_url`, `finish_file_upload`, then `wait_for_datasets` | The file is a dataset in the history | yes |
-| Tools | `search_iwc_workflows`, `import_workflow_from_iwc`, `invoke_workflow` on a small table, then `get_invocations` | The run completes and its output is right | yes |
+| Tools | `search_iwc_workflows`, `import_workflow_from_iwc`, `invoke_workflow` on a small table, then `get_invocations` | The run completes and its output is right | yes; it imports only when the account has no copy |
 | Management | `get_connection_management_link`, open it | The connection and its sites; Change, Add a Galaxy site, Remove site, Disconnect | yes |
 | Management | Add a site with a wrong key | "API key not accepted"; "Back to the form" reopens the form | yes, through Change |
 | Management | Open the same link again | "This link no longer works" at once | yes |
