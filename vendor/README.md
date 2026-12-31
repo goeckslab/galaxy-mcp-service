@@ -2,7 +2,7 @@
 
 [galaxyproject/galaxy-mcp](https://github.com/galaxyproject/galaxy-mcp)'s `galaxy-mcp` and `galaxy-ops`, built from one commit and otherwise unchanged. They are packed here until npm has a release with the tools and cards this service uses. Both report version 0.5.0, as the source does, but hold more than npm's 0.5.0.
 
-Built from commit `61bb7c48` of [this branch](https://github.com/qchiujunhao/galaxy-mcp/tree/claude/project-thread-o7dcok): upstream `main` at `4fd2d9a0` with open pull requests merged.
+Built from commit `318a36b7` of [this branch](https://github.com/qchiujunhao/galaxy-mcp/tree/claude/project-thread-o7dcok): upstream `main` at `4fd2d9a0` with open pull requests merged.
 
 To rebuild, in a clone of galaxy-mcp at the wanted commit:
 
