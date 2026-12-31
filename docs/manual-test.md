@@ -36,6 +36,7 @@ Use an account on test.galaxyproject.org. A connect form expires after ten minut
 | Tools | `get_tool_input_template` for Cutadapt, `run_tool` with only the reads filled in, then again with one 3' adapter added | The template holds no adapter; the first run leaves the adapter in the reads, the second trims it |
 | Tools | In a client, ask what a finished FastQC run shows, with a plot | It reads the text output, not the HTML report, draws the plot from it, and points to Galaxy for the report |
 | Tools | `update_dataset` and `update_history`: rename each, delete it, then restore it | Galaxy shows each change; the restored items open as before |
+| Tools | Delete a history, then in a new chat ask to restore it by its name | Found with `get_histories` and `deleted: true`, then restored |
 | Tools | `update_history` with `published: true` | Refused; the history stays private |
 | Tools | `run_tool`, then `cancel_job` with its job's id while it waits or runs, then `cancel_job` again | Cancelled, and Galaxy shows the outputs as deleted; then "had already ended" |
 | Tools | `run_tool` with an input the tool does not have | Refused, with the input's name; nothing runs |
