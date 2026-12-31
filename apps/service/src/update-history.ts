@@ -25,7 +25,7 @@ export const updateHistory: Operation<typeof input, UpdatedHistory> = {
   name: "update_history",
   domain: "histories",
   summary:
-    "Rename, annotate, tag, delete or restore a history. A deleted history can be restored until Galaxy purges it. Its unfinished jobs keep running.",
+    "Rename, annotate, tag, delete or restore a history. A deleted history can be restored until Galaxy purges it. Deleting it leaves its unfinished jobs running.",
   input,
   readOnly: false,
   destructive: true,
