@@ -35,6 +35,8 @@ Use an account on test.galaxyproject.org. A connect form expires after ten minut
 | Tools | `get_tool_input_template` for DESeq2, fill in the datasets and `run_tool` with the rest unchanged | Accepted; the output selector is a list, `["pdf"]` |
 | Tools | `get_tool_input_template` for Cutadapt, `run_tool` with only the reads filled in, then again with one 3' adapter added | The template holds no adapter; the first run leaves the adapter in the reads, the second trims it |
 | Tools | In a client, ask what a finished FastQC run shows, with a plot | It reads the text output, not the HTML report, draws the plot from it, and points to Galaxy for the report |
+| Tools | `update_dataset` and `update_history`: rename each, delete it, then restore it | Galaxy shows each change; the restored items open as before |
+| Tools | `run_tool`, then `cancel_job` with its job's id while it waits or runs, then `cancel_job` again | Cancelled, and Galaxy shows the outputs as deleted; then "had already ended" |
 | Tools | `run_tool` with an input the tool does not have | Refused, with the input's name; nothing runs |
 | Tools | With two sites connected, `get_histories` without `server`, then with each | Refused, naming both; then each site's own histories |
 | Tools | `start_file_upload`, send the file to its `upload_url`, `finish_file_upload`, then `wait_for_datasets` | The file is a dataset in the history |

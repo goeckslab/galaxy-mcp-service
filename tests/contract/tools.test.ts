@@ -56,6 +56,7 @@ describe("Galaxy tool contract", () => {
         .map(({ name }) => name)
         .sort();
     expect(having("readOnlyHint", false)).toEqual([
+      "cancel_job",
       "cancel_workflow_invocation",
       "create_collection",
       "create_history",
@@ -67,15 +68,33 @@ describe("Galaxy tool contract", () => {
       "run_tool",
       "run_user_tool",
       "start_file_upload",
+      "update_dataset",
+      "update_history",
       "update_purpose",
       "upload_file_from_url",
     ]);
     expect(having("destructiveHint", true)).toEqual([
+      "cancel_job",
       "cancel_workflow_invocation",
       "delete_user_tool",
+      "update_dataset",
+      "update_history",
     ]);
     expect(having("openWorldHint", true)).toContain("run_tool");
     expect(having("openWorldHint", false)).toContain("get_histories");
+  });
+
+  it("does not offer to make a history public", () => {
+    const { description, inputSchema } = tools.find(({ name }) => name === "update_history")!;
+    expect(Object.keys(inputSchema.properties!).sort()).toEqual([
+      "annotation",
+      "deleted",
+      "history_id",
+      "name",
+      "server",
+      "tags",
+    ]);
+    expect(description).not.toMatch(/publish/i);
   });
 
   it("never offers a tool that reads or writes this server's own files", () => {

@@ -181,6 +181,28 @@ function registerManagementLink(
 type Fields = Record<string, unknown>;
 
 /**
+ * update_history as this service offers it: without `published`, which would make a history public
+ * to everyone. The user can share a history in Galaxy.
+ */
+function withoutPublishing(tool: Tool): Tool {
+  const properties = { ...tool.inputSchema.properties };
+  delete properties.published;
+  return {
+    ...tool,
+    description:
+      "Rename, annotate, tag, delete or restore a history. A deleted history can be restored until Galaxy purges it. Its unfinished jobs keep running.",
+    inputSchema: { ...tool.inputSchema, properties },
+  };
+}
+
+interface Tool {
+  name: string;
+  description?: string;
+  inputSchema: { properties: Fields };
+  annotations?: Fields;
+}
+
+/**
  * Watches a transport's messages: `describe` may complete the result of a request before it is
  * sent, and `called` hears how each tool call ended. galaxy-mcp builds and connects the server, so
  * the messages are the one place that covers its tools and the service's alike.
@@ -233,7 +255,8 @@ function described(method: string, result: Fields, { origin, authOrigin }: McpOp
   if (method === "tools/list")
     return {
       ...result,
-      tools: (result.tools as { name: string; annotations?: Fields }[]).map((tool) => {
+      tools: (result.tools as Tool[]).map((listed) => {
+        const tool = listed.name === "update_history" ? withoutPublishing(listed) : listed;
         const title = toolTitles[tool.name];
         return {
           ...tool,
