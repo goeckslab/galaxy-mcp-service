@@ -202,18 +202,23 @@ All post to Slack when the state changes.
 
 - [Public health workflow](../.github/workflows/public-health.yml), every 15 minutes: `/readyz`, `/mcp`, `/.well-known/oauth-authorization-server`. Secrets `SLACK_WEBHOOK_URL` and `SLACK_MENTION_USER_ID` in the environment `alerts` (limited to `main`); variable `PUBLIC_HOST` optional.
 - Server monitor, a systemd timer every 15 minutes: red for a missing, stopped or unhealthy container or no Docker; amber for low disk or memory, a long or unfinished deploy, a user check that did not finish, or no successful public health run for an hour.
-- [User check](../deploy/server/user-check.py), a systemd timer once a day: through `/mcp`, as a user, for each connection it holds: create or reuse a history, upload a local file, run `cat1` on it. Red when a step fails twice in a row, which can also be Galaxy itself; amber three days before a connection ends and once it has ended. It does not try signing in.
+- [User check](../deploy/server/user-check.py), a systemd timer once a day: the rows marked "yes" in the [manual test](manual-test.md#checks), as a user, for each connection it holds. Red when a check fails twice in a row, which can also be Galaxy itself; amber when Galaxy's queue took over 30 minutes, three days before a sign-in ends and once it has ended. It does not try a login provider. Its calls are left out of the usage counts.
 
 GitHub turns off scheduled workflows after 60 days without repository activity (the monitor turns amber). Turn it back on under **Actions → Public health**.
 
 ### Connect the user check
 
-Use a dedicated test account on usegalaxy.org: one connection signed in with Galaxy SSO, one with its API key, each with only that site ticked. A connection lasts 30 days, so connect again when an alert says so. In the server's terminal, not while the check runs:
+Use a dedicated test account on usegalaxy.org that holds nothing else: one connection with its API key, which also checks the public pages, connecting and disconnecting, and one signed in with Galaxy SSO, with only that site ticked. `us` is the site's name in `GALAXY_INSTANCES_JSON`. In the server's terminal, not while the check runs:
 
 ```sh
 sudo install -d -m 700 /var/lib/galaxy-mcp-user-check
-for N in usegalaxy-sso usegalaxy-key; do sudo python3 -I /usr/local/lib/galaxy-mcp-monitor/user-check.py connect $N https://mcp.galaxyproject.org/mcp /var/lib/galaxy-mcp-user-check; done
+CHECK="sudo python3 -I /usr/local/lib/galaxy-mcp-monitor/user-check.py"
+$CHECK key usegalaxy-key https://mcp.galaxyproject.org/mcp us /var/lib/galaxy-mcp-user-check
+$CHECK connect usegalaxy-sso https://mcp.galaxyproject.org/mcp /var/lib/galaxy-mcp-user-check
 ```
+
+- The API key stays in that directory, readable by root only, until you delete the file. If the server may be compromised, delete the key in Galaxy.
+- The sign-in lasts 30 days: connect it again when an alert says so, and in the same browser delete last month's "Scheduled user check" history. The service cannot delete it. A day adds 22 datasets of under 1 KB.
 
 Then run it once with `sudo systemctl start galaxy-mcp-user-check` and read the result with `journalctl -u galaxy-mcp-user-check`.
 

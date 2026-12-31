@@ -19,31 +19,40 @@ Run the two `node` commands in separate terminals; the service refuses to start 
 
 ## Checks
 
+The [user check](../deploy/server/user-check.py) does the rows marked "yes" under Script, daily on the live service and here when you run it (it asks for the test account's API key and saves nothing):
+
+```sh
+python3 deploy/server/user-check.py once http://127.0.0.1:8080/mcp test
+```
+
+Against a local service its URL upload fails, because Galaxy cannot reach your computer; it passes on a staging server. When you add a row that needs no AI client and no person, add it to the script too.
+
 Use an account on test.galaxyproject.org. A connect form expires after ten minutes, and an access token after ten minutes; refresh it as a client would.
 
-| Area | Do | Expect |
-| --- | --- | --- |
-| Pages | Open `/`, `/support`, `/privacy`, `/terms`, `/favicon.png` | 200; images and styles show; the setup steps on `/` name both ways to connect a site (sign in, API key) |
-| Connect | Read the connect page | It names the app that is connecting, for example "Claude Code" when connecting from Claude Code |
-| Connect | Submit a wrong key; a key with a space or an invisible character; a ticked site with no key; no site | 400 with a message saying which |
-| Connect | Press Cancel on the connect page | "Connection cancelled. Returning to your AI app…", then the client reports that access was denied |
-| Connect | Submit the test account's key | The client gets a token; `get_galaxy_connections` lists the site as connected |
-| Token | Refresh after ten minutes | New access token; the refresh token changes |
-| Tools | `get_user`, `get_histories`, `create_history` with a purpose | Results, each naming its site under `server`; the history's annotation is the purpose |
-| Tools | `upload_file_from_url`, then `wait_for_datasets` without ids | It lists the upload while it runs, then reports nothing processing |
-| Tools | `run_tool` (`cat1` on the upload) with a purpose, then `wait_for_datasets` with the output's id from the reply | Done; the output's annotation is the purpose |
-| Tools | `get_tool_input_template` for DESeq2, fill in the datasets and `run_tool` with the rest unchanged | Accepted; the output selector is a list, `["pdf"]` |
-| Tools | `get_tool_input_template` for Cutadapt, `run_tool` with only the reads filled in, then again with one 3' adapter added | The template holds no adapter; the first run leaves the adapter in the reads, the second trims it |
-| Tools | In a client, ask what a finished FastQC run shows, with a plot | It reads the text output, not the HTML report, draws the plot from it, and points to Galaxy for the report |
-| Tools | `run_tool` with an input the tool does not have | Refused, with the input's name; nothing runs |
-| Tools | With two sites connected, `get_histories` without `server`, then with each | Refused, naming both; then each site's own histories |
-| Tools | `start_file_upload`, send the file to its `upload_url`, `finish_file_upload`, then `wait_for_datasets` | The file is a dataset in the history |
-| Management | `get_connection_management_link`, open it | The connection and its sites; Change, Add a Galaxy site, Remove site, Disconnect |
-| Management | Add a site with a wrong key | "API key not accepted"; "Back to the form" reopens the form |
-| Management | Open the same link again | "This link no longer works" at once |
-| Faults | The broker's and the service's output | No "failed" lines from the checks above |
+| Area | Do | Expect | Script |
+| --- | --- | --- | --- |
+| Pages | Open `/`, `/support`, `/privacy`, `/terms`, `/favicon.png` | 200; images and styles show; the setup steps on `/` name both ways to connect a site (sign in, API key) | yes, not how they look |
+| Connect | Read the connect page | It names the app that is connecting, for example "Claude Code" when connecting from Claude Code | yes, with its own name |
+| Connect | Submit a wrong key; a key with a space or an invisible character; a ticked site with no key; no site | 400 with a message saying which | yes |
+| Connect | Press Cancel on the connect page | "Connection cancelled. Returning to your AI app…", then the client reports that access was denied | yes |
+| Connect | Submit the test account's key | The client gets a token; `get_galaxy_connections` lists the site as connected | yes |
+| Token | Refresh after ten minutes | New access token; the refresh token changes | yes, without waiting |
+| Tools | `get_user`, `get_histories`, `create_history` with a purpose | Results, each naming its site under `server`; the history's annotation is the purpose | yes |
+| Tools | `upload_file_from_url`, then `wait_for_datasets` without ids | It lists the upload while it runs, then reports nothing processing | yes |
+| Tools | `run_tool` (`cat1` on the upload) with a purpose, then `wait_for_datasets` with the output's id from the reply | Done; the output's annotation is the purpose | yes |
+| Tools | `get_tool_input_template` for DESeq2, fill in the datasets and `run_tool` with the rest unchanged | Accepted; the output selector is a list, `["pdf"]` | the template; no run |
+| Tools | `get_tool_input_template` for Cutadapt, `run_tool` with only the reads filled in, then again with one 3' adapter added | The template holds no adapter; the first run leaves the adapter in the reads, the second trims it | yes |
+| Tools | In a client, ask what a finished FastQC run shows, with a plot | It reads the text output, not the HTML report, draws the plot from it, and points to Galaxy for the report | no: needs an AI client |
+| Tools | `run_tool` with an input the tool does not have | Refused, with the input's name; nothing runs | yes |
+| Tools | With two sites connected, `get_histories` without `server`, then with each | Refused, naming both; then each site's own histories | no: another site's outage would look like ours |
+| Tools | `start_file_upload`, send the file to its `upload_url`, `finish_file_upload`, then `wait_for_datasets` | The file is a dataset in the history | yes |
+| Tools | `search_iwc_workflows`, `import_workflow_from_iwc`, `invoke_workflow` on a small table, then `get_invocations` | The run completes and its output is right | yes |
+| Management | `get_connection_management_link`, open it | The connection and its sites; Change, Add a Galaxy site, Remove site, Disconnect | yes |
+| Management | Add a site with a wrong key | "API key not accepted"; "Back to the form" reopens the form | yes, through Change |
+| Management | Open the same link again | "This link no longer works" at once | yes |
+| Faults | The broker's and the service's output | No "failed" lines from the checks above | no: the logs hold other users' failures too |
 
-Then stop the two processes and the database, and delete the test histories.
+Then stop the two processes and the database, and delete the test histories, the check's "Scheduled user check" and its imported workflow included.
 
 ## Staging, when needed
 
