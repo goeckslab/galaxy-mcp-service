@@ -56,7 +56,6 @@ describe("Galaxy tool contract", () => {
         .map(({ name }) => name)
         .sort();
     expect(having("readOnlyHint", false)).toEqual([
-      "cancel_job",
       "cancel_workflow_invocation",
       "create_collection",
       "create_history",
@@ -74,7 +73,6 @@ describe("Galaxy tool contract", () => {
       "upload_file_from_url",
     ]);
     expect(having("destructiveHint", true)).toEqual([
-      "cancel_job",
       "cancel_workflow_invocation",
       "delete_user_tool",
       "update_dataset",
