@@ -1,5 +1,4 @@
 import contextlib
-import http.client
 import importlib.util
 import io
 import json
@@ -41,23 +40,19 @@ class UserCheckTest(unittest.TestCase):
             else:
                 self.assertEqual(headers["Authorization"], f"Bearer access-{len(used)}")
                 self.assertLess(now[0] - used[-1], 600)
-                body = {"jsonrpc": "2.0", "id": 1, "result": {"structuredContent": {}}}
+                body = {"jsonrpc": "2.0", "id": 1, "result": {"content": [{"text": "{}"}]}}
             return 200, reply, json.dumps(body).encode()
 
         with (
-            tempfile.TemporaryDirectory() as temp,
             mock.patch.object(user_check, "request", request),
             mock.patch.object(user_check.time, "time", lambda: now[0]),
         ):
-            path = Path(temp) / "sso.json"
-            session = user_check.Session(
-                path, {"resource": f"{ORIGIN}/mcp", "refresh_token": "refresh-0"}
-            )
+            kept = []
+            session = user_check.Session(f"{ORIGIN}/mcp", "refresh-0", kept.append)
             for _ in range(20):
                 now[0] += 45
-                session.call("wait_for_datasets", {})
-            self.assertEqual(json.loads(path.read_text())["refresh_token"], f"refresh-{len(used)}")
-        self.assertEqual(len(used), 3)
+                session.call("wait_for_datasets")
+        self.assertEqual(kept, ["refresh-1", "refresh-2", "refresh-3"])
 
     def test_connects_with_the_address_the_browser_ends_on(self):
         printed = io.StringIO()
@@ -99,25 +94,76 @@ class UserCheckTest(unittest.TestCase):
             return 400, Message(), b'{"error":"invalid_grant"}'
 
         with (
-            tempfile.TemporaryDirectory() as temp,
             mock.patch.object(user_check, "request", request),
+            contextlib.redirect_stdout(io.StringIO()),
         ):
-            path = Path(temp) / "sso.json"
-            path.write_text(json.dumps({"resource": f"{ORIGIN}/mcp", "refresh_token": "used"}))
-            self.assertEqual(
-                user_check.check(path), "connection: the connection has ended; connect it again"
-            )
+            failures = user_check.check({"resource": f"{ORIGIN}/mcp", "refresh_token": "used"})
+        self.assertEqual(list(failures), ["connection"])
+        self.assertIn("connect it again", str(failures["connection"]))
+
+    def test_a_failed_check_leaves_out_only_those_that_need_it(self):
+        ran = []
+
+        def step(name, error=None):
+            def go(visit):
+                ran.append(name)
+                if error:
+                    raise error
+
+            return go
+
+        checks = (
+            ("connection", ("connecting",), step("connection")),
+            ("upload", ("connection",), step("upload", KeyError("outputs"))),
+            ("tool run", ("upload",), step("tool run")),
+            ("workflow", ("connection",), step("workflow")),
+        )
+        disconnect = (("disconnecting", ("connection",), step("disconnecting")),)
+        with (
+            mock.patch.multiple(
+                user_check,
+                CONNECT_CHECKS=(("connecting", (), step("connecting")),),
+                CHECKS=checks,
+                DISCONNECT_CHECKS=disconnect,
+            ),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            failures = user_check.check({"resource": f"{ORIGIN}/mcp", "site": "us", "key": "k"})
+        self.assertEqual(ran, ["connecting", "connection", "upload", "workflow", "disconnecting"])
+        self.assertEqual(
+            {name: str(error) for name, error in failures.items()},
+            {"upload": "KeyError: 'outputs'"},
+        )
+
+    def test_the_key_goes_only_to_the_site_that_showed_the_form(self):
+        form = (
+            '<form action="{}"><input name="csrf" type="hidden" value="a&amp;b">'
+            '<input name="site.us" type="checkbox"><input name="method.us" type="radio">'
+            '<input name="api_key.us" type="password"><button>Connect Galaxy</button></form>'
+        )
+        posted = []
+
+        def request(url, data=None, headers=None, method=None, timeout=60, opener=None):
+            posted.append((url, dict(urllib.parse.parse_qsl(data.decode())), headers["Origin"]))
+            return 200, Message(), b""
+
+        browser = user_check.Browser()
+        with mock.patch.object(user_check, "request", request):
+            for action in ("/interaction/1", "https://elsewhere.example/take"):
+                page = user_check.Page(f"{ORIGIN}/interaction/1", 200, form.format(action))
+                fields = user_check.choose(page.form("Connect Galaxy"), "us", "the-key")
+                with (
+                    self.assertRaises(user_check.CheckFailed)
+                    if "elsewhere" in action
+                    else contextlib.nullcontext()
+                ):
+                    browser.submit(page, "Connect Galaxy", **fields)
+        fields = {"csrf": "a&b", "site.us": "yes", "method.us": "key", "api_key.us": "the-key"}
+        self.assertEqual(posted, [(f"{ORIGIN}/interaction/1", fields, ORIGIN)])
 
 
-REPLIES = {
-    "get_galaxy_connections": {"data": {"connections": [{"server": "usegalaxy"}]}},
-    "get_histories": {"data": []},
-    "create_history": {"data": {"id": "history"}},
-    "start_file_upload": {"data": {"upload_url": f"{ORIGIN}/upload", "session_id": "session"}},
-    "finish_file_upload": {"data": {"outputs": [{"id": "dataset"}]}},
-    "wait_for_datasets": {"data": {"done": True, "datasets": [{"state": "ok"}]}},
-    "run_tool": {"data": {"outputs": [{"id": "output"}]}},
-}
+def failed(*names, kind=user_check.CheckFailed):
+    return {name: kind("why") for name in names}
 
 
 class AlertTest(unittest.TestCase):
@@ -125,18 +171,17 @@ class AlertTest(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.state = Path(temp.name)
-        for name in ("key", "sso"):
-            (self.state / f"{name}.json").write_text(
-                json.dumps({"resource": f"{ORIGIN}/mcp", "connected_at": 0})
-            )
-        self.errors = {"key": [], "sso": []}  # What the next tries of a connection raise.
+        (self.state / "key.json").write_text(json.dumps({"resource": ORIGIN, "key": "k"}))
+        (self.state / "sso.json").write_text(
+            json.dumps({"resource": ORIGIN, "refresh_token": "r", "connected_at": 0})
+        )
+        self.failures = {"key": [], "sso": []}  # What the next tries of a connection find.
         self.posts = []
         self.slack_exit = 0
 
-        def session(path, connection):
-            if self.errors[path.stem]:
-                raise self.errors[path.stem].pop(0)
-            return mock.Mock(call=lambda tool, arguments: REPLIES[tool])
+        def check(connection, keep):
+            found = self.failures["key" if "key" in connection else "sso"]
+            return found.pop(0) if found else {}
 
         def post(command):
             color, _, connection = command[2:5]
@@ -145,8 +190,7 @@ class AlertTest(unittest.TestCase):
 
         self.sleep = mock.Mock()
         for target, name, value in (
-            (user_check, "Session", session),
-            (user_check, "request", lambda *_, **__: (204, Message(), b"")),
+            (user_check, "check", check),
             (user_check.time, "sleep", self.sleep),
             (user_check.subprocess, "run", post),
         ):
@@ -164,34 +208,49 @@ class AlertTest(unittest.TestCase):
         return self.posts
 
     def test_reports_a_second_failure_and_the_recovery_once(self):
-        cut_off = http.client.IncompleteRead(b"")
         self.assertEqual(self.run_on(1), [])
-        self.errors["key"] = [cut_off]
+        self.failures["key"] = [failed("tool run")]
         self.assertEqual(self.run_on(2), [])
         self.sleep.assert_called_once_with(user_check.RETRY_SECONDS)
-        self.errors["key"] = [cut_off, cut_off]
+        self.failures["key"] = [failed("tool run")] * 2
         self.assertEqual(self.run_on(3), [("key", "red")])
-        self.errors["key"] = [cut_off, cut_off]
+        self.failures["key"] = [failed("tool run")] * 2
         self.assertEqual(self.run_on(4), [])
         self.assertEqual(self.run_on(5), [("key", "green")])
 
+    def test_reports_what_breaks_while_something_else_is_broken(self):
+        self.failures["key"] = [failed("tool run")] * 2
+        self.assertEqual(self.run_on(1), [("key", "red")])
+        self.failures["key"] = [failed("tool run", "connecting")] * 2
+        self.assertEqual(self.run_on(2), [("key", "red")])
+        self.failures["key"] = [failed("connecting")] * 2
+        self.assertEqual(self.run_on(3), [])
+
+    def test_a_long_queue_is_amber_and_not_tried_again(self):
+        slow = failed("tool run", kind=user_check.StillProcessing)
+        self.failures["key"] = [slow]
+        self.assertEqual(self.run_on(1), [("key", "amber")])
+        self.sleep.assert_not_called()
+        self.failures["key"] = [{**slow, **failed("connecting")}] * 2
+        self.assertEqual(self.run_on(2), [("key", "red")])
+
     def test_one_failed_connection_does_not_stop_the_next(self):
-        self.errors = {name: [ValueError(), ValueError()] for name in ("key", "sso")}
+        self.failures = {name: [failed("history")] * 2 for name in ("key", "sso")}
         self.assertEqual(self.run_on(1), [("key", "red"), ("sso", "red")])
 
-    def test_warns_before_a_connection_ends_and_once_it_has(self):
+    def test_warns_before_a_sign_in_ends_and_once_it_has(self):
         self.assertEqual(self.run_on(26), [])
-        self.assertEqual(self.run_on(27), [("key", "amber"), ("sso", "amber")])
+        self.assertEqual(self.run_on(27), [("sso", "amber")])
         self.assertEqual(self.run_on(29), [])
-        self.assertEqual(self.run_on(30), [("key", "amber"), ("sso", "amber")])
+        self.assertEqual(self.run_on(30), [("sso", "amber")])
 
     def test_a_post_slack_refuses_fails_the_run_and_is_sent_again(self):
-        self.errors["key"] = [ValueError(), ValueError()]
+        self.failures["key"] = [failed("history")] * 2
         self.slack_exit = 1
         with self.assertRaises(SystemExit):
             self.run_on(1)
         self.slack_exit = 0
-        self.errors["key"] = [ValueError(), ValueError()]
+        self.failures["key"] = [failed("history")] * 2
         self.assertEqual(self.run_on(2), [("key", "red")])
 
 
