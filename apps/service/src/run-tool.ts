@@ -3,13 +3,10 @@ import { setTimeout as sleep } from "node:timers/promises";
 import {
   classifyHttp,
   GalaxyError,
-  runWithEnvelope,
   updatePurpose,
   type GalaxyContext,
   type Operation,
 } from "@galaxyproject/galaxy-ops";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
 /**
@@ -345,7 +342,7 @@ async function runTool(args: RunInput, ctx: GalaxyContext): Promise<ToolRun & { 
   return { ...run, noted };
 }
 
-const runToolOp: Operation<typeof runInput, ToolRun & { noted: number }> = {
+export const runToolOp: Operation<typeof runInput, ToolRun & { noted: number }> = {
   name: "run_tool",
   domain: "tools",
   summary:
@@ -362,40 +359,3 @@ const runToolOp: Operation<typeof runInput, ToolRun & { noted: number }> = {
       : `Started ${args.tool_id} in history ${args.history_id}: ${run.jobs.length} job(s)${run.tool_request_id && run.jobs.length > MAX_JOBS ? `, with the outputs of the first ${MAX_JOBS} listed` : ""}. ${noted ? `Purpose saved on ${noted} output(s).` : "The purpose could not be saved on the outputs."}${run.inputs_unchecked ? " This Galaxy did not check the input names and runs with the default for one it does not know: compare the parameters in get_job_details with what you sent." : ""}`,
   }),
 };
-
-/** Registers run_tool on galaxy-mcp's server, which was built without its own. */
-export function registerRunTool(
-  server: McpServer,
-  serverParameter: { server: z.ZodType },
-  galaxyFor: (
-    name: string | undefined,
-  ) => { name: string; ctx: GalaxyContext } | { refusal: string },
-): void {
-  const { name, summary, input } = runToolOp;
-  server.registerTool(
-    name,
-    {
-      description: summary,
-      inputSchema: z.object({ ...input, ...serverParameter }).strict(),
-      annotations: { readOnlyHint: false, destructiveHint: false },
-      _meta: { ui: { visibility: ["model"] } },
-    },
-    async (given: Record<string, unknown>, { signal }): Promise<CallToolResult> => {
-      const { server: site, ...args } = given;
-      const galaxy = galaxyFor(site as string | undefined);
-      const result =
-        "refusal" in galaxy
-          ? { success: false, message: galaxy.refusal }
-          : await runWithEnvelope(runToolOp, args as RunInput, { ...galaxy.ctx, signal });
-      // Worded and shaped as galaxy-mcp's own results are.
-      return result.success && "name" in galaxy
-        ? {
-            content: [{ type: "text", text: JSON.stringify({ ...result, server: galaxy.name }) }],
-          }
-        : {
-            content: [{ type: "text", text: `Error calling tool '${name}': ${result.message}` }],
-            isError: true,
-          };
-    },
-  );
-}

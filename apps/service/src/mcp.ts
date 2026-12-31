@@ -12,23 +12,25 @@ import {
   signInNeeded,
   type GalaxyConnection,
 } from "./galaxy-connection.js";
-import { registerRunTool } from "./run-tool.js";
+import { registerOperation, type GalaxyFor } from "./register-operation.js";
+import { runToolOp } from "./run-tool.js";
 import { openWorldTools, toolTitles } from "./tools.js";
+import { updateHistory } from "./update-history.js";
 import type { Usage } from "./usage.js";
 
 /**
  * The Galaxy tools and cards are galaxy-mcp's, built for the caller of one request. This adds what
  * only a hosted service has: the caller's connected sites, the connection-management link, the
- * strict run_tool, and the names, hints and usage counts of each tool.
+ * strict run_tool, an update_history that cannot publish, and the names, hints and usage counts of each tool.
  */
 
 const MANAGEMENT_TOOL = "get_connection_management_link";
-/** galaxy-mcp's version of the tool run-tool.ts registers. */
-const REPLACED = "run_tool";
+/** The tools this service registers in place of galaxy-mcp's own. */
+const REPLACED: string[] = [runToolOp.name, updateHistory.name];
 const galaxyTools = {
   apps: true,
   excludeTools: Object.keys(TOOL_TAGS).filter(
-    (name) => !Object.hasOwn(toolTitles, name) || name === REPLACED,
+    (name) => !Object.hasOwn(toolTitles, name) || REPLACED.includes(name),
   ),
 };
 // A tool a card needs, or a name galaxy-mcp no longer has, stops the service at startup.
@@ -99,29 +101,28 @@ export async function connectServer(
   });
 
   const names = Object.keys(contexts);
-  registerRunTool(
-    server,
-    {
-      server: z
-        .string()
-        .optional()
-        .describe(
-          `Which Galaxy to use. Connected: ${names.join(", ") || "none"}. Required when more than one is connected.`,
-        ),
-    },
-    (given) => {
-      const name = given ?? (names.length === 1 && !expired.length ? names[0] : undefined);
-      const ctx = name !== undefined && Object.hasOwn(contexts, name) ? contexts[name] : undefined;
-      if (name !== undefined && ctx) return { name, ctx };
-      const lost =
-        name !== undefined && Object.hasOwn(notConnected, name) ? notConnected[name] : undefined;
-      return {
-        refusal: lost
-          ? `Not connected to Galaxy. ${lost.hint}`
-          : `${name === undefined ? "Pass server to choose a Galaxy" : `Unknown server "${name}"`}. Connected: ${names.join(", ") || "none"}. Nothing was sent to Galaxy.`,
-      };
-    },
-  );
+  const serverParameter = {
+    server: z
+      .string()
+      .optional()
+      .describe(
+        `Which Galaxy to use. Connected: ${names.join(", ") || "none"}. Required when more than one is connected.`,
+      ),
+  };
+  const galaxyFor: GalaxyFor = (given) => {
+    const name = given ?? (names.length === 1 && !expired.length ? names[0] : undefined);
+    const ctx = name !== undefined && Object.hasOwn(contexts, name) ? contexts[name] : undefined;
+    if (name !== undefined && ctx) return { name, ctx };
+    const lost =
+      name !== undefined && Object.hasOwn(notConnected, name) ? notConnected[name] : undefined;
+    return {
+      refusal: lost
+        ? `Not connected to Galaxy. ${lost.hint}`
+        : `${name === undefined ? "Pass server to choose a Galaxy" : `Unknown server "${name}"`}. Connected: ${names.join(", ") || "none"}. Nothing was sent to Galaxy.`,
+    };
+  };
+  registerOperation(server, runToolOp, serverParameter, galaxyFor);
+  registerOperation(server, updateHistory, serverParameter, galaxyFor);
   if (managed) registerManagementLink(server, authInfo.token, options.createManagementLink!);
 
   followMessages(transport, {
@@ -181,28 +182,6 @@ function registerManagementLink(
 type Fields = Record<string, unknown>;
 
 /**
- * update_history as this service offers it: without `published`, which would make a history public
- * to everyone. The user can share a history in Galaxy.
- */
-function withoutPublishing(tool: Tool): Tool {
-  const properties = { ...tool.inputSchema.properties };
-  delete properties.published;
-  return {
-    ...tool,
-    description:
-      "Rename, annotate, tag, delete or restore a history. A deleted history can be restored until Galaxy purges it. Its unfinished jobs keep running.",
-    inputSchema: { ...tool.inputSchema, properties },
-  };
-}
-
-interface Tool {
-  name: string;
-  description?: string;
-  inputSchema: { properties: Fields };
-  annotations?: Fields;
-}
-
-/**
  * Watches a transport's messages: `describe` may complete the result of a request before it is
  * sent, and `called` hears how each tool call ended. galaxy-mcp builds and connects the server, so
  * the messages are the one place that covers its tools and the service's alike.
@@ -255,8 +234,7 @@ function described(method: string, result: Fields, { origin, authOrigin }: McpOp
   if (method === "tools/list")
     return {
       ...result,
-      tools: (result.tools as Tool[]).map((listed) => {
-        const tool = listed.name === "update_history" ? withoutPublishing(listed) : listed;
+      tools: (result.tools as { name: string; annotations?: Fields }[]).map((tool) => {
         const title = toolTitles[tool.name];
         return {
           ...tool,
