@@ -7,6 +7,7 @@ import {
   rmSync,
   statSync,
   unlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
 
@@ -19,6 +20,9 @@ import { join } from "node:path";
  * month. When a day or month is over, only how many there were is kept, and the hashes are
  * deleted. The one lasting list is seen.txt, the hashes of everyone counted so far, which tells
  * a new user from a returning one. It holds no dates, tools or sites.
+ *
+ * The scheduled user check is not counted. user-check holds the time of its last call, so that the
+ * server monitor (deploy/server/monitor.sh) notices when the check, on another machine, stops.
  *
  * Several processes may share one directory: lines are appended, and a period is closed under a
  * lock by whichever process gets there first.
@@ -124,10 +128,11 @@ export function createUsage(dir: string, key: Buffer, clock: () => Date = () => 
   timer.unref();
   return {
     record(call) {
-      if (call.client === USER_CHECK_CLIENT) return;
       // Counting never stands in the way of a tool call.
       try {
-        record(call);
+        if (call.client === USER_CHECK_CLIENT)
+          writeFileSync(join(dir, "user-check"), clock().toISOString() + "\n");
+        else record(call);
       } catch (error) {
         console.error(
           JSON.stringify({ event: "usage_record_failed", error_name: (error as Error).name }),
