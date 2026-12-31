@@ -9,8 +9,8 @@ connection is a JSON file in the state directory, of one of two kinds:
             user (the service's grant and Galaxy's sign-in both end then), so `run` warns three
             days before and reports when it has to be connected again.
 
-`run`, from the systemd timer galaxy-mcp-user-check.timer, goes through every connection. A failed
-check is tried again once, five minutes later, before it is reported. Datasets go to one history a
+`run`, from the systemd timer galaxy-mcp-user-check.timer, goes through every connection. After a
+failure everything is tried again once, five minutes later; only what fails then is reported. Datasets go to one history a
 month. The service has no tool to delete it: delete old ones in Galaxy.
 
 Usage:
@@ -249,7 +249,8 @@ class Page:
         self.url = url
         self.status = status
         self.html = text
-        self.text = html.unescape(re.sub(r"<[^>]+>", "", re.sub(r"<style.*?</style>", "", text)))
+        shown = re.sub(r"<[^>]+>", "", re.sub(r"<style.*?</style>", "", text, flags=re.S))
+        self.text = " ".join(html.unescape(shown).split())
 
     def expect(self, what, status, *texts):
         missing = [text for text in texts if text not in self.text]
@@ -377,6 +378,8 @@ class Session:
         if result.get("isError"):
             raise CheckFailed(f"{tool}: {text or 'failed'}")
         content = json.loads(text)
+        if "server" in arguments:
+            expect(content.get("server") == arguments["server"], f"{tool} does not name its site")
         return content.get("data", content)
 
 
@@ -407,19 +410,24 @@ def content(visit, dataset):
     data = visit.session.call(
         "get_dataset_details", server=visit.server, dataset_id=dataset, preview_lines=50
     )
-    return data["preview"]["lines"], data["dataset"]
+    return data.get("preview", {}).get("lines"), data["dataset"]
 
 
 def run_tool(visit, tool, inputs):
     """The id of the run's first output."""
-    return visit.session.call(
+    started = visit.session.call(
         "run_tool",
         server=visit.server,
         history_id=visit.history,
         tool_id=tool,
         inputs=inputs,
         purpose=PURPOSE,
-    )["outputs"][0]["id"]
+    )
+    if started.get("incomplete"):
+        raise StillProcessing(
+            f"Galaxy accepted {tool} but had not started it when run_tool answered"
+        )
+    return started["outputs"][0]["id"]
 
 
 # The checks, in the order of docs/manual-test.md. Each one gets the visit: what is connected and
@@ -430,7 +438,7 @@ def check_pages(visit):
     home = origin(visit.resource)
     images = {"/favicon.png"}
     for path, texts in (
-        ("/", ("API key", "Sign in")),
+        ("/", ("Then sign in with", "or paste your API key")),
         ("/support", ("Support",)),
         ("/privacy", ("Privacy",)),
         ("/terms", ("Terms",)),
@@ -495,14 +503,13 @@ def check_history(visit):
     expect(call("get_user", server=server).get("id"), "get_user names no user")
     name = time.strftime(f"{CLIENT_NAME} %Y-%m", time.gmtime())
     found = call("get_histories", server=server, name=name, limit=1)
-    history = (
-        found[0]
-        if found
-        else call("create_history", server=server, history_name=name, purpose=PURPOSE)
-    )
-    details = call("get_history_details", server=server, history_id=history["id"])["history"]
+    if found:
+        visit.history = found[0]["id"]
+        return
+    made = call("create_history", server=server, history_name=name, purpose=PURPOSE)
+    visit.history = made["id"]
+    details = call("get_history_details", server=server, history_id=made["id"])["history"]
     expect(PURPOSE in (details["annotation"] or ""), "the history does not carry its purpose")
-    visit.history = history["id"]
 
 
 def check_card(visit):
@@ -576,9 +583,9 @@ def check_url_upload(visit):
     )
     dataset = upload["outputs"][0]["id"]
     now = visit.session.call("wait_for_datasets", **history, timeout_seconds=1)
-    if not now["done"]:
-        listed = [item["id"] for item in now["datasets"]]
-        expect(dataset in listed, "wait_for_datasets without ids leaves the upload out")
+    if dataset not in [item["id"] for item in now["datasets"]]:
+        state = content(visit, dataset)[1]["state"]
+        expect(state == "ok", f"wait_for_datasets without ids leaves out the upload, still {state}")
     wait(visit, dataset)
     after = visit.session.call("wait_for_datasets", **history, timeout_seconds=1)["datasets"]
     expect(
@@ -792,6 +799,9 @@ def run(state_dir):
         print(f"{name}: {level}: {detail}")
         last = delivered.get(name, {"level": "ok", "failed": []})
         if level == last["level"] and set(failed) <= set(last["failed"]):
+            # What works again is forgotten, so that it is posted when it breaks again.
+            delivered[name] = {"level": level, "failed": failed}
+            save(delivered_path, delivered)
             continue
         color, title = ALERTS[level]
         fields = [

@@ -162,6 +162,27 @@ class UserCheckTest(unittest.TestCase):
         self.assertEqual(posted, [(f"{ORIGIN}/interaction/1", fields, ORIGIN)])
 
 
+class QueueTest(unittest.TestCase):
+    """What Galaxy has not finished in time is slow, not broken."""
+
+    def visit(self, reply):
+        return mock.Mock(session=mock.Mock(call=lambda tool, **_: reply), deadline=0)
+
+    def test_datasets_still_waiting_at_the_deadline(self):
+        with self.assertRaises(user_check.StillProcessing):
+            user_check.wait(self.visit({"done": False, "datasets": []}), "dataset")
+
+    def test_a_dataset_that_failed(self):
+        reply = {"done": True, "datasets": [{"state": "error"}]}
+        with self.assertRaises(user_check.CheckFailed) as caught:
+            user_check.wait(self.visit(reply), "dataset")
+        self.assertNotIsInstance(caught.exception, user_check.StillProcessing)
+
+    def test_a_run_galaxy_has_accepted_but_not_started(self):
+        with self.assertRaises(user_check.StillProcessing):
+            user_check.run_tool(self.visit({"incomplete": True, "outputs": []}), "cat1", {})
+
+
 def failed(*names, kind=user_check.CheckFailed):
     return {name: kind("why") for name in names}
 
@@ -225,6 +246,8 @@ class AlertTest(unittest.TestCase):
         self.assertEqual(self.run_on(2), [("key", "red")])
         self.failures["key"] = [failed("connecting")] * 2
         self.assertEqual(self.run_on(3), [])
+        self.failures["key"] = [failed("tool run", "connecting")] * 2
+        self.assertEqual(self.run_on(4), [("key", "red")])
 
     def test_a_long_queue_is_amber_and_not_tried_again(self):
         slow = failed("tool run", kind=user_check.StillProcessing)
