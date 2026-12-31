@@ -215,7 +215,7 @@ It runs on a machine other than the production server, such as an always-on [sta
 2. Put a Slack webhook in `/etc/galaxy-mcp-user-check/slack.env` (`sudo nano`), one of its own for the same channel, so that either can be withdrawn alone. Test it: `sudo bash -c 'set -a; . /etc/galaxy-mcp-user-check/slack.env; python3 -I /usr/local/lib/galaxy-mcp-user-check/notify-slack.py success "Galaxy user check installed"'`.
 3. Connect it, below. The production monitor expects it daily from its first call on. It also alerts when the check has nowhere to post: after a refused post, the check makes no calls until Slack takes one.
 
-Use a dedicated test account on usegalaxy.org that holds nothing else: one connection with its API key, which also checks the public pages, connecting and disconnecting, and one signed in with Galaxy SSO, with only that site ticked. `us` is the site's name in `GALAXY_INSTANCES_JSON`. In that machine's terminal, not while the check runs:
+Use a dedicated test account on usegalaxy.org that holds nothing else (the site allows one account per person, so ask its administrators first): one connection with its API key, which also checks the public pages, connecting and disconnecting, and one signed in with Galaxy SSO, with only that site ticked. `us` is the site's name in `GALAXY_INSTANCES_JSON`. In that machine's terminal, not while the check runs:
 
 ```sh
 sudo install -d -m 700 /var/lib/galaxy-mcp-user-check
