@@ -34,9 +34,12 @@ jobs:
             if [ "$(docker inspect --format '{{.State.Health.Status}}' "$check_container")" = healthy ]; then
               docker exec "$check_container" node --input-type=module -e '
                 import assert from "node:assert/strict";
+                import { existsSync } from "node:fs";
                 assert.notEqual(process.getuid(), 0);
                 await import("./apps/broker/dist/broker.js");
                 assert.equal((await fetch("http://127.0.0.1:8080/readyz")).status, 200);
+                // pnpm and its downloads stay in the build stages.
+                assert.equal(existsSync("/home/node/.cache"), false);
               '
               exit 0
             fi
