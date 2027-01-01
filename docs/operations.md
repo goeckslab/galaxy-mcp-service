@@ -223,13 +223,13 @@ When the server is gone or its disk is damaged. If it is only stuck, reboot it f
 
 Lightsail snapshots hold the whole server: database, keys, settings, certificates, images and usage counts. Automatic ones are taken daily and the last seven are kept. **They are deleted together with the instance, so never delete the broken server before the new one works.**
 
-1. **Lightsail → Instances →** the instance **→ Snapshots**: on the newest snapshot from before the damage, choose **Keep**, which copies it as a manual one.
-2. Stop the old instance. Two servers with the same connections would end each other's Galaxy sign-ins.
-3. From the copy, choose **Create new instance**: same Region, same or larger plan.
+1. **Lightsail → Instances →** the instance **→ Snapshots**: open the menu (⋮) of the newest snapshot from before the damage and choose **Keep snapshot**. A copy appears under **Manual snapshots**.
+2. Stop the old instance and do not start it again. Two servers with the same connections would end each other's Galaxy sign-ins.
+3. From the copy's menu, choose **Create new instance**: same Region, same or larger plan.
 4. On the new instance's **Networking** tab:
    - Firewall: a snapshot does not carry its rules. Allow TCP 80 and 443 for everyone, restrict SSH, on IPv4 and IPv6.
-   - Move the static IP over: detach it from the old instance and attach it here. DNS stays as it is.
-5. Wait for the containers, which start by themselves, then [Verify](#4-verify). `sudo galaxy-mcp-deploy status` shows the release the snapshot had: [release](#3-release) again if a newer one ran before the loss.
+   - Move the static IP over: detach it from the old instance and attach it here. The DNS A record stays as it is; an AAAA record, if there is one, needs the new IPv6 address.
+5. Wait for the containers, which start by themselves, then [Verify](#4-verify). `sudo galaxy-mcp-deploy status` shows the release the snapshot had: if a newer one ran before the loss, redo the [configuration changes](#change-the-configuration) made since, then [release](#3-release) again.
 6. Turn on automatic snapshots for the new instance.
 7. Delete the old instance after a few days, and the copy from step 1 once the new one has its own snapshots.
 
