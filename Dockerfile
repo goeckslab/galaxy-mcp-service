@@ -50,7 +50,8 @@ ENV NODE_ENV=production \
     PORT=8080
 
 EXPOSE 8080
+# Without a shell: at the time limit Docker ends the process it started, and would leave node running.
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:' + process.env.PORT + '/readyz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
+  CMD ["node", "-e", "fetch('http://127.0.0.1:' + process.env.PORT + '/readyz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
 
 CMD ["node", "apps/service/dist/index.js"]
