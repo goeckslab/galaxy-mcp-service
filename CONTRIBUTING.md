@@ -26,7 +26,9 @@ pnpm check:all
 
 1. Open a pull request against `main`.
 2. CI ([`.github/workflows/check.yml`](.github/workflows/check.yml)) must pass: a scan of the workflows ([zizmor](https://docs.zizmor.sh/)), the checks above, then a `linux/amd64` image build and a container smoke test. [`audit.yml`](.github/workflows/audit.yml) looks for known vulnerabilities daily and when the lockfile changes; one that has no fix yet need not hold up your change.
-3. A maintainer reviews it. Push fixes as new commits.
+3. A maintainer reviews it. Push fixes as new commits. CI cannot see these two, and both have come up in several places:
+   - A read from Galaxy asks only for what the tool returns: a page or a count, never a whole list to cut or count here. Histories and tool lists run to many thousands of entries, and a few such reads at once fill the container's memory.
+   - Every wait has a limit, and it fits its neighbor's: an idle connection stays open longer here than in the proxy, and a check or a child process ends when its caller stops waiting.
 4. Merging does not deploy. A maintainer tags and releases as in the [operations runbook](docs/operations.md).
 
 The repository is public: keep server addresses, account ids, usernames, settings values and keys out of code, docs, commits and pull requests.
