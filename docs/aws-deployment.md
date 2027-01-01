@@ -43,7 +43,7 @@ On an empty database one broker can fail its first start; run `up` again. MCP ca
 
 - Never run `compose config` without `--quiet`, dump container environments, or capture secret files in logs or screenshots.
 - Never run `down --volumes` on production. Volumes are not backups.
-- Back up the database and broker keys separately, encrypted, and test a restore before public onboarding.
+- Turn on automatic snapshots of the instance before public onboarding. They hold the database and its keys: restrict who can use them. [Restore from one](operations.md#restore-a-lost-server).
 - PostgreSQL major upgrades need its migration procedure, not a new image tag.
 - Never replace OAuth with a shared key to get a green health check.
 - Deployment-specific Caddy routes (ownership challenges, reviewer media) go only in the live Caddyfile, never in the repository.
