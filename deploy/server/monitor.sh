@@ -2,8 +2,9 @@
 # Checks this server and posts to Slack when the alert level changes. Run as root by the systemd
 # timer galaxy-mcp-monitor.timer; settings come from /etc/galaxy-mcp/monitor.env and slack.env.
 #   red    a Compose service is missing, stopped or unhealthy, or Docker does not answer
-#   amber  low disk or memory, a deploy running too long or left unfinished, a user check that
-#          did not finish, or no successful run of the public health workflow for too long
+#   amber  a service that crashed and was restarted, low disk or memory, a deploy running too long
+#          or left unfinished, a user check that did not finish, or no successful run of the public
+#          health workflow for too long
 #   ok     none of these
 # The level last delivered to Slack is in $STATE_DIRECTORY/delivered. It changes only after Slack
 # accepted the post, so a failed post is retried on the next run.
@@ -13,6 +14,8 @@ set -uo pipefail
 here=$(dirname "$0")
 delivered_file=${STATE_DIRECTORY:-/var/lib/galaxy-mcp-monitor}/delivered
 test_mode=${1:-}
+# The timer's 15 minutes, its random delay and some margin, so that no restart falls between two runs.
+RESTART_WINDOW_SECONDS=1200
 
 check() {
   red= amber=
@@ -31,6 +34,17 @@ check() {
       elif [ $service != proxy ] && [[ "$detail" != *"(healthy)"* ]]; then red="$red $service not healthy;"; fi
     done
   fi
+
+  # Docker restarts a crashed service within seconds, so the check above rarely sees it, although
+  # every call it was answering was lost. RestartCount starts at 0 again with each release.
+  local restarts started
+  while read -r service restarts started; do
+    if [ "$restarts" -gt 0 ] && [ $(($(date +%s) - $(date -d "$started" +%s))) -lt $RESTART_WINDOW_SECONDS ]; then
+      amber="$amber $service crashed and was restarted (restarts since the last release: $restarts);"
+    fi
+  done < <(docker ps --quiet --filter label=com.docker.compose.project=galaxy-mcp 2> /dev/null |
+    xargs --no-run-if-empty timeout 30 docker inspect --format \
+      '{{index .Config.Labels "com.docker.compose.service"}} {{.RestartCount}} {{.State.StartedAt}}' 2> /dev/null)
 
   local disk memory
   disk=$(df --output=pcent / /var/lib/docker 2> /dev/null | awk 'NR > 1 {gsub("%", ""); print 100 - $1}' | sort -n | head -n 1)
