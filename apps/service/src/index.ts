@@ -81,6 +81,8 @@ async function shutdown(signal: string): Promise<void> {
   if (stopping) return;
   stopping = true;
   console.log(JSON.stringify({ event: "service_stopping", signal }));
+  // The proxy reuses a busy connection for its next call, which would keep the server open.
+  httpServer.prependListener("request", (_req, res) => res.setHeader("connection", "close"));
   await new Promise<void>((resolve, reject) =>
     httpServer.close((error) => (error === undefined ? resolve() : reject(error))),
   );

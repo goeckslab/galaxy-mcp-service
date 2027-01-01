@@ -58,7 +58,7 @@ From your machine:
 [`release.yml`](../deploy/server/release.yml) checks that the tag is on `main` and that the release-image workflow built and signed its image from that commit; the server does not check provenance itself. It then runs `galaxy-mcp-deploy release TAG DIGEST` on the server, checks `/readyz`, and posts the result to Slack with the server's webhook. The deploy command:
 
 - refuses while another deploy runs, when the last one did not finish, and for an image that needs a higher `CONFIG_FORMAT` than the live directory: [change the configuration](#change-the-configuration) first.
-- lets calls that are running finish before it replaces `mcp`, which takes up to 70 s (`stop_grace_period`; a Galaxy request ends after 60 s). New calls fail meanwhile.
+- gives running calls up to 70 s to finish before it replaces `mcp` (`stop_grace_period`; one Galaxy request ends after 60 s). New calls fail meanwhile, and the public health check can post a DOWN alert that clears by itself.
 - restores the previous images on failure. If that fails too, run `rollback TAG`.
 - cannot be cancelled. If killed, releases refuse until [`rollback TAG`](#5-roll-back) finishes the work.
 - Changed tool names, schemas or UI metadata may need a client catalog refresh or the [OpenAI app review flow](https://developers.openai.com/plugins/deploy/app-review#how-published-mcp-metadata-versions-work).
