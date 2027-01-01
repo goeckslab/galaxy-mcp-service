@@ -77,7 +77,7 @@ it.each([
       const [first] = await whole.answer;
       await once(first.resume(), "end");
       // Caddy keeps an idle connection to these programs for two minutes.
-      const kept = /timeout=(\d+)/.exec(first.headers["keep-alive"] ?? "")?.[1];
+      const kept = /timeout=(\d+)/.exec(String(first.headers["keep-alive"]))?.[1];
       expect(Number(kept)).toBeGreaterThan(120);
 
       // A call still arriving when the program is told to stop.
