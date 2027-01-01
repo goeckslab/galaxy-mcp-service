@@ -240,6 +240,8 @@ $C logs --since 1h --tail 200 mcp      # or broker, proxy
 sudo tail -n 50 /var/lib/galaxy-mcp-deploy/deploy.log
 ```
 
+`mcp` writes one `request_complete` line per request: `http_status` and `duration_ms`, or `client_left` when the client went away before the answer.
+
 Logs restart with each container, so with each release. Never turn on Caddy request-error or debug logging: it can record OAuth callback URLs.
 
 ## Read usage
