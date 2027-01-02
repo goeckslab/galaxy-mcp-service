@@ -34,11 +34,23 @@ const brokerSettings = (port: string) => ({
 });
 
 it.each([
-  ["service", "/mcp", "application/json", '{"jsonrpc":"2.0","id":1,"method":"ping"}'],
-  ["broker", "/token", "application/x-www-form-urlencoded", "grant_type=refresh_token"],
+  [
+    "service",
+    "/mcp",
+    "application/json",
+    '{"jsonrpc":"2.0","id":1,"method":"ping"}',
+    "text/event-stream",
+  ],
+  [
+    "broker",
+    "/token",
+    "application/x-www-form-urlencoded",
+    "grant_type=refresh_token",
+    "application/json",
+  ],
 ])(
   "keeps a connection to the %s longer than the proxy does, and stops once its last call is answered",
-  async (app, path, type, body) => {
+  async (app, path, type, body, answerType) => {
     const port = await freePort();
     const child = spawn(
       process.execPath,
@@ -60,19 +72,24 @@ it.each([
     const agent = new Agent({ keepAlive: true, maxSockets: 1 });
     try {
       await once(child.stdout, "data");
-      const start = (sent: string) => {
+      const start = (sent: string, accept = "application/json, text/event-stream") => {
         const call = request({
           host: "127.0.0.1",
           port,
           path,
           method: "POST",
           agent,
-          headers: { "content-type": type, "content-length": body.length },
+          headers: {
+            "content-type": type,
+            "content-length": body.length,
+            accept,
+          },
         });
         call.write(sent);
         return { call, answer: once(call, "response") as Promise<[IncomingMessage]> };
       };
-      const whole = start(body);
+      // Without event streams, whose answer does not name the time limit.
+      const whole = start(body, "application/json");
       whole.call.end();
       const [first] = await whole.answer;
       await once(first.resume(), "end");
@@ -86,7 +103,13 @@ it.each([
       child.kill("SIGTERM");
       await sleep(300);
       last.call.end(body.slice(10));
-      (await last.answer)[0].resume();
+      const [answered] = await last.answer;
+      expect(answered.headers["content-type"]).toContain(answerType);
+      await once(answered.resume(), "end");
+      // The proxy's next call on the same connection must not be taken on.
+      const next = start(body);
+      next.call.end();
+      await expect(next.answer).rejects.toThrow();
       expect(await Promise.race([exited, sleep(5000)])).toEqual([0, null]);
     } finally {
       agent.destroy();
