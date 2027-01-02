@@ -372,7 +372,7 @@ const runToolOp: Operation<typeof runInput, ToolRun & { noted: number }> = {
       ? `Galaxy accepted the run of ${args.tool_id}, but not all of its jobs and outputs could be read yet. Do not submit it again: it can still start, and would then run twice. Look for it with get_history_contents.`
       : !run.jobs.length
         ? // Galaxy 26.0 takes a collection that is not filled yet for an empty one.
-          `${args.tool_id} started no job: the collection in its inputs holds no datasets. If the step that fills it is still running, wait for that with wait_for_datasets, then run this again: the empty collection made now stays empty.`
+          `${args.tool_id} started no job: the collection in its inputs holds no datasets. If the step that fills it is still running, call get_collection_details on it until its state is ok, then run this again: the empty collection made now stays empty.`
         : `Started ${args.tool_id} in history ${args.history_id}: ${run.jobs.length} job(s)${run.tool_request_id && run.jobs.length > MAX_JOBS ? `, with the outputs of the first ${MAX_JOBS} listed` : ""}. ${noted ? `Purpose saved on ${noted} output(s).` : "The purpose could not be saved on the outputs."}${run.inputs_unchecked ? " This Galaxy did not check the input names and runs with the default for one it does not know: compare the parameters in get_job_details with what you sent." : ""}`,
   }),
 };
