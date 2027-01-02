@@ -3,9 +3,11 @@ import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { text } from "node:stream/consumers";
 
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 import { createRequestGalaxyContext } from "../../apps/service/src/galaxy-connection.js";
+
+afterEach(() => vi.restoreAllMocks());
 
 async function withGalaxy(
   answer: RequestListener,
@@ -24,12 +26,13 @@ async function withGalaxy(
   }
 }
 
-it("sends a request refused with 429 again, unchanged, after the wait the server asks for", async () => {
+it("sends a refused request again, unchanged, and waits longer each time", async () => {
+  // As usegalaxy.org refuses: without saying how long to wait.
   const got: { at: number; body: string; token: string | undefined }[] = [];
   await withGalaxy(
     async (req, res) => {
       got.push({ at: Date.now(), body: await text(req), token: req.headers.authorization });
-      if (got.length === 1) res.writeHead(429, { "retry-after": "2" }).end("slow down");
+      if (got.length < 3) res.writeHead(429).end("slow down");
       else res.writeHead(200, { "content-type": "application/json" }).end("{}");
     },
     async (client) => {
@@ -37,25 +40,32 @@ it("sends a request refused with 429 again, unchanged, after the wait the server
       expect(response.status).toBe(200);
     },
   );
-  expect(got).toHaveLength(2);
-  expect(got[1]!.at - got[0]!.at).toBeGreaterThanOrEqual(1990);
+  expect(got).toHaveLength(3);
+  expect(got[1]!.at - got[0]!.at).toBeGreaterThanOrEqual(990);
+  expect(got[2]!.at - got[1]!.at).toBeGreaterThanOrEqual(1990);
   expect(got[0]!.body).toContain("Once");
-  expect(got[1]).toMatchObject({ body: got[0]!.body, token: "Bearer test-token" });
+  for (const again of got.slice(1))
+    expect(again).toMatchObject({ body: got[0]!.body, token: "Bearer test-token" });
 });
 
-it("passes the refusal on at once when the server asks for a longer wait than a call has", async () => {
-  let requests = 0;
+it("waits as long as the server asks, but 20 seconds at most for all requests of a call", async () => {
+  vi.spyOn(Math, "random").mockReturnValue(0);
+  const waits = ["2", undefined, "19"];
+  const got: number[] = [];
   await withGalaxy(
     (_req, res) => {
-      requests++;
-      res.writeHead(429, { "retry-after": "60" }).end("slow down");
+      got.push(Date.now());
+      const wait = waits.shift();
+      if (wait) res.writeHead(429, { "retry-after": wait }).end("slow down");
+      else res.writeHead(200, { "content-type": "application/json" }).end("{}");
     },
     async (client) => {
-      const { response } = await client.GET("/api/version");
-      expect(response.status).toBe(429);
+      expect((await client.GET("/api/version")).response.status).toBe(200);
+      expect((await client.GET("/api/version")).response.status).toBe(429);
     },
   );
-  expect(requests).toBe(1);
+  expect(got).toHaveLength(3);
+  expect(got[1]! - got[0]!).toBeGreaterThanOrEqual(1990);
 });
 
 it("stops waiting when the caller leaves", async () => {
