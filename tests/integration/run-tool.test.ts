@@ -25,10 +25,9 @@ async function run(
         if (given) return given;
         if (route === "POST /api/jobs")
           return galaxyReply("/api/jobs", { tool_request_id: "r1" }, "post");
-        if (route === "GET /api/tool_requests/r1/state")
-          return galaxyReply("/api/tool_requests/{id}/state", "submitted");
         if (route === "GET /api/tool_requests/r1")
           return galaxyReply("/api/tool_requests/{id}", {
+            state: "submitted",
             jobs: [{ id: "j1" }],
             implicit_collections: [],
           });
@@ -64,13 +63,17 @@ async function run(
 it("submits nested inputs in strict mode and answers with the jobs, the outputs and the saved purpose", async () => {
   let submitted;
   let note;
-  let states = 0;
+  let looks = 0;
   const { answer, requests } = await run((route, body) => {
     if (route === "POST /api/jobs") submitted = body;
     if (route === "PUT /api/histories/h1/contents") note = body.annotation;
     // Galaxy takes a moment to turn the request into jobs.
-    if (route.endsWith("/state") && states++ === 0)
-      return galaxyReply("/api/tool_requests/{id}/state", "new");
+    if (route === "GET /api/tool_requests/r1" && looks++ === 0)
+      return galaxyReply("/api/tool_requests/{id}", {
+        state: "new",
+        jobs: [],
+        implicit_collections: [],
+      });
     return undefined;
   });
   expect(submitted).toEqual({
@@ -98,6 +101,7 @@ it("lists a collection that several jobs fill together once", async () => {
   const { answer } = await run((route) =>
     route === "GET /api/tool_requests/r1"
       ? galaxyReply("/api/tool_requests/{id}", {
+          state: "submitted",
           jobs: [{ id: "j1" }, { id: "j1" }],
           implicit_collections: [],
         })
@@ -114,6 +118,7 @@ const withoutJobs = (collection: Record<string, unknown>) =>
   run((route) =>
     route === "GET /api/tool_requests/r1"
       ? galaxyReply("/api/tool_requests/{id}", {
+          state: "submitted",
           jobs: [],
           implicit_collections: [{ id: "c1", output_name: "out" }],
         })
@@ -154,7 +159,7 @@ it("passes on Galaxy's refusal of an input the tool does not have, and runs noth
   expect(requests).toEqual(["POST /api/jobs"]);
 });
 
-const noJobs = { jobs: [], implicit_collections: [] };
+const noJobs = { state: "failed" as const, jobs: [], implicit_collections: [] };
 it.each([
   // 26.0 gives the reason as text; the API description is 26.1's, which has only the object.
   ["26.0", otherReply({ ...noJobs, state_message: "Dataset d9 is deleted" })],
@@ -168,10 +173,9 @@ it.each([
 ])(
   "reports a request Galaxy %s could not turn into jobs as failed, with its reason",
   async (_version, request) => {
-    const { answer } = await run((route) => {
-      if (route.endsWith("/state")) return galaxyReply("/api/tool_requests/{id}/state", "failed");
-      return route === "GET /api/tool_requests/r1" ? request : undefined;
-    });
+    const { answer } = await run((route) =>
+      route === "GET /api/tool_requests/r1" ? request : undefined,
+    );
     expect(answer.isError).toBe(true);
     expect(answer.text).toContain("Dataset d9 is deleted");
   },

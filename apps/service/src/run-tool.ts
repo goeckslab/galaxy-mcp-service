@@ -34,7 +34,9 @@ const legacySubmissionHosts = new Set(["usegalaxy.eu"]);
 
 /** How long a run waits for Galaxy to turn the accepted request into jobs, and how often it asks. */
 const EXPAND_MS = 25_000;
-const POLL_MS = 500;
+/** Galaxy usually takes a request within a second or two: look soon, then less often. */
+const FIRST_POLL_MS = 100;
+const LONGEST_POLL_MS = 500;
 /** A tool mapped over a collection can make hundreds of jobs; the outputs of the first are listed. */
 const MAX_JOBS = 20;
 
@@ -88,6 +90,7 @@ interface ToolRun {
   implicit_collections: Output[];
 }
 interface ToolRequest {
+  state: string;
   state_message?: string | { err_msg?: string } | null;
   jobs: { id: string }[];
   implicit_collections: { id: string; output_name: string }[];
@@ -288,14 +291,16 @@ async function readRun(id: string, toolId: string, ctx: GalaxyContext): Promise<
   let failed: ToolRequest | undefined;
   try {
     const deadline = Date.now() + EXPAND_MS;
-    let state = "new";
+    let request: ToolRequest;
+    let pause = FIRST_POLL_MS;
     while (
-      (state = String(await ask(ctx.client.GET, "/api/tool_requests/{id}/state", path))) === "new"
+      (request = await ask<ToolRequest>(ctx.client.GET, "/api/tool_requests/{id}", path)).state ===
+      "new"
     ) {
-      if (Date.now() + POLL_MS > deadline) return { ...run, incomplete: true };
-      await sleep(POLL_MS, undefined, { signal: ctx.signal });
+      if (Date.now() + pause > deadline) return { ...run, incomplete: true };
+      await sleep(pause, undefined, { signal: ctx.signal });
+      pause = Math.min(pause * 1.5, LONGEST_POLL_MS);
     }
-    const request = await ask<ToolRequest>(ctx.client.GET, "/api/tool_requests/{id}", path);
     // Galaxy ends a request as submitted even when it could make none of its jobs. A run mapped over a
     // collection then has output collections marked failed; over an empty one they are fine, and empty.
     const [collection] = request.jobs.length ? [] : request.implicit_collections;
@@ -306,7 +311,7 @@ async function readRun(id: string, toolId: string, ctx: GalaxyContext): Promise<
         "/api/dataset_collections/{hdca_id}",
         { params: { path: { hdca_id: collection.id } } },
       ));
-    if (state === "failed" || (!request.jobs.length && !mapped)) {
+    if (request.state === "failed" || (!request.jobs.length && !mapped)) {
       failed = request;
     } else if (mapped?.populated_state === "failed") {
       failed = { ...request, state_message: mapped.populated_state_message };
