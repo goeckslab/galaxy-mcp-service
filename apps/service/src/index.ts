@@ -1,3 +1,5 @@
+import type { Socket } from "node:net";
+
 import { createApp } from "./app.js";
 import { loadUniversalAuth } from "./auth.js";
 import { createUsage } from "./usage.js";
@@ -78,9 +80,17 @@ const httpServer = service.app.listen(port, host, () => {
 // Longer than the two minutes the proxy (Caddy) keeps an idle connection: with Node's default of
 // five seconds, a call sent just as the service closes its connection gets a 502.
 httpServer.keepAliveTimeout = 150_000;
+// The proxy also opens connections it then has no call for. Node does not count them as idle, so the
+// server would wait for them when it stops.
+const unused = new Set<Socket>();
+httpServer.on("connection", (socket) => {
+  unused.add(socket);
+  socket.once("close", () => unused.delete(socket));
+});
 // Once stopping, end each connection with its answer: the proxy would reuse it for the next call and
 // keep the server open. A "connection: close" header is not enough: the MCP SDK sets its own.
 httpServer.prependListener("request", (req, res) => {
+  unused.delete(req.socket);
   res.on("finish", () => {
     if (!httpServer.listening) req.socket.destroySoon();
   });
@@ -91,9 +101,11 @@ async function shutdown(signal: string): Promise<void> {
   if (stopping) return;
   stopping = true;
   console.log(JSON.stringify({ event: "service_stopping", signal }));
-  await new Promise<void>((resolve, reject) =>
+  const closed = new Promise<void>((resolve, reject) =>
     httpServer.close((error) => (error === undefined ? resolve() : reject(error))),
   );
+  for (const socket of unused) socket.destroy();
+  await closed;
   await service.close();
 }
 

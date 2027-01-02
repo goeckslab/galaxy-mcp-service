@@ -2,7 +2,7 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer, request, Agent, type IncomingMessage } from "node:http";
-import type { AddressInfo } from "node:net";
+import { connect, type AddressInfo } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
@@ -96,6 +96,11 @@ it.each([
       // Caddy keeps an idle connection to these programs for two minutes.
       const kept = /timeout=(\d+)/.exec(String(first.headers["keep-alive"]))?.[1];
       expect(Number(kept)).toBeGreaterThan(120);
+
+      // The proxy opens more connections than it uses.
+      const unused = connect(Number(port), "127.0.0.1");
+      await once(unused, "connect");
+      unused.resume();
 
       // A call still arriving when the program is told to stop.
       const last = start(body.slice(0, 10));
