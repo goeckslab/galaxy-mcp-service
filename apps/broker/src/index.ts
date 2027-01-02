@@ -69,14 +69,18 @@ try {
   // Longer than the two minutes the proxy (Caddy) keeps an idle connection: with Node's default of
   // five seconds, a request sent just as the broker closes its connection gets a 502.
   server.keepAliveTimeout = 150_000;
+  // Once stopping, end each connection with its answer: the proxy would reuse it for the next
+  // request and keep the server open.
+  server.prependListener("request", (req, res) => {
+    res.on("finish", () => {
+      if (!server.listening) req.socket.destroySoon();
+    });
+  });
   server.listen(Number(process.env.PORT || 8081), process.env.HOST || "127.0.0.1", () => {
     console.log("Galaxy credential broker is listening.");
   });
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.once(signal, () => {
-      // The proxy reuses a busy connection for its next request, which would keep the server open.
-      server.prependListener("request", (_req, res) => res.setHeader("connection", "close"));
-      server.keepAliveTimeout = 1; // For the requests already running: nothing follows their answer.
       server.close(() => {
         void broker.close().then(() => process.exit(0));
       });

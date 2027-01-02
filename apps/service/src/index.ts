@@ -77,15 +77,19 @@ const httpServer = service.app.listen(port, host, () => {
 // Longer than the two minutes the proxy (Caddy) keeps an idle connection: with Node's default of
 // five seconds, a call sent just as the service closes its connection gets a 502.
 httpServer.keepAliveTimeout = 150_000;
+// Once stopping, end each connection with its answer: the proxy would reuse it for the next call and
+// keep the server open. A "connection: close" header is not enough: the MCP SDK sets its own.
+httpServer.prependListener("request", (req, res) => {
+  res.on("finish", () => {
+    if (!httpServer.listening) req.socket.destroySoon();
+  });
+});
 
 let stopping = false;
 async function shutdown(signal: string): Promise<void> {
   if (stopping) return;
   stopping = true;
   console.log(JSON.stringify({ event: "service_stopping", signal }));
-  // The proxy reuses a busy connection for its next call, which would keep the server open.
-  httpServer.prependListener("request", (_req, res) => res.setHeader("connection", "close"));
-  httpServer.keepAliveTimeout = 1; // For the calls already running: nothing follows their answer.
   await new Promise<void>((resolve, reject) =>
     httpServer.close((error) => (error === undefined ? resolve() : reject(error))),
   );
