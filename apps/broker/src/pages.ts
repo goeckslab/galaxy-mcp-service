@@ -52,6 +52,7 @@ const baseStyle = [
   ".button.secondary:hover,button.secondary:hover,button[value=cancel]:hover{",
   "background:var(--hover)}",
   ":focus-visible{outline:2px solid var(--fg);outline-offset:2px}",
+  "@media(pointer:coarse){.button,button{height:44px;line-height:42px}}",
 ].join("");
 
 /** A single centred card, for forms and short notices. */
@@ -111,12 +112,15 @@ const formStyle = [
   ".status{font-size:13px;color:var(--muted)}",
   "label.consent{display:flex;gap:8px;align-items:flex-start;margin:16px 0 8px}",
   "label.consent input{margin-top:4px}",
+  "form+.small{margin-top:16px}",
   "details.other{padding:12px 16px;border:1px dashed var(--border);border-radius:8px}",
   "details.other summary{cursor:pointer;color:var(--muted)}",
   "details.other .details{margin-left:0}",
   "details.more{margin-top:24px;font-size:13px;color:var(--muted)}",
   "details.more summary{cursor:pointer;color:var(--fg)}",
   "details.more p{margin:8px 0 0}",
+  // iPhones zoom in on a field whose text is smaller than 16px.
+  "@media(pointer:coarse){.key input{height:44px;font-size:16px}}",
   "@media(max-width:520px){.host{width:100%;margin-left:28px;text-align:left}.fixed .host{",
   "margin-left:0}.details{margin-left:0}}",
   "@supports selector(:has(*)){.site:not(.fixed):not(:has(.pick input:checked)) .details{",
@@ -148,6 +152,8 @@ const manageStyle =
     ".actions{display:flex;flex:none;gap:8px}",
     ".actions button,.add button{display:inline-block;width:auto;height:32px;margin:0;",
     "padding:0 12px;font-size:14px;line-height:30px}",
+    "@media(pointer:coarse){.actions button,.add button{height:44px;padding:0 16px;",
+    "line-height:42px}}",
     ".leave{margin-top:24px;padding-top:16px;border-top:1px solid var(--border)}",
     "button.danger{display:inline-block;width:auto;margin:0;background:var(--card);",
     "color:var(--danger);border-color:var(--danger-line)}",
@@ -281,7 +287,7 @@ export function siteFields(
       `<span class="host">${host}</span>`;
     const key =
       `<div class="key"><input id="key-${id}" name="api_key.${id}" type="password" ` +
-      `autocomplete="off" maxlength="4096" placeholder="Paste your ${host} API key" ` +
+      'autocomplete="off" maxlength="4096" placeholder="Paste your API key" ' +
       `aria-label="API key for ${label}">\n` +
       `<a class="help" href="${escapeHtml(url)}/user/api_key" target="_blank" ` +
       `rel="noopener noreferrer">Find your API key on ${host}</a></div>`;
@@ -307,9 +313,9 @@ export function siteFields(
         `<a href="${escapeHtml(sites.requestUrl)}" target="_blank" rel="noopener noreferrer">` +
         "Request it</a>.</p>\n" +
         '<input name="other_site" type="text" autocomplete="off" maxlength="255" ' +
-        'placeholder="Its address, for example galaxy.example.org" aria-label="Galaxy site address">\n' +
+        'placeholder="galaxy.example.org" aria-label="Galaxy site address">\n' +
         '<input name="other_key" type="password" autocomplete="off" maxlength="4096" ' +
-        'placeholder="Paste your API key for that site, or leave it empty" ' +
+        'placeholder="API key, or leave it empty" ' +
         'aria-label="API key for that site"></div></details>'
       : "";
   return `<div class="sites">${cards.join("")}${otherSite}</div>`;
