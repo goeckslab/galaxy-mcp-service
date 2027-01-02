@@ -34,7 +34,7 @@ it("records how long a request took, and the requests whose client left before t
     const call = post("tools/call", { name: "get_histories", arguments: {} }, client.signal);
     await vi.waitFor(() => expect(asked).toHaveBeenCalled());
     client.abort();
-    await expect(call).rejects.toThrow();
+    await expect(call.then((answer) => answer.text())).rejects.toThrow();
     await vi.waitFor(() => expect(lines()).toHaveLength(2));
     expect(lines()[1]).toMatchObject({ body_name_or_task_id: "get_histories", client_left: true });
     expect(lines()[1]).not.toHaveProperty("http_status");
