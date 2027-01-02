@@ -1,7 +1,7 @@
 // HTML for the broker's pages. Every function here returns a whole page or a fragment; values are
 // escaped where they are inserted.
 import { ConnectionProblem } from "./faults.js";
-import { OTHER_SITE, type Sites } from "./sites.js";
+import { isAddress, OTHER_KEY, OTHER_SITE, type Sites } from "./sites.js";
 import { MAX_CONNECTIONS } from "./store.js";
 import { isLoopback } from "./web.js";
 
@@ -297,7 +297,7 @@ export function siteFields(
     again?: Resubmission;
   } = {},
 ) {
-  const first = again?.problems.keys().next().value;
+  const first = [...names, OTHER_SITE, OTHER_KEY].find((field) => again?.problems.has(field));
   /** What is wrong with a field, above it, and the attributes that tie the two together. */
   const correction = (field: string) => {
     const problem = again?.problems.get(field);
@@ -345,23 +345,29 @@ export function siteFields(
       : `<label class="pick"><input type="checkbox" name="site.${id}" value="yes"${chosen ? " checked" : ""}>${heading}</label>`;
     return `<div class="site${fixed ? " fixed" : ""}">${pick}<div class="details">${choice}</div></div>`;
   });
-  const address = again?.form.get(OTHER_SITE)?.trim() ?? "";
-  const { said, marked } = correction(OTHER_SITE);
+  const sent = again?.form.get(OTHER_SITE)?.trim() ?? "";
+  const address = isAddress(sent) ? sent : "";
+  const wrongSite = correction(OTHER_SITE);
+  const wrongKey = correction(OTHER_KEY);
   const otherSite =
     other && sites.hasHidden
-      ? `<details class="other"${address ? " open" : ""}><summary>` +
+      ? `<details class="other"${sent ? " open" : ""}><summary>` +
         'Another Galaxy site?</summary><div class="details key">\n' +
-        said +
+        wrongSite.said +
         '<p class="hint">For Galaxy sites that are not listed here. Leave the API key empty to ' +
         "sign in, where the site offers it. Need a site this service does not connect to? " +
         `<a href="${escapeHtml(sites.requestUrl)}" target="_blank" rel="noopener noreferrer">` +
         "Request it</a>.</p>\n" +
         '<input name="other_site" type="text" autocomplete="off" maxlength="255" ' +
         'placeholder="Such as galaxy.example.org" aria-label="Galaxy site address"' +
-        `${address ? ` value="${escapeHtml(address)}"` : ""}${marked}>\n` +
+        `${address ? ` value="${escapeHtml(address)}"` : ""}${wrongSite.marked}>\n` +
+        wrongKey.said +
+        (again?.form.get(OTHER_KEY) && !wrongKey.said
+          ? '<p class="hint">Paste this key again. Left empty, you sign in instead.</p>'
+          : "") +
         '<input name="other_key" type="password" autocomplete="off" maxlength="4096" ' +
         'placeholder="API key, or leave it empty" ' +
-        'aria-label="API key for that site"></div></details>'
+        `aria-label="API key for that site"${wrongKey.marked}></div></details>`
       : "";
   const problem = !again
     ? ""
@@ -391,7 +397,7 @@ export function connectPage(options: {
       `<form method="post" action="/interaction/${escapeHtml(options.uid)}">` +
       `<input type="hidden" name="csrf" value="${escapeHtml(options.csrf)}">${options.fields}\n` +
       `<p class="allow">This allows ${client} to read your Galaxy data and run analyses on the sites ` +
-      "you ticked.</p>\n" +
+      "you chose.</p>\n" +
       '<button name="action" value="connect">Allow and connect</button>' +
       '<button name="action" value="cancel" formnovalidate>Cancel</button></form>\n' +
       `<p class="small">Afterwards you return to <strong>` +

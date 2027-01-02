@@ -124,7 +124,7 @@ describe("Connecting Galaxy sites on the consent page", () => {
       expect(auth.html).toContain("Request a site on GitHub");
       expect(auth.html).toContain("Never post API keys, passwords or private data.");
       expect(auth.html).toContain(
-        "This allows client-a to read your Galaxy data and run analyses on the sites you ticked.",
+        "This allows client-a to read your Galaxy data and run analyses on the sites you chose.",
       );
       expect(auth.html).toContain(
         "to add or remove a site, switch accounts, replace a key or disconnect",
@@ -284,6 +284,28 @@ describe("Connecting Galaxy sites on the consent page", () => {
     expect(await none.text()).toContain("Tick at least one Galaxy site, then connect.");
   });
 
+  it("never shows an API key that was pasted as a site's address", async () => {
+    await restartBroker({
+      ...config,
+      hiddenSites: { eu: { name: "Galaxy Invited", emails: ["eu-user@example.org"] } },
+    });
+    try {
+      const pasted = await consent(await authorization(), "us", { other_site: keys.eu });
+      const html = await pasted.text();
+      expect(html).toContain("This is not one of the Galaxy sites");
+      expect(html).not.toContain(keys.eu);
+      const wrong = await consent(await authorization(), "us", {
+        other_site: config.instances.eu!,
+        other_key: "wrong-key",
+      });
+      expect(await wrong.text()).toContain(
+        'aria-label="API key for that site" aria-invalid="true" aria-describedby="error-other_key" autofocus>',
+      );
+    } finally {
+      await restartBroker();
+    }
+  });
+
   it("explains a pasted key with an invisible character instead of sending it", async () => {
     const before = apiRequests.length;
     const response = await consent(await authorization(), "us", {
@@ -317,7 +339,9 @@ describe("Connecting Galaxy sites on the consent page", () => {
         ),
       });
       expect(response.status).toBe(500);
-      expect(await response.text()).toContain("Back to Connect Galaxy");
+      const html = await response.text();
+      expect(html).toContain("could not check this key just now");
+      expect(html).toContain('name="site.down" value="yes" checked>');
       expect(logged).toHaveBeenCalledWith(
         expect.stringMatching(/^Broker consent failed: TypeError/),
       );

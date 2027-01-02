@@ -43,8 +43,11 @@ async function identityBody(response: Response) {
   }
 }
 
-/** The form field for the sites that are offered by address, not by name. */
+/** The form fields for the sites that are offered by address, not by name. */
 export const OTHER_SITE = "other_site";
+export const OTHER_KEY = "other_key";
+/** An API key pasted into the address field has no dot; it is never shown. */
+export const isAddress = (value: string) => value.includes(".");
 
 export type ApiKeyChoice = { instance: string; apiKey: string; baseUrl: string };
 export type Sites = ReturnType<typeof createSites>;
@@ -61,7 +64,7 @@ export function createSites(
   /** Fields a site form may send for each enabled site. */
   const formFields = [...instances.keys()]
     .flatMap((site) => [`site.${site}`, `method.${site}`, `api_key.${site}`])
-    .concat(OTHER_SITE, "other_key");
+    .concat(OTHER_SITE, OTHER_KEY);
   const requestUrl = new URL("/support#request-site", resource).href;
 
   /** Galaxy keys are printable ASCII; a pasted key with a space or an invisible character is not. */
@@ -119,21 +122,21 @@ export function createSites(
         problems.set(
           OTHER_SITE,
           new ConnectionProblem(
-            `${address} is not one of the Galaxy sites this service connects to.`,
+            `${isAddress(address) ? address : "This"} is not one of the Galaxy sites this service connects to.`,
             "Site not available",
             { action: { href: requestUrl, text: "Request a site" } },
           ),
         );
         return { apiKeys, signIns, problems };
       }
-      const apiKey = (form.get("other_key") ?? "").trim();
+      const apiKey = (form.get(OTHER_KEY) ?? "").trim();
       if (apiKey.length > 4096) throw new errors.InvalidRequest("Invalid connection.");
       const problem = apiKey
         ? checkKey(apiKey, address)
         : logins.has(instance)
           ? undefined
           : new ConnectionProblem(`Paste your API key for ${address}.`, "API key missing");
-      if (problem) problems.set(OTHER_SITE, problem);
+      if (problem) problems.set(OTHER_KEY, problem);
       else if (!apiKey) signIns.push(instance);
       else if (!apiKeys.some((value) => value.instance === instance))
         apiKeys.push({ instance, apiKey, baseUrl: instances.get(instance)! });
@@ -200,8 +203,8 @@ export function createSites(
     requestUrl,
     formFields,
     readChoices,
-    /** Where a site form asks for this site. */
-    fieldOf: (site: string) => (hidden.has(site) ? OTHER_SITE : site),
+    /** The field of a site form for this site's key. */
+    fieldOf: (site: string) => (hidden.has(site) ? OTHER_KEY : site),
     user,
   };
 }

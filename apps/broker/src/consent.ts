@@ -4,7 +4,7 @@ import { errors, type Provider } from "oidc-provider";
 
 import { clientLabel } from "./clients.js";
 import { ConnectionProblem } from "./faults.js";
-import { readForm, showContinue, showProblem, type Context } from "./http.js";
+import { failureStatus, readForm, showContinue, showProblem, type Context } from "./http.js";
 import { connectPage, siteFields, type Resubmission } from "./pages.js";
 import type { Progress, SignIn } from "./sign-in.js";
 import type { Sites } from "./sites.js";
@@ -133,11 +133,11 @@ export function createConsent(deps: {
         return;
       }
       /** The form, or `again` what was sent, with what to correct beside it. */
-      const showForm = async (again?: Resubmission) => {
+      const showForm = async (status: number, again?: Resubmission) => {
         // Native form POSTs need a non-null Origin; still send no referrer cross-origin.
         ctx.set("Referrer-Policy", "same-origin");
         const csrf = await deps.forms.add({ uid: details.uid });
-        if (again) ctx.status = 400;
+        ctx.status = status;
         ctx.type = "html";
         ctx.body = connectPage({
           uid: details.uid,
@@ -149,7 +149,7 @@ export function createConsent(deps: {
         });
       };
       if (ctx.method === "GET") {
-        await showForm();
+        await showForm(200);
         return;
       }
       if (ctx.get("origin") !== deps.issuerOrigin || !ctx.is("application/x-www-form-urlencoded"))
@@ -169,18 +169,26 @@ export function createConsent(deps: {
         throw new errors.InvalidRequest("Invalid connection.");
       // Verify every key before creating any grant or signing in; a failed site never yields partial consent.
       const users: Record<string, string> = {};
+      let status = 400;
       await Promise.all(
         apiKeys.map(async ({ instance, baseUrl, apiKey }) => {
           try {
             users[instance] = await sites.user(baseUrl, { "x-api-key": apiKey }, instance);
           } catch (error) {
-            if (!(error instanceof ConnectionProblem)) throw error;
-            problems.set(sites.fieldOf(instance), error);
+            status = Math.max(status, failureStatus("consent", error));
+            problems.set(
+              sites.fieldOf(instance),
+              error instanceof ConnectionProblem
+                ? error
+                : new ConnectionProblem(
+                    `${new URL(baseUrl).host} could not check this key just now. Try again, or leave this site out.`,
+                  ),
+            );
           }
         }),
       );
       if (problems.size || !(apiKeys.length || signIns.length)) {
-        await showForm({ form, problems });
+        await showForm(status, { form, problems });
         return;
       }
       if (signIns.length)
