@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
+import { setTimeout as pause } from "node:timers/promises";
 
 import { errors, type Adapter, type AdapterConstructor, type AdapterPayload } from "oidc-provider";
 import pg from "pg";
@@ -29,6 +30,8 @@ export interface Credential {
 
 // Access tokens are refreshed when less than this remains, so a request rarely outlives its token.
 const REFRESH_BEFORE_MS = 120000;
+// The MCP service waits ten seconds for the whole credential, which may hold other sites too.
+const REFRESH_WAIT_MS = 5000;
 const needsRefresh = (connection: Connection) =>
   "login" in connection &&
   !connection.login.expired &&
@@ -393,11 +396,20 @@ export async function createStore(
       const { value, connections } = readRow(row);
       return { ...value, connections };
     },
-    /** The grant's credential with sign-ins refreshed when they are about to expire. */
+    /**
+     * The grant's credential with sign-ins refreshed when they are about to expire. When a provider
+     * is slow, this answers with the tokens at hand, and the refresh goes on: the provider may
+     * already have replaced the refresh token, so giving up would end the sign-in.
+     */
     async freshCredential(grantId: string): Promise<Credential | undefined> {
       const credential = await this.credential(grantId);
       if (!credential?.connections.some(needsRefresh)) return credential;
-      const connections = await refreshLogins(hash(`grant:${grantId}`));
+      const connections = await Promise.race([
+        refreshLogins(hash(`grant:${grantId}`)),
+        pause(REFRESH_WAIT_MS, "slow" as const, { ref: false }),
+      ]);
+      // Read again: the user may have changed or ended the connection in the meantime.
+      if (connections === "slow") return this.credential(grantId);
       return connections && { ...credential, connections };
     },
     async hasAccount(accountId: string) {

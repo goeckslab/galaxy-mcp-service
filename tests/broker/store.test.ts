@@ -188,6 +188,30 @@ describe("Encrypted broker storage", () => {
     }
   });
 
+  it("does not make the other sites wait for a slow login provider, and keeps its late answer", async () => {
+    const { store, id, answer, refreshed } = await refreshingStore(renewed);
+    try {
+      const start = Date.now();
+      const waiting = store.freshCredential(id);
+      await expect.poll(() => refreshed.length).toBe(1);
+      expect((await waiting)?.connections).toMatchObject([
+        { instance: "eu", login: { accessToken: "eu-old" } },
+        { instance: "us", apiKey: keys.us },
+      ]);
+      // The MCP service gives up after ten seconds.
+      expect(Date.now() - start).toBeLessThan(8000);
+      answer();
+      await expect
+        .poll(async () => (await store.credential(id))?.connections[0])
+        .toMatchObject({ login: { refreshToken: "eu-refresh-next" } });
+      expect(refreshed).toEqual(["eu-refresh"]);
+    } finally {
+      answer();
+      await new store.adapter("AuthorizationCode").revokeByGrantId(id);
+      await store.close();
+    }
+  }, 15_000);
+
   it("keeps a renewed sign-in when the database connection breaks during the save", async () => {
     const { store, id, answer, refreshed } = await refreshingStore(renewed);
     const locker = await database.connect();
