@@ -55,7 +55,9 @@ class PublicHealthTest(unittest.TestCase):
         self.certificate(days=11)
         self.assertEqual(self.run_check(), "")
         self.certificate(days=9)
-        self.assertRegex(self.run_check(), r"^amber .*certificate not renewed.* Certificate ends=\w+ \d+ ")
+        self.assertRegex(
+            self.run_check(), r"^amber .*certificate not renewed.* Certificate ends=\w+ \d+ "
+        )
         self.assertEqual(self.run_check(), "")
         self.certificate(days=64)
         self.assertRegex(self.run_check(), r"^green ")
