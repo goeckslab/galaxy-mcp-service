@@ -1,6 +1,6 @@
 import { once } from "node:events";
 import { createServer, type RequestListener } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createServer as createTcpServer, type AddressInfo } from "node:net";
 import { text } from "node:stream/consumers";
 import { gzipSync } from "node:zlib";
 
@@ -58,6 +58,35 @@ it("answers as fetch does, for every kind of reply", async () => {
       }
     },
   );
+});
+
+it("reads a compressed reply whose end is missing, as fetch does", async () => {
+  for (const size of [10, 200_000]) {
+    const body = Array.from({ length: size }, (_, i) => `row ${i * 7919}`).join();
+    await withServer(
+      (_req, res) =>
+        res.writeHead(200, { "content-encoding": "gzip" }).end(gzipSync(body).subarray(0, -8)),
+      async (url) => expect(await (await send(url)).text()).toBe(body),
+    );
+  }
+});
+
+it("offers only HTTP/1.1, where a request is never sent again", async () => {
+  const offered = new Promise<Buffer>((resolve) => {
+    const server = createTcpServer((socket) =>
+      socket.once("data", (hello) => {
+        resolve(hello);
+        socket.destroy();
+        server.close();
+      }),
+    ).listen(0, "127.0.0.1", () => {
+      const { port } = server.address() as AddressInfo;
+      send(`https://127.0.0.1:${port}/`).catch(() => undefined);
+    });
+  });
+  const hello = (await offered).toString("latin1");
+  expect(hello).toContain("http/1.1");
+  expect(hello).not.toContain("\u0002h2");
 });
 
 it("unpacks only the start of a large reply for a reader that stops there", async () => {
