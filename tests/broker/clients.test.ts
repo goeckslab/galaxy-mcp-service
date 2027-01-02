@@ -49,6 +49,10 @@ describe("Built-in and metadata-document clients", () => {
       ],
     ],
     [
+      "https://github.com/copilot/cli/client-metadata.json",
+      ["http://127.0.0.1:43120/", "http://127.0.0.1:43121/callback"],
+    ],
+    [
       "galaxy-cursor",
       ["http://localhost:8787/callback", "https://www.cursor.com/agents/mcp/oauth/callback"],
     ],

@@ -65,9 +65,9 @@ export function isGeminiCallback(value: string): boolean {
 
 // AI clients registered here, each with the callbacks it documents; there is no open dynamic
 // registration. The URL-shaped IDs are the clients' published metadata documents, registered here
-// with only their code flow: Claude Code omits OIDC's application_type and VS Code also declares
-// device_code. Only Claude's documents are fetched (see isAllowedMetadataClient). PKCE and the
-// user's consent are required for every client.
+// with only their code flow: Claude Code omits OIDC's application_type, and VS Code and GitHub
+// Copilot CLI also declare device_code. Only Claude's documents are fetched (see
+// isAllowedMetadataClient). PKCE and the user's consent are required for every client.
 const publicClients: ClientMetadata[] = [
   {
     client_id: "https://chatgpt.com/oauth/codex/client.json",
@@ -102,6 +102,13 @@ const publicClients: ClientMetadata[] = [
       "http://localhost:8787/callback",
       "http://127.0.0.1:8787/callback",
     ],
+    token_endpoint_auth_method: "none",
+  },
+  {
+    client_id: "https://github.com/copilot/cli/client-metadata.json",
+    client_name: "GitHub Copilot CLI",
+    application_type: "native",
+    redirect_uris: ["http://127.0.0.1/", "http://127.0.0.1/callback"],
     token_endpoint_auth_method: "none",
   },
   {
