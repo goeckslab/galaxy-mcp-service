@@ -189,7 +189,7 @@ export function requestFetch(
   signal: AbortSignal,
 ): typeof fetch {
   const fetchImpl = connection.fetchImpl ?? fetch;
-  return (input, init) => {
+  return async (input, init) => {
     const requestSignal = AbortSignal.any([
       signal,
       ...(input instanceof Request ? [input.signal] : []),
@@ -198,15 +198,27 @@ export function requestFetch(
       AbortSignal.timeout(60_000),
     ]);
     requestSignal.throwIfAborted();
-    if (connection.tokenType !== "bearer")
-      return fetchImpl(input, { ...init, redirect: "error", signal: requestSignal });
+    // Once the headers are in, garbage collection can cut Node's own link from the signal to the
+    // body (nodejs/node#55428), and a reply that stops half way would hang. The pipe keeps it.
+    const send = async (options?: RequestInit) => {
+      const reply = await fetchImpl(input, {
+        ...options,
+        redirect: "error",
+        signal: requestSignal,
+      });
+      return new Response(
+        reply.body && reply.body.pipeThrough(new TransformStream(), { signal: requestSignal }),
+        reply,
+      );
+    };
+    if (connection.tokenType !== "bearer") return send(init);
     const headers = new Headers(
       init?.headers ?? (input instanceof Request ? input.headers : undefined),
     );
     const token = headers.get("x-api-key");
     headers.delete("x-api-key");
     if (token) headers.set("authorization", `Bearer ${token}`);
-    return fetchImpl(input, { ...init, headers, redirect: "error", signal: requestSignal });
+    return send({ ...init, headers });
   };
 }
 
