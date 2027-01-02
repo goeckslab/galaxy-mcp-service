@@ -43,6 +43,9 @@ async function identityBody(response: Response) {
   }
 }
 
+/** The form field for the sites that are offered by address, not by name. */
+export const OTHER_SITE = "other_site";
+
 export type ApiKeyChoice = { instance: string; apiKey: string; baseUrl: string };
 export type Sites = ReturnType<typeof createSites>;
 
@@ -58,23 +61,25 @@ export function createSites(
   /** Fields a site form may send for each enabled site. */
   const formFields = [...instances.keys()]
     .flatMap((site) => [`site.${site}`, `method.${site}`, `api_key.${site}`])
-    .concat("other_site", "other_key");
+    .concat(OTHER_SITE, "other_key");
   const requestUrl = new URL("/support#request-site", resource).href;
 
+  /** Galaxy keys are printable ASCII; a pasted key with a space or an invisible character is not. */
+  const checkKey = (apiKey: string, site: string) =>
+    /^[\x21-\x7e]+$/.test(apiKey)
+      ? undefined
+      : new ConnectionProblem(
+          `The API key for ${site} contains a space or another character that keys never have. ` +
+            "Copy it again from Galaxy.",
+          "API key not accepted",
+        );
   /**
    * The ticked sites of a site form, each by API key or sign-in, limited to the sites it offered.
-   * A key typed into a site that was then unticked is ignored.
+   * A key typed into a site that was then unticked is ignored. What the person has to correct is in
+   * `problems`, by `fieldOf` the site.
    */
-  /** Galaxy keys are printable ASCII; a pasted key with a space or an invisible character is not. */
-  const checkKey = (apiKey: string, site: string) => {
-    if (apiKey && !/^[\x21-\x7e]+$/.test(apiKey))
-      throw new ConnectionProblem(
-        `The API key for ${site} contains a space or another character that keys never have. ` +
-          "Copy it again from Galaxy.",
-        "API key not accepted",
-      );
-  };
   const readChoices = (form: URLSearchParams, offered: ReadonlySet<string>) => {
+    const problems = new Map<string, ConnectionProblem>();
     for (const [field, value] of form) {
       if (field.startsWith("site.") && (value !== "yes" || !offered.has(field.slice(5))))
         throw new errors.InvalidRequest("Invalid connection.");
@@ -91,15 +96,16 @@ export function createSites(
       const apiKey = (form.get(`api_key.${instance}`) ?? "").trim();
       if (method !== "key" || apiKey.length > 4096)
         throw new errors.InvalidRequest("Invalid connection.");
-      checkKey(apiKey, name(instance));
-      if (!apiKey)
-        throw new ConnectionProblem(
-          `Paste your API key for ${name(instance)}, or untick it.`,
-          "API key missing",
-        );
-      apiKeys.push({ instance, apiKey, baseUrl: instances.get(instance)! });
+      const problem = apiKey
+        ? checkKey(apiKey, name(instance))
+        : new ConnectionProblem(
+            `Paste your API key for ${name(instance)}, or untick it.`,
+            "API key missing",
+          );
+      if (problem) problems.set(instance, problem);
+      else apiKeys.push({ instance, apiKey, baseUrl: instances.get(instance)! });
     }
-    const address = (form.get("other_site") ?? "").trim();
+    const address = (form.get(OTHER_SITE) ?? "").trim();
     if (address) {
       let site = "";
       try {
@@ -110,22 +116,29 @@ export function createSites(
       }
       const instance = [...hidden.keys()].find((value) => instances.get(value) === site);
       if (!instance || !offered.has(instance)) {
-        throw new ConnectionProblem(
-          `${address} is not one of the Galaxy sites this service connects to.`,
-          "Site not available",
-          { action: { href: requestUrl, text: "Request a site" } },
+        problems.set(
+          OTHER_SITE,
+          new ConnectionProblem(
+            `${address} is not one of the Galaxy sites this service connects to.`,
+            "Site not available",
+            { action: { href: requestUrl, text: "Request a site" } },
+          ),
         );
+        return { apiKeys, signIns, problems };
       }
       const apiKey = (form.get("other_key") ?? "").trim();
       if (apiKey.length > 4096) throw new errors.InvalidRequest("Invalid connection.");
-      checkKey(apiKey, address);
-      if (!apiKey && logins.has(instance)) signIns.push(instance);
-      else if (!apiKey)
-        throw new ConnectionProblem(`Paste your API key for ${address}.`, "API key missing");
+      const problem = apiKey
+        ? checkKey(apiKey, address)
+        : logins.has(instance)
+          ? undefined
+          : new ConnectionProblem(`Paste your API key for ${address}.`, "API key missing");
+      if (problem) problems.set(OTHER_SITE, problem);
+      else if (!apiKey) signIns.push(instance);
       else if (!apiKeys.some((value) => value.instance === instance))
         apiKeys.push({ instance, apiKey, baseUrl: instances.get(instance)! });
     }
-    return { apiKeys, signIns };
+    return { apiKeys, signIns, problems };
   };
 
   /** Galaxy's own account id for a key or a sign-in's access token. */
@@ -187,6 +200,8 @@ export function createSites(
     requestUrl,
     formFields,
     readChoices,
+    /** Where a site form asks for this site. */
+    fieldOf: (site: string) => (hidden.has(site) ? OTHER_SITE : site),
     user,
   };
 }

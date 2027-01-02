@@ -251,6 +251,43 @@ describe("Connecting Galaxy sites on the consent page", () => {
     expect((await consent(onceOnly)).status).toBe(400);
   });
 
+  it("keeps what was chosen when a key is refused, says so beside each one, and then connects", async () => {
+    const auth = await authorization();
+    const first = await consent(auth, "us", { "api_key.us": "wrong-key", "api_key.eu": keys.eu });
+    expect(first.status).toBe(400);
+    expect(first.headers.get("referrer-policy")).toBe("same-origin");
+    const html = await first.text();
+    for (const site of ["us", "eu"])
+      expect(html).toContain(`name="site.${site}" value="yes" checked>`);
+    expect(html).toMatch(/<p class="error" id="error-us">[^<]+ did not accept this API key\./);
+    expect(html).toContain(
+      'aria-label="API key for us" aria-invalid="true" aria-describedby="error-us" autofocus>',
+    );
+    expect(html).not.toContain('id="error-eu"');
+    expect(html).toContain("Paste this key again.");
+    expect(html).not.toContain("wrong-key");
+    expect(html).not.toContain(keys.eu);
+    const csrf = /name="csrf" value="([^"]+)"/.exec(html)![1]!;
+    expect(csrf).not.toBe(auth.csrf);
+    expect((await consent({ ...auth, csrf })).status).toBe(200);
+  });
+
+  it("says what is wrong with every site at once, and when none was ticked", async () => {
+    const auth = await authorization();
+    const both = await consent(auth, "us", {
+      "api_key.us": "",
+      "site.us": "yes",
+      "api_key.eu": "with space",
+    });
+    const html = await both.text();
+    expect(html).toContain("Paste your API key for us, or untick it.");
+    expect(html).toContain("The API key for eu contains a space");
+    expect(html.match(/autofocus/g)).toHaveLength(1);
+    const none = await consent(await authorization(), "us", { "api_key.us": "" });
+    expect(none.status).toBe(400);
+    expect(await none.text()).toContain("Tick at least one Galaxy site, then connect.");
+  });
+
   it("explains a pasted key with an invisible character instead of sending it", async () => {
     const before = apiRequests.length;
     const response = await consent(await authorization(), "us", {

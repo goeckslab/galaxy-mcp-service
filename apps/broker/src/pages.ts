@@ -1,7 +1,7 @@
 // HTML for the broker's pages. Every function here returns a whole page or a fragment; values are
 // escaped where they are inserted.
 import { ConnectionProblem } from "./faults.js";
-import type { Sites } from "./sites.js";
+import { OTHER_SITE, type Sites } from "./sites.js";
 import { MAX_CONNECTIONS } from "./store.js";
 import { isLoopback } from "./web.js";
 
@@ -109,6 +109,10 @@ const formStyle = [
   ".key input:focus{outline:2px solid var(--fg);outline-offset:1px}",
   ".help{display:inline-block;margin-top:4px;font-size:13px;color:var(--muted)}",
   ".hint{margin:0;font-size:13px;color:var(--muted)}",
+  ".error{margin:0 0 4px;font-size:13px;color:var(--danger)}",
+  ".key input[aria-invalid]{border-color:var(--danger)}",
+  ".problem{margin:16px 0;padding:12px 16px;border:1px solid var(--danger-line);border-radius:8px;",
+  "color:var(--danger)}",
   ".status{font-size:13px;color:var(--muted)}",
   "label.consent{display:flex;gap:8px;align-items:flex-start;margin:16px 0 8px}",
   "label.consent input{margin-top:4px}",
@@ -264,17 +268,45 @@ export const continuePage = (target: string, text: string) =>
     target,
   );
 
+/** A site form that was sent, and by field what the person has to correct in it. */
+export type Resubmission = {
+  form: URLSearchParams;
+  problems: ReadonlyMap<string, ConnectionProblem>;
+};
+
 /**
  * One card per site. Ticking a site opens its card: sites with sign-in offer it first and keep the
  * API key as the other choice; other sites ask for the key with a link to where Galaxy shows it.
  * `fixed` changes one site that is already chosen, so it has no tick box. `other` adds a field for
- * the sites that are not listed.
+ * the sites that are not listed. `again` keeps what was chosen in a form that was sent, and says
+ * beside each site what to correct. The keys are not sent back: they have to be pasted again.
  */
 export function siteFields(
   sites: Sites,
   names: string[],
-  { status = new Map<string, string>(), fixed = false, other = false } = {},
+  {
+    status = new Map<string, string>(),
+    fixed = false,
+    other = false,
+    again,
+  }: {
+    status?: Map<string, string>;
+    fixed?: boolean;
+    other?: boolean;
+    again?: Resubmission;
+  } = {},
 ) {
+  const first = again?.problems.keys().next().value;
+  /** What is wrong with a field, above it, and the attributes that tie the two together. */
+  const correction = (field: string) => {
+    const problem = again?.problems.get(field);
+    if (!problem) return { said: "", marked: "" };
+    const id = `error-${escapeHtml(field)}`;
+    return {
+      said: `<p class="error" id="${id}">${escapeHtml(problem.message)}</p>`,
+      marked: ` aria-invalid="true" aria-describedby="${id}"${field === first ? " autofocus" : ""}`,
+    };
+  };
   const cards = names.map((name) => {
     const url = sites.url(name);
     const host = escapeHtml(new URL(url).host);
@@ -285,40 +317,57 @@ export function siteFields(
       `<span class="name">${label}</span>` +
       (state ? `<span class="status">${escapeHtml(state)}</span>` : "") +
       `<span class="host">${host}</span>`;
+    const chosen = again?.form.get(`site.${name}`) === "yes";
+    const byKey = chosen && (again.form.get(`method.${name}`) === "key" || !sites.hasLogin(name));
+    const { said, marked } = correction(name);
     const key =
-      `<div class="key"><input id="key-${id}" name="api_key.${id}" type="password" ` +
+      `<div class="key">${said}` +
+      (byKey && !said
+        ? '<p class="hint">Paste this key again. None was kept, because not every site could be connected.</p>'
+        : "") +
+      `<input id="key-${id}" name="api_key.${id}" type="password" ` +
       'autocomplete="off" maxlength="4096" placeholder="Paste your API key" ' +
-      `aria-label="API key for ${label}">\n` +
+      `aria-label="API key for ${label}"${marked}>\n` +
       `<a class="help" href="${escapeHtml(url)}/user/api_key" target="_blank" ` +
       `rel="noopener noreferrer">Find your API key on ${host}</a></div>`;
     const choice = sites.hasLogin(name)
-      ? `<label class="option"><input type="radio" name="method.${id}" value="login" checked>` +
+      ? `<label class="option"><input type="radio" name="method.${id}" value="login"${byKey ? "" : " checked"}>` +
         `<span>Sign in with your ${host} account</span></label>\n` +
         `<p class="hint first">First time signing in to ${host} this way? ` +
         `<a href="${escapeHtml(url)}/authnz/keycloak/login?redirect=true" target="_blank" ` +
         'rel="noopener noreferrer">Link your account there</a> once, then come back here.</p>\n' +
-        `<label class="option"><input type="radio" name="method.${id}" value="key">` +
+        `<label class="option"><input type="radio" name="method.${id}" value="key"${byKey ? " checked" : ""}>` +
         `<span>Use an API key instead</span></label>${key}`
       : key;
     const pick = fixed
       ? `<input type="hidden" name="site.${id}" value="yes"><div class="pick">${heading}</div>`
-      : `<label class="pick"><input type="checkbox" name="site.${id}" value="yes">${heading}</label>`;
+      : `<label class="pick"><input type="checkbox" name="site.${id}" value="yes"${chosen ? " checked" : ""}>${heading}</label>`;
     return `<div class="site${fixed ? " fixed" : ""}">${pick}<div class="details">${choice}</div></div>`;
   });
+  const address = again?.form.get(OTHER_SITE)?.trim() ?? "";
+  const { said, marked } = correction(OTHER_SITE);
   const otherSite =
     other && sites.hasHidden
-      ? '<details class="other"><summary>Another Galaxy site?</summary><div class="details key">\n' +
+      ? `<details class="other"${address ? " open" : ""}><summary>` +
+        'Another Galaxy site?</summary><div class="details key">\n' +
+        said +
         '<p class="hint">For Galaxy sites that are not listed here. Leave the API key empty to ' +
         "sign in, where the site offers it. Need a site this service does not connect to? " +
         `<a href="${escapeHtml(sites.requestUrl)}" target="_blank" rel="noopener noreferrer">` +
         "Request it</a>.</p>\n" +
         '<input name="other_site" type="text" autocomplete="off" maxlength="255" ' +
-        'placeholder="Such as galaxy.example.org" aria-label="Galaxy site address">\n' +
+        'placeholder="Such as galaxy.example.org" aria-label="Galaxy site address"' +
+        `${address ? ` value="${escapeHtml(address)}"` : ""}${marked}>\n` +
         '<input name="other_key" type="password" autocomplete="off" maxlength="4096" ' +
         'placeholder="API key, or leave it empty" ' +
         'aria-label="API key for that site"></div></details>'
       : "";
-  return `<div class="sites">${cards.join("")}${otherSite}</div>`;
+  const problem = !again
+    ? ""
+    : again.problems.size
+      ? "Nothing was connected yet. See what to correct below."
+      : "Tick at least one Galaxy site, then connect.";
+  return `${problem && `<p class="problem" role="alert">${problem}</p>`}<div class="sites">${cards.join("")}${otherSite}</div>`;
 }
 
 /** The consent page where a person picks the Galaxy sites an AI client may use. */

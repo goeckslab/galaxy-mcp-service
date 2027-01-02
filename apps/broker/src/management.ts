@@ -314,7 +314,11 @@ export function createManagement(deps: {
         }),
         text: "Back to the form",
       };
-      const { apiKeys, signIns } = sites.readChoices(form, new Set(saved.sites.split(" ")));
+      const { apiKeys, signIns, problems } = sites.readChoices(
+        form,
+        new Set(saved.sites.split(" ")),
+      );
+      for (const problem of problems.values()) throw problem;
       if (form.get("consent") !== "yes" || (!apiKeys.length && !signIns.length)) {
         throw new ConnectionProblem(
           "Tick a site and allow access before saving.",

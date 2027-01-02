@@ -402,8 +402,8 @@ describe("Signing in through a site's login provider", () => {
     });
     expect(refused.status).toBe(400);
     const text = await refused.text();
-    expect(text).toContain("API key missing");
-    expect(text).toContain(`<a class="button" href="/interaction/`);
+    expect(text).toContain("Paste your API key for");
+    expect(text).toContain('name="method.test" value="key" checked>');
   });
 
   it("adds a sign-in site to a key-only connection from the management page", async () => {

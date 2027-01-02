@@ -5,7 +5,7 @@ import { errors, type Provider } from "oidc-provider";
 import { clientLabel } from "./clients.js";
 import { ConnectionProblem } from "./faults.js";
 import { readForm, showContinue, showProblem, type Context } from "./http.js";
-import { connectPage, siteFields } from "./pages.js";
+import { connectPage, siteFields, type Resubmission } from "./pages.js";
 import type { Progress, SignIn } from "./sign-in.js";
 import type { Sites } from "./sites.js";
 import { MAX_CONNECTIONS, type Connection, type createStore, type Records } from "./store.js";
@@ -132,19 +132,24 @@ export function createConsent(deps: {
         else await complete([...apiKeys, ...done], users);
         return;
       }
-      if (ctx.method === "GET") {
+      /** The form, or `again` what was sent, with what to correct beside it. */
+      const showForm = async (again?: Resubmission) => {
         // Native form POSTs need a non-null Origin; still send no referrer cross-origin.
         ctx.set("Referrer-Policy", "same-origin");
         const csrf = await deps.forms.add({ uid: details.uid });
+        if (again) ctx.status = 400;
         ctx.type = "html";
         ctx.body = connectPage({
           uid: details.uid,
           csrf,
           client: clientLabel(deps.clientNames, clientId),
           callbackHost,
-          fields: siteFields(sites, sites.listed, { other: true }),
+          fields: siteFields(sites, sites.listed, { other: true, ...(again && { again }) }),
           requestUrl: sites.requestUrl,
         });
+      };
+      if (ctx.method === "GET") {
+        await showForm();
         return;
       }
       if (ctx.get("origin") !== deps.issuerOrigin || !ctx.is("application/x-www-form-urlencoded"))
@@ -163,23 +168,25 @@ export function createConsent(deps: {
       }
       if (form.get("consent") !== "yes" || form.get("action") !== "connect")
         throw new errors.InvalidRequest("Invalid connection.");
-      const { apiKeys, signIns } = sites.readChoices(form, new Set(sites.all));
-      const count = apiKeys.length + signIns.length;
-      if (!count)
-        throw new ConnectionProblem(
-          "Tick at least one Galaxy site, then connect.",
-          "No site chosen",
-        );
-      if (count > MAX_CONNECTIONS) throw new errors.InvalidRequest("Invalid connection.");
+      const { apiKeys, signIns, problems } = sites.readChoices(form, new Set(sites.all));
+      if (apiKeys.length + signIns.length + problems.size > MAX_CONNECTIONS)
+        throw new errors.InvalidRequest("Invalid connection.");
       // Verify every key before creating any grant or signing in; a failed site never yields partial consent.
-      const users = Object.fromEntries(
-        await Promise.all(
-          apiKeys.map(
-            async ({ instance, baseUrl, apiKey }) =>
-              [instance, await sites.user(baseUrl, { "x-api-key": apiKey }, instance)] as const,
-          ),
-        ),
+      const users: Record<string, string> = {};
+      await Promise.all(
+        apiKeys.map(async ({ instance, baseUrl, apiKey }) => {
+          try {
+            users[instance] = await sites.user(baseUrl, { "x-api-key": apiKey }, instance);
+          } catch (error) {
+            if (!(error instanceof ConnectionProblem)) throw error;
+            problems.set(sites.fieldOf(instance), error);
+          }
+        }),
       );
+      if (problems.size || !(apiKeys.length || signIns.length)) {
+        await showForm({ form, problems });
+        return;
+      }
       if (signIns.length)
         await deps.signInNext(ctx, {
           uid: details.uid,
