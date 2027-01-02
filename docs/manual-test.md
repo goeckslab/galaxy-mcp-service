@@ -15,11 +15,11 @@ node --env-file=$HOME/galaxy-mcp-test/broker.env apps/broker/dist/index.js
 env -u GALAXY_URL -u GALAXY_API_KEY node --env-file=$HOME/galaxy-mcp-test/service.env apps/service/dist/index.js
 ```
 
-Run the two `node` commands in separate terminals; the service refuses to start in this mode while `GALAXY_URL` or `GALAXY_API_KEY` is set. Then start [MCP Inspector](https://github.com/modelcontextprotocol/inspector) (`npx @modelcontextprotocol/inspector`) and connect it to `http://127.0.0.1:8080/mcp` with the client ID `test-inspector`.
+Run the two `node` commands in separate terminals, the broker first; the service refuses to start in this mode while `GALAXY_URL` or `GALAXY_API_KEY` is set. Then start [MCP Inspector](https://github.com/modelcontextprotocol/inspector) (`npx @modelcontextprotocol/inspector`) and connect it to `http://127.0.0.1:8080/mcp` with the client ID `test-inspector`.
 
 ## Checks
 
-Use an account on test.galaxyproject.org. A connect form expires after ten minutes, and an access token after ten minutes; refresh it as a client would.
+Use an account of your own on test.galaxyproject.org. A connect form expires after ten minutes, and an access token after ten minutes; refresh it as a client would.
 
 | Area | Do | Expect |
 | --- | --- | --- |
