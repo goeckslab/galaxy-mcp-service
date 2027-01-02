@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 import type { LoginTokens } from "../../apps/broker/src/galaxy-login.js";
-import { createStore } from "../../apps/broker/src/store.js";
+import { createStore, type Connection } from "../../apps/broker/src/store.js";
 import { config, database, databaseUrl, keys, resource, useBroker } from "./harness.js";
 
 useBroker();
@@ -138,14 +138,17 @@ describe("Encrypted broker storage", () => {
     baseUrl: config.instances[instance]!,
     login: { accessToken: `${instance}-old`, refreshToken: `${instance}-refresh`, expiresAt },
   });
-  /** A store whose login provider answers only when told to, with a grant due for a refresh. */
-  const refreshingStore = async (reply: (instance: string, token: string) => LoginTokens) => {
+  /** A store whose login provider for eu answers only when told to, with a grant due for a refresh. */
+  const refreshingStore = async (
+    reply: (instance: string, token: string) => LoginTokens,
+    us: Connection = { instance: "us", baseUrl: config.instances.us!, apiKey: keys.us },
+  ) => {
     let answer!: () => void;
     const answered = new Promise<void>((resolve) => (answer = resolve));
     const refreshed: string[] = [];
     const store = await createStore(databaseUrl, config.encryptionKey, async (instance, token) => {
       refreshed.push(token);
-      await answered;
+      if (instance === "eu") await answered;
       return reply(instance, token);
     });
     const id = randomBytes(16).toString("hex");
@@ -156,10 +159,7 @@ describe("Encrypted broker storage", () => {
         clientId: "client-a",
         instance: "eu",
         audience: resource,
-        connections: [
-          signedIn("eu", Date.now()),
-          { instance: "us", baseUrl: config.instances.us!, apiKey: keys.us },
-        ],
+        connections: [signedIn("eu", Date.now()), us],
       },
       Date.now() + 60000,
     );
@@ -188,23 +188,23 @@ describe("Encrypted broker storage", () => {
     }
   });
 
-  it("does not make the other sites wait for a slow login provider, and keeps its late answer", async () => {
-    const { store, id, answer, refreshed } = await refreshingStore(renewed);
+  it("does not hold up the other sites for a slow login provider, and keeps its late answer", async () => {
+    const { store, id, answer } = await refreshingStore(renewed, signedIn("us", Date.now()));
     try {
       const start = Date.now();
-      const waiting = store.freshCredential(id);
-      await expect.poll(() => refreshed.length).toBe(1);
-      expect((await waiting)?.connections).toMatchObject([
+      expect((await store.freshCredential(id))?.connections).toMatchObject([
         { instance: "eu", login: { accessToken: "eu-old" } },
-        { instance: "us", apiKey: keys.us },
+        { instance: "us", login: { accessToken: "us-renewed" } },
       ]);
       // The MCP service gives up after ten seconds.
       expect(Date.now() - start).toBeLessThan(8000);
       answer();
       await expect
-        .poll(async () => (await store.credential(id))?.connections[0])
-        .toMatchObject({ login: { refreshToken: "eu-refresh-next" } });
-      expect(refreshed).toEqual(["eu-refresh"]);
+        .poll(async () => (await store.credential(id))?.connections)
+        .toMatchObject([
+          { login: { refreshToken: "eu-refresh-next" } },
+          { login: { refreshToken: "us-refresh-next" } },
+        ]);
     } finally {
       answer();
       await new store.adapter("AuthorizationCode").revokeByGrantId(id);

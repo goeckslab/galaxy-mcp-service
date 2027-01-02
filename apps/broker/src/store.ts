@@ -333,42 +333,42 @@ export async function createStore(
     const row = await findRow(grant);
     if (!row) return undefined;
     const { connections } = readRow(row);
-    /** The new state of each sign-in, by the refresh token it used. */
-    const renewed = new Map<string, LoginTokens & { expired?: boolean }>();
     // No database connection is held here: a provider that does not answer would use up the pool.
     await Promise.all(
       connections.map(async (connection) => {
         if (!refresh || !needsRefresh(connection) || !("login" in connection)) return;
         const { instance, login } = connection;
+        let renewed: LoginTokens & { expired?: boolean };
         try {
-          renewed.set(login.refreshToken, await refresh(instance, login.refreshToken));
+          renewed = await refresh(instance, login.refreshToken);
         } catch (error) {
           // A temporary failure keeps the current token; the next request tries again.
-          if (error instanceof LoginExpired)
-            renewed.set(login.refreshToken, { ...login, expired: true });
+          if (!(error instanceof LoginExpired)) return;
+          renewed = { ...login, expired: true };
         }
+        // Saved at once, so that a slower provider does not hold up this site.
+        const save = () =>
+          transaction(async (db) => {
+            const latest = await lockRow(db, grant);
+            if (!latest) return;
+            const { value, connections: current } = readRow(latest);
+            // A site changed on the management page in the meantime stays as it was changed.
+            const next = current.map((other) =>
+              "login" in other && other.login.refreshToken === login.refreshToken
+                ? { ...other, login: renewed }
+                : other,
+            );
+            await writeConnections(db, grant, value, next);
+          });
+        // The provider no longer takes the old token: losing the new one would end the sign-in.
+        await save()
+          .catch(save)
+          .catch((error: unknown) => logFault("save of a renewed sign-in", error));
       }),
     );
-    if (!renewed.size) {
-      // Read again: the user may have changed or ended the connection while the provider was asked.
-      const latest = await findRow(grant);
-      return latest && readRow(latest).connections;
-    }
-    const save = () =>
-      transaction(async (db) => {
-        const latest = await lockRow(db, grant);
-        if (!latest) return undefined;
-        const { value, connections: current } = readRow(latest);
-        // A site changed on the management page in the meantime stays as it was changed.
-        const next = current.map((connection) => {
-          const login = "login" in connection && renewed.get(connection.login.refreshToken);
-          return login ? { ...connection, login } : connection;
-        });
-        await writeConnections(db, grant, value, next);
-        return next;
-      });
-    // The provider no longer takes the old tokens: losing the new ones would end the sign-ins.
-    return save().catch(save);
+    // Read again: the user may have changed or ended the connection while the providers were asked.
+    const latest = await findRow(grant);
+    return latest && readRow(latest).connections;
   }
   return {
     adapter: PostgresAdapter as AdapterConstructor,
@@ -406,7 +406,7 @@ export async function createStore(
       if (!credential?.connections.some(needsRefresh)) return credential;
       const connections = await Promise.race([
         refreshLogins(hash(`grant:${grantId}`)),
-        pause(REFRESH_WAIT_MS, "slow" as const, { ref: false }),
+        pause(REFRESH_WAIT_MS, "slow" as const),
       ]);
       // Read again: the user may have changed or ended the connection in the meantime.
       if (connections === "slow") return this.credential(grantId);
