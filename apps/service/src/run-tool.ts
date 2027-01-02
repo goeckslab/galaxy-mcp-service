@@ -377,20 +377,22 @@ const runToolOp: Operation<typeof runInput, ToolRun & { noted: number }> = {
   }),
 };
 
+/** galaxy-mcp describes `server` in its listing, as it does for its own tools. */
+const wireInput = z.strictObject({ ...runInput, server: z.string().optional() });
+
 /** Registers run_tool on galaxy-mcp's server, which was built without its own. */
 export function registerRunTool(
   server: McpServer,
-  serverParameter: { server: z.ZodType },
   galaxyFor: (
     name: string | undefined,
   ) => { name: string; ctx: GalaxyContext } | { refusal: string },
 ): void {
-  const { name, summary, input } = runToolOp;
+  const { name, summary } = runToolOp;
   server.registerTool(
     name,
     {
       description: summary,
-      inputSchema: z.object({ ...input, ...serverParameter }).strict(),
+      inputSchema: wireInput,
       annotations: { readOnlyHint: false, destructiveHint: false },
       _meta: { ui: { visibility: ["model"] } },
     },

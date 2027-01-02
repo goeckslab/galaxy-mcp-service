@@ -99,29 +99,18 @@ export async function connectServer(
   });
 
   const names = Object.keys(contexts);
-  registerRunTool(
-    server,
-    {
-      server: z
-        .string()
-        .optional()
-        .describe(
-          `Which Galaxy to use. Connected: ${names.join(", ") || "none"}. Required when more than one is connected.`,
-        ),
-    },
-    (given) => {
-      const name = given ?? (names.length === 1 && !expired.length ? names[0] : undefined);
-      const ctx = name !== undefined && Object.hasOwn(contexts, name) ? contexts[name] : undefined;
-      if (name !== undefined && ctx) return { name, ctx };
-      const lost =
-        name !== undefined && Object.hasOwn(notConnected, name) ? notConnected[name] : undefined;
-      return {
-        refusal: lost
-          ? `Not connected to Galaxy. ${lost.hint}`
-          : `${name === undefined ? "Pass server to choose a Galaxy" : `Unknown server "${name}"`}. Connected: ${names.join(", ") || "none"}. Nothing was sent to Galaxy.`,
-      };
-    },
-  );
+  registerRunTool(server, (given) => {
+    const name = given ?? (names.length === 1 && !expired.length ? names[0] : undefined);
+    const ctx = name !== undefined && Object.hasOwn(contexts, name) ? contexts[name] : undefined;
+    if (name !== undefined && ctx) return { name, ctx };
+    const lost =
+      name !== undefined && Object.hasOwn(notConnected, name) ? notConnected[name] : undefined;
+    return {
+      refusal: lost
+        ? `Not connected to Galaxy. ${lost.hint}`
+        : `${name === undefined ? "Pass server to choose a Galaxy" : `Unknown server "${name}"`}. Connected: ${names.join(", ") || "none"}. Nothing was sent to Galaxy.`,
+    };
+  });
   if (managed) registerManagementLink(server, authInfo.token, options.createManagementLink!);
 
   followMessages(transport, {
@@ -131,6 +120,13 @@ export async function connectServer(
   await server.connect(transport);
   return server;
 }
+
+const noInput = z.strictObject({});
+const managementLink = z.object({
+  url: z.string().url(),
+  expires_in: z.number().int().positive(),
+  message: z.string(),
+});
 
 function registerManagementLink(
   server: McpServer,
@@ -142,12 +138,8 @@ function registerManagementLink(
     {
       description:
         "Create a one-time link, valid for five minutes, where the user can add a Galaxy site, switch a site to another account or API key, sign in again, remove a site, or disconnect this plugin identity. Use only when the user asks for one of these. Creating the link changes no Galaxy access by itself.",
-      inputSchema: z.object({}).strict(),
-      outputSchema: z.object({
-        url: z.string().url(),
-        expires_in: z.number().int().positive(),
-        message: z.string(),
-      }),
+      inputSchema: noInput,
+      outputSchema: managementLink,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false },
     },
     async (_input, { signal }) => {
