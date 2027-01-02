@@ -106,7 +106,7 @@ Secrets:
 1. If `BROKER_LOOKUP_KEY` is not set, set it to the current `BROKER_ENCRYPTION_KEY`. If it is set, from an earlier rotation, leave it.
 2. Add the current key to `BROKER_PREVIOUS_ENCRYPTION_KEYS`, set `BROKER_ENCRYPTION_KEY` to a new key (`openssl rand -base64 32`), and recreate the broker. On the server this is a [configuration change](operations.md#change-the-configuration); a plain restart does not read the settings again.
 3. Check that a connection made before the change still works, and back up the new key and the lookup key.
-4. After 30 days, remove the old key from `BROKER_PREVIOUS_ENCRYPTION_KEYS` and recreate the broker. Put the date in a calendar: nothing reminds you.
+4. After 30 days, remove the old key from `BROKER_PREVIOUS_ENCRYPTION_KEYS` and recreate the broker. Set a reminder.
 
 Changing `BROKER_LOOKUP_KEY` ends every connection. If the current key may have leaked, replace all three keys at once instead.
 

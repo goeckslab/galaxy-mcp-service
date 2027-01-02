@@ -9,15 +9,15 @@ First setup of the hosted stack. Releases and day-to-day work: [operations runbo
 ### Before starting
 
 - Attach a stable address and point an owned hostname at it.
-- Open only TCP 80 and 443 publicly. Limit SSH to your addresses and **Allow Lightsail browser SSH**. Never open 5432, 8080 or Caddy's admin port.
+- Open only TCP 80 and 443 publicly. Limit SSH to your addresses and the console's browser SSH. Never open 5432, 8080 or Caddy's admin port.
 - Caddy gets certificates from Let's Encrypt: approve its [subscriber agreement](https://letsencrypt.org/repository/) first.
 - Publish AAAA records only after IPv6 routing and firewall rules are verified.
 
 ### Settings
 
-On the server, copy `deploy/` of the release into a directory of its own, the live directory, and create `data/lightsail.env` in it, owner-only, without printing values. Single-quote JSON values.
+On the server, clone this repository at the release into the directory that stays, the live directory, and create `data/lightsail.env` in it, owner-only, without printing values. Single-quote JSON values.
 
-New keys for a new service: `node deploy/test-settings.mjs staging HOST` writes the file with every key below. Then replace its test client and sites. To move an existing service, take its settings and database along instead: with new keys every user has to connect again.
+New keys for a new service: `node deploy/test-settings.mjs staging HOST` (needs Node.js) writes `lightsail.env` with every key below into the current directory. Move it to `data/` and replace its image, test client and sites. To move an existing service, take its settings and database along instead: with new keys every user has to connect again.
 
 | Setting | Value |
 | --- | --- |
@@ -41,7 +41,7 @@ docker compose --env-file data/lightsail.env -f deploy/lightsail.compose.json ru
 docker compose --env-file data/lightsail.env -f deploy/lightsail.compose.json up -d --wait --wait-timeout 180
 ```
 
-On an empty database one broker can fail its first start; run `up` again. If it keeps failing, its log names the setting. MCP can retry while Caddy gets its certificate.
+On an empty database one broker can fail its first start; run `up` again. If it keeps failing, its log names a missing setting; for `SyntaxError`, run the [JSON check](operations.md#change-the-configuration). MCP can retry while Caddy gets its certificate.
 
 - Never run `compose config` without `--quiet`, dump container environments, or capture secret files in logs or screenshots.
 - Never run `down --volumes` on production. Volumes are not backups.

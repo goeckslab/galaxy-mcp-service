@@ -92,7 +92,7 @@ sudo galaxy-mcp-deploy rollback release-YYYYMMDD-NAME
 ```
 
 - It restores the images `broker` and `mcp` ran before that release and `GALAXY_MCP_IMAGE`; other settings stay.
-- It undoes only the last successful release, once. To go back further, [release](#3-release) the older tag again: its image stays in the registry. `/var/lib/galaxy-mcp-deploy/deploy.log` shows what was released when. Afterwards do not run the rollback that `status` offers: it brings back the version you left.
+- It undoes only the last successful release, once. To go back further, [release](#3-release) the older tag again: its image stays in the registry. If that refuses because the service is unhealthy, roll back first. `/var/lib/galaxy-mcp-deploy/deploy.log` shows what was released when. Afterwards do not run the rollback that `status` offers: it brings back the version you left.
 - The fault is still on `main`: fix it there before the next release.
 - It refuses when those images are gone or `GALAXY_MCP_IMAGE` was changed by hand. If it stops, fix the cause and run it again.
 - After the [legacy removal](#remove-the-legacy-hostnames-from-the-server), never roll back to a release from before it.
@@ -164,11 +164,13 @@ For Compose, Caddyfile or settings changes, done by hand before the release that
    ```sh
    $C config --quiet && $C run --rm --no-deps -T proxy caddy validate --config /etc/caddy/Caddyfile < /dev/null
    python3 - <<'PY'
-   import json, shlex
+   import json
    for line in open("data/lightsail.env"):
        name, _, value = line.partition("=")
        if name.endswith("_JSON"):
-           try: json.loads("".join(shlex.split(value)) or "{}")
+           value = value.strip()
+           if value[:1] in ("'", '"'): value = value[1:-1]
+           try: json.loads(value or "{}")
            except ValueError as error: print(name, "is not valid JSON:", error)
    PY
    ```
@@ -190,6 +192,8 @@ To undo: unpack the copy and recreate the same containers, broker and mcp on `$B
 ## Security updates
 
 **Dependencies.** The [audit workflow](../.github/workflows/audit.yml) checks `main`, not what runs. To see what production has, check out its release tag and run `pnpm audit --prod`. Merge the update (Dependabot usually proposes it), then release as above.
+
+**Caddy and PostgreSQL.** The Compose file pins their images, and a release does not replace running ones. Merge the new digest, make the [configuration change](#change-the-configuration), pull the image and run `$C up -d --no-deps --wait proxy` (or `postgres`): a few seconds down. A new major version of PostgreSQL needs its migration procedure.
 
 **Ubuntu.** The service is down for a few minutes, so choose a quiet hour and say so in Slack.
 
@@ -257,7 +261,7 @@ Lightsail snapshots hold the whole server: database, keys, settings, certificate
 2. Stop the old instance and do not start it again. Two servers with the same connections would end each other's Galaxy sign-ins.
 3. From the copy's menu, choose **Create new instance**: same Region, same or larger plan.
 4. On the new instance's **Networking** tab:
-   - Firewall: a snapshot does not carry its rules. Allow TCP 80 and 443 for everyone, on IPv4 and IPv6. Limit SSH to your addresses and **Allow Lightsail browser SSH**.
+   - Firewall: a snapshot does not carry its rules. Allow TCP 80 and 443 for everyone, on IPv4 and IPv6. Limit SSH to your addresses and the console's browser SSH.
    - Move the static IP over: detach it from the old instance and attach it here. The DNS A record stays as it is; an AAAA record, if there is one, needs the new IPv6 address.
 5. Wait for the containers, which start by themselves, then [Verify](#4-verify). `sudo galaxy-mcp-deploy status` shows the release the snapshot had: if a newer one ran before the loss, redo the [configuration changes](#change-the-configuration) made since, then [release](#3-release) again.
 6. Turn on automatic snapshots for the new instance.

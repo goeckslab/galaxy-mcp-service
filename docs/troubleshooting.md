@@ -4,7 +4,7 @@ What to do about an alert or a user's report. Each section says who can fix it w
 
 - Commands run in the server's terminal ([access](operations.md#1-get-access)), in the live directory with `$C` set as in [The server](operations.md#the-server).
 - A fix that changes settings or recreates containers: take the lock and a copy first, as in [Change the configuration](operations.md#change-the-configuration).
-- Slack posts "recovered" by itself within about 15 minutes of the fix.
+- Slack posts "recovered" by itself, usually within 30 minutes, once you have left the shell that holds the lock.
 
 ## Look first
 
@@ -13,7 +13,7 @@ sudo galaxy-mcp-deploy status             # which version, and whether a deploy 
 $C ps -a                                  # a service that is missing, restarting or unhealthy
 df -h / /var/lib/docker; free -m
 $C logs --since 1h --tail 50 broker       # or mcp, postgres, proxy
-sudo ls -lt data /root | head             # recent settings changes and copies
+sudo sh -c 'ls -lt data | head; ls -lt /root | head'   # recent settings changes and copies
 ```
 
 `/readyz` answering 200 says only that `mcp` runs. It also does so while the broker or the database is down.
@@ -25,6 +25,9 @@ sudo ls -lt data /root | head             # recent settings changes and copies
 | `broker` or `mcp` keeps restarting | [Broken settings](#broken-settings) |
 | `disk … free` in the alert, `No space left on device` in a log | [Disk full](#disk-full) |
 | `postgres` keeps restarting | Check the disk first, then [Damaged database](#damaged-database) |
+| `memory … available` | `docker stats --no-stream` shows who uses it; `$C restart` that service |
+| `crashed and was restarted` | The log of that service from before the restart; if it repeats, [roll back](operations.md#5-roll-back) the last release |
+| `no public health check`, or the user check | [Health alerts](operations.md#health-alerts) |
 | Browsers or clients refuse the certificate, or it expires within two weeks | [Certificate not renewed](#certificate-not-renewed) |
 | One user cannot connect, while the service is up | [A user cannot connect](#a-user-cannot-connect) |
 
@@ -32,10 +35,10 @@ sudo ls -lt data /root | head             # recent settings changes and copies
 
 `Broker startup failed: SyntaxError` or a stack trace in the log right after someone edited the settings. A reboot does not help.
 
-1. See which settings changed, by name only, against the newest copy in `/root` (or `data/lightsail.env.pre-release-*`):
+1. See which settings changed, by name only, against the newest copy from before the edit, in `/root` or `data/lightsail.env.pre-release-*`:
 
    ```sh
-   sudo bash -c 'diff <(tar -xOf /root/config-DATE.tar.gz data/lightsail.env) data/lightsail.env' | cut -d= -f1
+   sudo bash -c 'diff <(tar -xOf /root/config-DATE.tar.gz data/lightsail.env) data/lightsail.env' | grep -oE '^[<>] [A-Z][A-Z0-9_]*='
    ```
 
 2. Correct the setting, or put the copy's line back. Run the [JSON check](operations.md#change-the-configuration).
@@ -46,19 +49,19 @@ sudo ls -lt data /root | head             # recent settings changes and copies
 The database stops accepting writes, so users are disconnected although `/readyz` may pass.
 
 1. Find what takes the space: `sudo docker system df -v | head -40`, `sudo docker ps -a --size`, `sudo du -xh -d2 /var /home /root | sort -h | tail`.
-2. Delete only what you recognize: a stopped container that is not part of `galaxy-mcp` (`docker rm NAME`), images named by hand for a test (`docker image rm NAME`), build leftovers (`docker builder prune`), old system logs (`sudo journalctl --vacuum-size=200M`).
+2. Delete only what you recognize: a stopped container that is not part of `galaxy-mcp` (`sudo docker rm NAME`), images named by hand for a test (`sudo docker image rm NAME`), build leftovers (`sudo docker builder prune`), old system logs (`sudo journalctl --vacuum-size=200M`).
 3. `$C restart postgres broker` if their logs still show errors, then [Verify](operations.md#4-verify).
 
-- Never run `docker system prune`, `docker volume prune` or `docker image prune -a`: they can delete a stopped service container, the database's volume or the image a rollback needs.
+- Never run `docker system prune`, `docker volume prune` or `docker image prune -a`: depending on their options they delete a stopped service container, its volume (the database) or the image a rollback needs.
 - Releases delete only old release images. Anything else you build or start on the server stays until you delete it: do it on a staging server.
 
 ## Damaged database
 
 `postgres` does not start, the disk has space, and its log says `PANIC` or `invalid`. Do not delete the volume or repair it in place. Restoring a snapshot is the last choice: everyone who used the service since then has to connect again.
 
-Needs free space for two more copies of the database. In a root shell:
+Needs free space for two more copies of the database. In the root shell that holds the lock:
 
-1. Stop and keep the damaged files:
+1. Stop, and keep the damaged files:
 
    ```sh
    umask 077; $C stop mcp broker postgres
@@ -66,30 +69,45 @@ Needs free space for two more copies of the database. In a root shell:
    docker run --rm -v $V:/d:ro $I tar -C /d -cf - . > /root/postgres-damaged.tar
    ```
 
-2. Repair a copy and dump it:
+2. Start a copy:
 
    ```sh
    docker run --rm -i -v pg-repair:/d $I tar -C /d -xf - < /root/postgres-damaged.tar
-   docker run --rm -u postgres -v pg-repair:/d $I pg_resetwal -f /d
    docker run -d --name pg-repair --network none -v pg-repair:/var/lib/postgresql/data $I; sleep 10
+   docker logs --tail 5 pg-repair
+   ```
+
+   Only if the copy does not become `ready to accept connections` either, reset its write-ahead log and start it again. This can lose the last changes, or more:
+
+   ```sh
+   docker stop pg-repair; docker run --rm -v pg-repair:/d $I rm -f /d/postmaster.pid
+   docker run --rm -u postgres -v pg-repair:/d $I pg_resetwal -f /d && docker start pg-repair; sleep 10
+   ```
+
+3. Check what the copy holds, and dump it:
+
+   ```sh
+   for T in galaxy_broker_credentials galaxy_broker_models; do docker exec pg-repair psql -U galaxy_broker -d galaxy_broker -tAc "SELECT '$T', count(*) FROM $T"; done
    docker exec pg-repair pg_dump -U galaxy_broker -d galaxy_broker > /root/postgres-dump.sql && tail -n 5 /root/postgres-dump.sql
    ```
 
-   The dump must succeed and end with `PostgreSQL database dump complete`. If not, change nothing more and [restore a snapshot](operations.md#restore-a-lost-server).
+   Go on only if both tables hold rows and the dump ends with `PostgreSQL database dump complete`. If not, change nothing more and [restore a snapshot](operations.md#restore-a-lost-server).
 
-3. Load it into a new, empty database:
+4. Load the dump into a new, empty database:
 
    ```sh
-   $C rm -f postgres && docker volume rm $V && $C up -d --wait --no-deps postgres
-   $C exec -T postgres psql -q -v ON_ERROR_STOP=1 -1 -U galaxy_broker -d galaxy_broker < /root/postgres-dump.sql
+   $C rm -f postgres && docker volume rm $V && $C up -d --wait --no-deps postgres && \
+   $C exec -T postgres psql -q -v ON_ERROR_STOP=1 -1 -U galaxy_broker -d galaxy_broker < /root/postgres-dump.sql && \
    $C start broker mcp
    ```
 
-4. [Verify](operations.md#4-verify), with a connection made before the damage if you have one. Then `docker rm -f pg-repair && docker volume rm pg-repair`, and after a few days delete the two files in `/root`: they hold users' encrypted credentials.
+   If loading fails, do not start the broker: it would create empty tables.
+
+5. [Verify](operations.md#4-verify), with a connection made before the damage if you have one. Then `docker rm -f pg-repair && docker volume rm pg-repair`, and after a few days delete the two files in `/root`: they hold users' encrypted credentials.
 
 ## Certificate not renewed
 
-Caddy renews the certificate when a third of its lifetime is left. No alert watches this; the service goes down for everyone when it ends.
+Caddy renews the certificate by itself, weeks before it ends. No alert watches this; the service goes down for everyone when it ends.
 
 ```sh
 echo | openssl s_client -connect mcp.galaxyproject.org:443 -servername mcp.galaxyproject.org 2>/dev/null | openssl x509 -noout -enddate
