@@ -201,7 +201,7 @@ sudo systemctl daemon-reload && sudo userdel -r actions-runner
 All post to Slack when the state changes.
 
 - [Public health workflow](../.github/workflows/public-health.yml), every 15 minutes: `/readyz`, `/mcp`, `/.well-known/oauth-authorization-server`. Secrets `SLACK_WEBHOOK_URL` and `SLACK_MENTION_USER_ID` in the environment `alerts` (limited to `main`); variable `PUBLIC_HOST` optional.
-- Server monitor, a systemd timer every 15 minutes: red for a missing, stopped or unhealthy container or no Docker; amber for low disk or memory, a long or unfinished deploy, a user check that did not finish, or no successful public health run for an hour.
+- Server monitor, a systemd timer every 15 minutes: red for a missing, stopped or unhealthy container or no Docker; amber for a service that crashed and was restarted, low disk or memory, a long or unfinished deploy, a user check that did not finish, or no successful public health run for an hour.
 - [User check](../deploy/server/user-check.py), a systemd timer once a day: through `/mcp`, as a user, for each connection it holds: create or reuse a history, upload a local file, run `cat1` on it. Red when a step fails twice in a row, which can also be Galaxy itself; amber three days before a connection ends and once it has ended. It does not try signing in.
 
 GitHub turns off scheduled workflows after 60 days without repository activity (the monitor turns amber). Turn it back on under **Actions → Public health**.
