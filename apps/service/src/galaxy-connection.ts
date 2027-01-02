@@ -56,20 +56,22 @@ export function authenticatedGalaxies(authInfo: AuthInfo): GalaxyConnection[] {
  * The connection's fetch with this request's cancellation, a deadline per exchange, and no redirects.
  * A sign-in's access token goes to Galaxy as a bearer token where the API key header would have.
  *
- * A 429 is a server's refusal to take the request, so even a submission can be sent again. A
- * request refused for 20 seconds is given up, well before an AI client gives up the tool call.
+ * A 429 is a server's refusal to take the request, so even a submission can be sent again. All
+ * requests of one tool call together wait 20 seconds at most, so that it answers before the AI
+ * client gives it up: a run that Galaxy has accepted must be reported, or it is submitted again.
  */
 function requestFetch(
   connection: { fetchImpl?: typeof fetch; tokenType?: "bearer" | undefined },
   signal: AbortSignal,
 ): typeof fetch {
   const fetchImpl = connection.fetchImpl ?? fetch;
+  let waitLeft = 20_000;
   return async (input, init) => {
     const requestSignal = AbortSignal.any([
       signal,
       ...(input instanceof Request ? [input.signal] : []),
       ...(init?.signal ? [init.signal] : []),
-      // Each HTTP exchange has a deadline; a job may still be polled for longer.
+      // Each HTTP exchange, with its waits, has a deadline; a job may still be polled for longer.
       AbortSignal.timeout(60_000),
     ]);
     requestSignal.throwIfAborted();
@@ -82,13 +84,13 @@ function requestFetch(
           redirect: "error",
           signal: requestSignal,
         });
-      const giveUpAt = Date.now() + 20_000;
       let reply = await ask();
       for (let wait = 1000; reply.status === 429; wait *= 2) {
         const asked = Number(reply.headers.get("retry-after")) * 1000;
         // Spread out, so that the calls refused together do not come back together.
         const pause = (asked || wait) * (1 + Math.random() / 2);
-        if (Date.now() + pause > giveUpAt) break;
+        if (pause > waitLeft) break;
+        waitLeft -= pause;
         await reply.body?.cancel();
         await sleep(pause, undefined, { signal: requestSignal });
         reply = await ask();
