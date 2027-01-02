@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import type { Socket } from "node:net";
 
 import { createBroker, type BrokerConfig } from "./broker.js";
 import { BrokerError, describeFault } from "./faults.js";
@@ -66,6 +67,24 @@ try {
   const server = createServer((req, res) => void broker.callback(req, res));
   server.requestTimeout = 15000;
   server.headersTimeout = 10000;
+  // Longer than the two minutes the proxy (Caddy) keeps an idle connection: with Node's default of
+  // five seconds, a request sent just as the broker closes its connection gets a 502.
+  server.keepAliveTimeout = 150_000;
+  // The proxy also opens connections it then has no call for. Node does not count them as idle, so the
+  // server would wait for them when it stops.
+  const unused = new Set<Socket>();
+  server.on("connection", (socket) => {
+    unused.add(socket);
+    socket.once("close", () => unused.delete(socket));
+  });
+  // Once stopping, end each connection with its answer: the proxy would reuse it for the next
+  // request and keep the server open.
+  server.prependListener("request", (req, res) => {
+    unused.delete(req.socket);
+    res.on("finish", () => {
+      if (!server.listening) req.socket.destroySoon();
+    });
+  });
   server.listen(Number(process.env.PORT || 8081), process.env.HOST || "127.0.0.1", () => {
     console.log("Galaxy credential broker is listening.");
   });
@@ -75,6 +94,7 @@ try {
         void broker.close().then(() => process.exit(0));
       });
       server.closeIdleConnections();
+      for (const socket of unused) socket.destroy();
     });
   }
 } catch (error) {
