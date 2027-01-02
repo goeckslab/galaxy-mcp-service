@@ -12,33 +12,34 @@ export interface GalaxyConnection {
   fetchImpl?: typeof fetch;
 }
 
+const signInNeededSchema = z
+  .array(z.object({ instance: z.string(), url: z.string().url() }))
+  .max(10);
+
+const galaxiesSchema = z.array(
+  z.object({
+    instance: z.string().min(1).optional(),
+    baseUrl: z.string().url(),
+    apiKey: z.string().min(1),
+    tokenType: z.literal("bearer").optional(),
+    fetchImpl: z.custom<typeof fetch>((value) => typeof value === "function").optional(),
+  }),
+);
+
 /** The name a tool call gives as `server`. */
 export const connectionName = (connection: GalaxyConnection) =>
   connection.instance ?? new URL(connection.baseUrl).host;
 
 /** Sites of the authenticated connection whose sign-in has ended. */
 export function signInNeeded(authInfo: AuthInfo): { instance: string; url: string }[] {
-  const needed = z
-    .array(z.object({ instance: z.string(), url: z.string().url() }))
-    .max(10)
-    .safeParse(authInfo.extra?.signInNeeded ?? []);
+  const needed = signInNeededSchema.safeParse(authInfo.extra?.signInNeeded ?? []);
   return needed.success ? needed.data : [];
 }
 
 export function authenticatedGalaxies(authInfo: AuthInfo): GalaxyConnection[] {
   const values = authInfo.extra?.galaxies;
   if (!Array.isArray(values) || !values.length || values.length > 10) return [];
-  const parsed = z
-    .array(
-      z.object({
-        instance: z.string().min(1).optional(),
-        baseUrl: z.string().url(),
-        apiKey: z.string().min(1),
-        tokenType: z.literal("bearer").optional(),
-        fetchImpl: z.custom<typeof fetch>((value) => typeof value === "function").optional(),
-      }),
-    )
-    .safeParse(values);
+  const parsed = galaxiesSchema.safeParse(values);
   if (!parsed.success) return [];
   const connections = parsed.data.map((value) => ({
     baseUrl: value.baseUrl,

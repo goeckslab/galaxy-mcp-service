@@ -79,6 +79,8 @@ const activeTokenSchema = z
   })
   .passthrough();
 
+const tokenStateSchema = z.object({ active: z.boolean() }).passthrough();
+
 const managementLinkSchema = z
   .object({ url: z.string().url(), expires_in: z.number().int().min(1).max(300) })
   .strict();
@@ -202,9 +204,7 @@ export async function loadUniversalAuth(config: UniversalAuthConfig): Promise<Un
       } catch {
         throw new ServerError("Token introspection returned invalid JSON.");
       }
-      if (
-        z.object({ active: z.boolean() }).passthrough().safeParse(payload).data?.active !== true
-      ) {
+      if (tokenStateSchema.safeParse(payload).data?.active !== true) {
         throw new InvalidTokenError("The access token is inactive.");
       }
       const parsed = activeTokenSchema.safeParse(payload);
