@@ -28,7 +28,7 @@ sudo sh -c 'ls -lt data | head; ls -lt /root | head'   # recent settings changes
 | `memory … available` | `docker stats --no-stream` shows who uses it; `$C restart` that service |
 | `crashed and was restarted` | The log of that service from before the restart; if it repeats, [roll back](operations.md#5-roll-back) the last release |
 | `no public health check`, or the user check | [Health alerts](operations.md#health-alerts) |
-| Browsers or clients refuse the certificate, or it expires within two weeks | [Certificate not renewed](#certificate-not-renewed) |
+| `certificate not renewed`, or browsers and clients refuse the certificate | [Certificate not renewed](#certificate-not-renewed) |
 | One user cannot connect, while the service is up | [A user cannot connect](#a-user-cannot-connect) |
 
 ## Broken settings
@@ -107,7 +107,7 @@ Needs free space for about four more copies of the database. In the root shell t
 
 ## Certificate not renewed
 
-Caddy renews the certificate by itself, weeks before it ends. No alert watches this; the service goes down for everyone when it ends.
+Caddy renews the certificate by itself, weeks before it ends. Slack warns 10 days before; the service goes down for everyone when it ends.
 
 ```sh
 echo | openssl s_client -connect mcp.galaxyproject.org:443 -servername mcp.galaxyproject.org 2>/dev/null | openssl x509 -noout -enddate
