@@ -2,6 +2,7 @@ import { errors } from "oidc-provider";
 
 import { BrokerError, ConnectionProblem } from "./faults.js";
 import type { createGalaxyLogins } from "./galaxy-login.js";
+import { ask } from "./web.js";
 
 /** Galaxy refused a sign-in it has not linked to an account yet. */
 export class NotLinked extends Error {}
@@ -129,10 +130,8 @@ export function createSites(
 
   /** Galaxy's own account id for a key or a sign-in's access token. */
   const user = async (baseUrl: string, headers: Record<string, string>, instance?: string) => {
-    const response = await fetch(`${baseUrl}/api/users/current`, {
+    const response = await ask(`${baseUrl}/api/users/current`, {
       headers: { ...headers, accept: "application/json" },
-      redirect: "error",
-      signal: AbortSignal.timeout(10000),
     });
     if (response.status >= 500) {
       await response.body?.cancel();

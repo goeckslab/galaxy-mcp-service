@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { BrokerError } from "./faults.js";
-import { basicAuthorization, secureUrl } from "./web.js";
+import { ask, basicAuthorization, secureUrl } from "./web.js";
 
 /**
  * A Galaxy site whose users can sign in through an OpenID provider (such as auth.usegalaxy.org)
@@ -90,11 +90,11 @@ export function createGalaxyLogins(
     let pending = discovered.get(instance);
     if (!pending) {
       pending = (async () => {
-        const response = await fetchImpl(`${site.issuer}/.well-known/openid-configuration`, {
-          headers: { accept: "application/json" },
-          redirect: "error",
-          signal: AbortSignal.timeout(10000),
-        });
+        const response = await ask(
+          `${site.issuer}/.well-known/openid-configuration`,
+          { headers: { accept: "application/json" } },
+          fetchImpl,
+        );
         if (!response.ok) throw new BrokerError("Galaxy sign-in provider is unavailable.");
         const metadata = discoverySchema.parse(await response.json());
         if (
@@ -118,17 +118,19 @@ export function createGalaxyLogins(
   async function token(instance: string, form: Record<string, string>): Promise<LoginTokens> {
     const site = sites.get(instance)!;
     const metadata = await discover(instance);
-    const response = await fetchImpl(metadata.token_endpoint, {
-      method: "POST",
-      redirect: "error",
-      signal: AbortSignal.timeout(10000),
-      headers: {
-        accept: "application/json",
-        "content-type": "application/x-www-form-urlencoded",
-        authorization: basicAuthorization(site.client_id, site.client_secret),
+    const response = await ask(
+      metadata.token_endpoint,
+      {
+        method: "POST",
+        headers: {
+          accept: "application/json",
+          "content-type": "application/x-www-form-urlencoded",
+          authorization: basicAuthorization(site.client_id, site.client_secret),
+        },
+        body: new URLSearchParams(form),
       },
-      body: new URLSearchParams(form),
-    });
+      fetchImpl,
+    );
     const body = (await response.json().catch(() => undefined)) as { error?: unknown } | undefined;
     if (!response.ok) {
       if (response.status === 400 && body?.error === "invalid_grant")
