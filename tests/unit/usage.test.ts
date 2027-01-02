@@ -32,9 +32,9 @@ function setup(start: string) {
 }
 
 describe("usage counts", () => {
-  it("leaves out the scheduled user check", () => {
-    const { usage, everything } = setup("2026-12-09T10:00:00Z");
-    const before = everything();
+  it("leaves out the scheduled user check, and keeps only when it last called", () => {
+    const { usage, read, dir } = setup("2026-12-09T10:00:00Z");
+    const before = readdirSync(dir, { recursive: true });
     usage.record({
       subject: "check-account",
       client: "galaxy-user-check",
@@ -42,7 +42,8 @@ describe("usage counts", () => {
       tool: "run_tool",
       ok: true,
     });
-    expect(everything()).toEqual(before);
+    expect(read("user-check")).toBe("2026-12-09T10:00:00.000Z\n");
+    expect(readdirSync(dir, { recursive: true }).sort()).toEqual([...before, "user-check"].sort());
   });
 
   it("count calls without an account, and people only as numbers once a day or month is over", () => {

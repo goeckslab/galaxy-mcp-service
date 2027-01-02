@@ -1,4 +1,4 @@
-"""Runs deploy/server/monitor.sh with fake docker, systemctl and curl commands."""
+"""Runs deploy/server/monitor.sh with fake docker and curl commands."""
 
 import os
 import shutil
@@ -20,7 +20,6 @@ COMMANDS = {
     esac""",
     # Every time limit is one second here.
     "timeout": f'shift; exec {shutil.which("timeout")} 1 "$@"',
-    "systemctl": "exit 1",
     "curl": "exit 1",
 }
 
@@ -73,6 +72,7 @@ class MonitorTest(unittest.TestCase):
                 "MIN_DISK_FREE_PCT": "0",
                 "MIN_MEMORY_AVAILABLE_MIB": "0",
                 "MAX_PUBLIC_CHECK_MINUTES": "60",
+                "MAX_USER_CHECK_HOURS": "0",
                 "MAX_DEPLOY_MINUTES": "30",
                 "RETRY_SECONDS": "0",
             },

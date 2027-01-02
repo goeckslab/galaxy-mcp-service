@@ -3,8 +3,8 @@
 # timer galaxy-mcp-monitor.timer; settings come from /etc/galaxy-mcp/monitor.env and slack.env.
 #   red    a Compose service is missing, stopped or unhealthy, or Docker does not answer
 #   amber  a service that crashed and was restarted, low disk or memory, a deploy running too long
-#          or left unfinished, a user check that did not finish, or no successful run of the public
-#          health workflow for too long
+#          or left unfinished, or no successful run of the public health workflow, or no call from
+#          the user check, for too long
 #   ok     none of these
 # The level last delivered to Slack is in $STATE_DIRECTORY/delivered. It changes only after Slack
 # accepted the post, so a failed post is retried on the next run.
@@ -66,8 +66,12 @@ check() {
     age=$(( ($(date +%s) - $(date -d "$last" +%s)) / 60 ))
     [ "$age" -le "$MAX_PUBLIC_CHECK_MINUTES" ] || amber="$amber no public health check for $age min;"
   fi
-  # It reports what it finds itself; this is for when it crashed or could not post.
-  if systemctl is-failed --quiet galaxy-mcp-user-check.service; then amber="$amber the user check did not finish (journalctl -u galaxy-mcp-user-check);"; fi
+  # The user check runs elsewhere too, and reports what it finds. The service keeps the time of its
+  # last call. Before the first one there is nothing to miss.
+  if [ "$MAX_USER_CHECK_HOURS" != 0 ] && last=$(stat -c %Y "$USER_CHECK_FILE" 2> /dev/null); then
+    age=$(( ($(date +%s) - last) / 3600 ))
+    [ "$age" -lt "$MAX_USER_CHECK_HOURS" ] || amber="$amber no call from the user check for $age h (is its machine up, and can it connect and post to Slack?);"
+  fi
   if [ -n "$deploy_age" ]; then amber="$amber a deploy has run for $deploy_age min;"
   elif [ -n "$unfinished" ]; then amber="$amber $unfinished;"; fi
 

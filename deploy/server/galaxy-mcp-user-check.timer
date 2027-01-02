@@ -4,6 +4,8 @@ Description=Run the Galaxy MCP user check once a day
 [Timer]
 OnCalendar=*-*-* 13:00:00 UTC
 RandomizedDelaySec=30min
+# After downtime, the missed check runs at the next start.
+Persistent=true
 
 [Install]
 WantedBy=timers.target

@@ -85,6 +85,7 @@ sudo galaxy-mcp-deploy rollback release-YYYYMMDD-NAME
 - It undoes only the last successful release, once.
 - It refuses when those images are gone or `GALAXY_MCP_IMAGE` was changed by hand. If it stops, fix the cause and run it again.
 - After the [legacy removal](#remove-the-legacy-hostnames-from-the-server), never roll back to a release from before it.
+- A release from before the [user check](#set-up-the-user-check) does not know it: the check then fails daily and the monitor turns amber after 26 hours. Until the next release, stop the check on its machine (`sudo systemctl disable --now galaxy-mcp-user-check.timer`) and here run `sudo rm /var/lib/docker/volumes/galaxy-mcp_usage-data/_data/user-check`. Afterwards start it with `enable --now`.
 
 ### Roll back by hand
 
@@ -170,9 +171,9 @@ To undo: unpack the copy and recreate the same containers, broker and mcp on `$B
 
 ## Set up the server
 
-[`deploy/server/setup.yml`](../deploy/server/setup.yml) installs the deploy command and its configuration, the [monitor and the user check](#health-alerts). It touches no container or setting. Run it again after a release that changes `deploy/galaxy-mcp-deploy` or `deploy/server/`.
+[`deploy/server/setup.yml`](../deploy/server/setup.yml) installs the deploy command, its configuration and the [monitor](#health-alerts). It touches no container or setting. Run it again after a release that changes `deploy/galaxy-mcp-deploy` or `deploy/server/`.
 
-Set `T` and `R` as above, paste as one block, and at the `cat` step paste the variables (`live_dir`, `public_host`, `server_name`), then Ctrl-D:
+Set `T` and `R` as above, paste as one block, and at the `cat` step paste the variables (`live_dir`, `public_host`, `server_name`; on a test server also `max_user_check_hours: 0`), then Ctrl-D:
 
 ```sh
 T=release-YYYYMMDD-NAME; R=COMMIT; D=$(mktemp -d) && git init -q "$D/src" && \
@@ -187,6 +188,7 @@ sudo /opt/ansible/bin/ansible-playbook -c local -i localhost, -e @"$D/vars.yml" 
 Then:
 
 1. Put the Slack webhook in `/etc/galaxy-mcp/slack.env` (`sudo nano`) and test: `sudo bash -c 'set -a; . /etc/galaxy-mcp/monitor.env; . /etc/galaxy-mcp/slack.env; /usr/local/lib/galaxy-mcp-monitor/monitor.sh --test'`.
+
 A server set up while releases went through a GitHub Actions runner still has it. Remove it once:
 
 ```sh
@@ -201,19 +203,30 @@ sudo systemctl daemon-reload && sudo userdel -r actions-runner
 All post to Slack when the state changes.
 
 - [Public health workflow](../.github/workflows/public-health.yml), every 15 minutes: `/readyz`, `/mcp`, `/.well-known/oauth-authorization-server`. Secrets `SLACK_WEBHOOK_URL` and `SLACK_MENTION_USER_ID` in the environment `alerts` (limited to `main`); variable `PUBLIC_HOST` optional.
-- Server monitor, a systemd timer every 15 minutes: red for a missing, stopped or unhealthy container or no Docker; amber for a service that crashed and was restarted, low disk or memory, a long or unfinished deploy, a user check that did not finish, or no successful public health run for an hour.
-- [User check](../deploy/server/user-check.py), a systemd timer once a day: through `/mcp`, as a user, for each connection it holds: create or reuse a history, upload a local file, run `cat1` on it. Red when a step fails twice in a row, which can also be Galaxy itself; amber three days before a connection ends and once it has ended. It does not try signing in.
+- Server monitor, a systemd timer every 15 minutes: red for a missing, stopped or unhealthy container or no Docker; amber for a service that crashed and was restarted, low disk or memory, a long or unfinished deploy, no successful public health run for an hour, or no call from the user check for 26 hours.
+- [User check](../deploy/server/user-check.py), a systemd timer once a day on [another machine](#set-up-the-user-check): the rows marked "yes" in the [manual test](manual-test.md#checks), as a user, for each connection it holds. Red when something fails and the second try, five minutes later, fails too, which can also be Galaxy itself; amber when Galaxy's queue took over 30 minutes, three days before a sign-in ends and once it has ended, or when the check itself broke off. It does not try a login provider. Its calls are left out of the usage counts; the service keeps only the time of the last one, in `user-check` in the usage volume, which is how the server monitor knows that the check still runs.
 
 GitHub turns off scheduled workflows after 60 days without repository activity (the monitor turns amber). Turn it back on under **Actions → Public health**.
 
-### Connect the user check
+### Set up the user check
 
-Use a dedicated test account on usegalaxy.org: one connection signed in with Galaxy SSO, one with its API key, each with only that site ticked. A connection lasts 30 days, so connect again when an alert says so. In the server's terminal, not while the check runs:
+It runs on a machine other than the production server, such as an always-on [staging server](manual-test.md#staging-when-needed): the test account's key then is never in a file on the production server, and the check comes from outside, as users do. It needs Python and systemd, about 30 MB of memory for a few minutes a day, and outgoing HTTPS. A copy of the service on the same machine can be released, rolled back or stopped without touching it. Deleting the machine ends the check: set it up elsewhere first.
+
+1. On that machine, paste the block of [Set up the server](#set-up-the-server) with `user-check.yml` instead of `setup.yml` in its last line, and `{}` as the variables. Run it again after a release that changes `deploy/server/`.
+2. Put a Slack webhook in `/etc/galaxy-mcp-user-check/slack.env` (`sudo nano`), one of its own for the same channel, so that either can be withdrawn alone. Test it: `sudo bash -c 'set -a; . /etc/galaxy-mcp-user-check/slack.env; python3 -I /usr/local/lib/galaxy-mcp-user-check/notify-slack.py success "Galaxy user check installed"'`.
+3. Connect it, below. The production monitor expects it daily from its first call on. It also alerts when the check has nowhere to post: after a refused post, the check makes no calls until Slack takes one.
+
+Use a dedicated test account on usegalaxy.org that holds nothing else (the site allows one account per person, so ask its administrators first): one connection with its API key, which also checks the public pages, connecting and disconnecting, and one signed in with Galaxy SSO, with only that site ticked. `us` is the site's name in `GALAXY_INSTANCES_JSON`. In that machine's terminal, not while the check runs:
 
 ```sh
 sudo install -d -m 700 /var/lib/galaxy-mcp-user-check
-for N in usegalaxy-sso usegalaxy-key; do sudo python3 -I /usr/local/lib/galaxy-mcp-monitor/user-check.py connect $N https://mcp.galaxyproject.org/mcp /var/lib/galaxy-mcp-user-check; done
+CHECK="sudo python3 -I /usr/local/lib/galaxy-mcp-user-check/user-check.py"
+$CHECK key usegalaxy-key https://mcp.galaxyproject.org/mcp us /var/lib/galaxy-mcp-user-check
+$CHECK connect usegalaxy-sso https://mcp.galaxyproject.org/mcp /var/lib/galaxy-mcp-user-check
 ```
+
+- The API key stays in that directory, readable by root only, until you delete the file. A check that breaks off before it disconnects also leaves it in the service, encrypted, for up to 30 days, as any connection does. Deleting the key in Galaxy ends both.
+- The sign-in lasts 30 days: connect it again when an alert says so, and in the same browser delete last month's "Scheduled user check" history. The service cannot delete it. A day adds 22 datasets of under 1 KB.
 
 Then run it once with `sudo systemctl start galaxy-mcp-user-check` and read the result with `journalctl -u galaxy-mcp-user-check`.
 
@@ -240,7 +253,7 @@ What users notice: every connection made or used since the snapshot has to be co
 Rehearse release-process changes on a new, temporary Lightsail instance. Never use the production server or a snapshot of it, except to [restore it](#restore-a-lost-server): the copy carries users' Galaxy sign-ins and could end them or act for users.
 
 1. Create it as in the [AWS guide](aws-deployment.md) with its own hostname and address, new secrets, an empty database, one test client in `BROKER_CLIENTS_JSON`, only `test` (`https://test.galaxyproject.org`) in `GALAXY_INSTANCES_JSON`, and test Galaxy accounts only.
-2. [Set up the server](#set-up-the-server) with the test hostname as `public_host` and a test Slack webhook.
+2. [Set up the server](#set-up-the-server) with the test hostname as `public_host`, `max_user_check_hours: 0` and a test Slack webhook.
 3. Run each case, checking `sudo galaxy-mcp-deploy status` after each. Build each local image just before its release (a release removes unused images).
    - release of a published tag with `release.yml`, and of a tag that does not exist (it stops before the server);
    - failed release that restores itself: a local image with `HEALTHCHECK CMD false`, labelled as in [6](#6-release-by-hand), released with `local`;

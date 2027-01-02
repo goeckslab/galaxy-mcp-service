@@ -1,0 +1,62 @@
+# Installs or updates the scheduled user check on a machine other than the server it checks, so that
+# the test account's key is not on that server and the check comes from outside, like a user.
+# Run it from your machine, or on the machine itself with -c local -i localhost,:
+#   ansible-playbook -i HOST, deploy/server/user-check.yml
+# It shares nothing with a copy of the service on the same machine. Tag: systemd (starting the
+# timer).
+- name: Set up the user check
+  hosts: all
+  remote_user: ubuntu
+  become: true
+  tasks:
+    - name: Create the settings directory
+      ansible.builtin.file:
+        path: /etc/galaxy-mcp-user-check
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Create the Slack settings file, if missing; the operator adds the webhook
+      ansible.builtin.copy:
+        dest: /etc/galaxy-mcp-user-check/slack.env
+        content: "SLACK_WEBHOOK_URL=\nSLACK_MENTION_USER_ID=\n"
+        force: false
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Install the user check
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: /usr/local/lib/galaxy-mcp-user-check/
+        owner: root
+        group: root
+        mode: "0755"
+        directory_mode: "0755"
+      loop: [user-check.py, notify-slack.py]
+
+    - name: Install the systemd units
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: /etc/systemd/system/
+        owner: root
+        group: root
+        mode: "0644"
+      loop: [galaxy-mcp-user-check.service, galaxy-mcp-user-check.timer]
+      notify: Reload systemd
+
+    - name: Flush handlers
+      ansible.builtin.meta: flush_handlers
+
+    - name: Start the timer
+      ansible.builtin.systemd_service:
+        name: galaxy-mcp-user-check.timer
+        enabled: true
+        state: started
+      tags: [systemd]
+
+  handlers:
+    - name: Reload systemd
+      ansible.builtin.systemd_service:
+        daemon_reload: true
