@@ -1,6 +1,7 @@
 name: Public health
 
-# Checks the public service every 15 minutes and posts to Slack when it goes down or recovers.
+# Checks the public service every 15 minutes and posts to Slack when it goes down, its
+# certificate is about to end, or it recovers.
 # The state last delivered to Slack is kept in the Actions cache. A run fails only when a Slack
 # post fails; the next run then posts again. The secrets live in the alerts environment, which
 # only main may use, so pull requests and forks never see them.
