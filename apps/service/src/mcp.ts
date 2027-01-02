@@ -110,7 +110,8 @@ export async function connectServer(
         ),
     },
     (given) => {
-      const name = given ?? (names.length === 1 && !expired.length ? names[0] : undefined);
+      const known = [...names, ...Object.keys(notConnected)];
+      const name = given ?? (known.length === 1 ? known[0] : undefined);
       const ctx = name !== undefined && Object.hasOwn(contexts, name) ? contexts[name] : undefined;
       if (name !== undefined && ctx) return { name, ctx };
       const lost =
