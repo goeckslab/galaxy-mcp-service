@@ -77,7 +77,7 @@ In a container, run the service image with the command `node apps/broker/dist/in
 | `BROKER_LOOKUP_KEY` | Optional. Same format; defaults to `BROKER_ENCRYPTION_KEY`. Set once, before the first rotation of that key; never change it. |
 | `BROKER_COOKIE_KEYS_JSON` | JSON array of random strings, at least 32 bytes each. The first signs new cookies. |
 | `BROKER_JWKS_JSON` | Private signing JWK set with a stable key ID and algorithm, e.g. RSA ≥ 2048 bits, `RS256`. |
-| `BROKER_CLIENTS_JSON` | JSON array of registered clients; see [Register an AI client](#register-an-ai-client). |
+| `BROKER_CLIENTS_JSON` | JSON array of registered clients, at least one: an entry of a [built-in client](../apps/broker/src/clients.ts) will do; see [Register an AI client](#register-an-ai-client). |
 | `BROKER_RESOURCE_CLIENT_ID` | Client ID used only by the MCP service. |
 | `BROKER_RESOURCE_CLIENT_SECRET` | Its secret, at least 32 characters. |
 | `GALAXY_INSTANCES_JSON` | JSON object of alias to canonical HTTPS Galaxy URL; the same on the MCP service. Aliases: lowercase letters, digits, `_`, `-`, starting with a letter or digit. URLs: no query, fragment or credentials. |
@@ -104,10 +104,23 @@ Secrets:
 ### Rotate the encryption key
 
 1. If `BROKER_LOOKUP_KEY` is not set, set it to the current `BROKER_ENCRYPTION_KEY`. If it is set, from an earlier rotation, leave it.
-2. Add the current key to `BROKER_PREVIOUS_ENCRYPTION_KEYS`, set `BROKER_ENCRYPTION_KEY` to a new key, and restart the broker.
-3. After 30 days, remove the old key from `BROKER_PREVIOUS_ENCRYPTION_KEYS` and restart.
+2. Add the current key to `BROKER_PREVIOUS_ENCRYPTION_KEYS`, set `BROKER_ENCRYPTION_KEY` to a new key (`openssl rand -base64 32`), and recreate the broker. On the server this is a [configuration change](operations.md#change-the-configuration); a plain restart does not read the settings again.
+3. Check that a connection made before the change still works, and back up the new key and the lookup key.
+4. After 30 days, remove the old key from `BROKER_PREVIOUS_ENCRYPTION_KEYS` and recreate the broker. Put the date in a calendar: nothing reminds you.
 
 Changing `BROKER_LOOKUP_KEY` ends every connection. If the current key may have leaked, replace all three keys at once instead.
+
+### Change the database password
+
+Users stay connected. PostgreSQL reads `POSTGRES_PASSWORD` only when it creates an empty database, so changing the setting alone locks the broker out. As a [configuration change](operations.md#change-the-configuration):
+
+1. Make a password (`openssl rand -hex 24`) and give it to the database; it asks twice:
+
+   ```sh
+   $C exec postgres psql -U galaxy_broker -d galaxy_broker -c '\password'
+   ```
+
+2. At once, set the same value as `POSTGRES_PASSWORD` in the settings and recreate the broker. Signing in and some calls can fail for the seconds in between.
 
 ## Register an AI client
 
