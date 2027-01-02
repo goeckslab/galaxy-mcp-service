@@ -74,12 +74,18 @@ const service = createApp({
 const httpServer = service.app.listen(port, host, () => {
   console.log(JSON.stringify({ event: "service_started", host, port }));
 });
+// Longer than the two minutes the proxy (Caddy) keeps an idle connection: with Node's default of
+// five seconds, a call sent just as the service closes its connection gets a 502.
+httpServer.keepAliveTimeout = 150_000;
 
 let stopping = false;
 async function shutdown(signal: string): Promise<void> {
   if (stopping) return;
   stopping = true;
   console.log(JSON.stringify({ event: "service_stopping", signal }));
+  // The proxy reuses a busy connection for its next call, which would keep the server open.
+  httpServer.prependListener("request", (_req, res) => res.setHeader("connection", "close"));
+  httpServer.keepAliveTimeout = 1; // For the calls already running: nothing follows their answer.
   await new Promise<void>((resolve, reject) =>
     httpServer.close((error) => (error === undefined ? resolve() : reject(error))),
   );

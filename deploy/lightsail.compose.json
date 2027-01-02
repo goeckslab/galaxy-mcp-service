@@ -28,6 +28,7 @@
       "image": "${GALAXY_MCP_IMAGE:?Set the locally built release image}",
       "pull_policy": "never",
       "restart": "unless-stopped",
+      "stop_grace_period": "70s",
       "command": ["node", "apps/service/dist/index.js"],
       "environment": {
         "NODE_ENV": "production",
