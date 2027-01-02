@@ -20,11 +20,11 @@ const UNPACK_AT_ONCE = 32_768;
 const UNPACK_FIRST = 8192;
 
 function unpackAsRead(packed: Uint8Array<ArrayBuffer>): ReadableStream<Uint8Array<ArrayBuffer>> {
-  let given = 0;
+  let given: number | undefined;
   return new ReadableStream(
     {
       async pull(reader) {
-        if (given === 0) {
+        if (given === undefined) {
           const start = gunzipSync(packed.subarray(0, UNPACK_FIRST), { finishFlush });
           given = start.length;
           return reader.enqueue(start);

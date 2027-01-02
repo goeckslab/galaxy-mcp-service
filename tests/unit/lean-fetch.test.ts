@@ -71,6 +71,16 @@ it("reads a compressed reply whose end is missing, as fetch does", async () => {
   }
 });
 
+it("reads on after a start that unpacks to nothing", async () => {
+  const empty = gzipSync("").subarray(0, 10); // The header alone.
+  const nothing = Buffer.from([0, 0, 0, 0xff, 0xff]); // A stored block of no bytes.
+  const packed = Buffer.concat([empty, ...Array(9_000).fill(nothing), gzipSync("hi").subarray(10)]);
+  await withServer(
+    (_req, res) => res.writeHead(200, { "content-encoding": "gzip" }).end(packed),
+    async (url) => expect(await (await send(url)).text()).toBe("hi"),
+  );
+});
+
 it("offers only HTTP/1.1, where a request is never sent again", async () => {
   const offered = new Promise<Buffer>((resolve) => {
     const server = createTcpServer((socket) =>
