@@ -41,7 +41,7 @@ sudo sh -c 'ls -lt data | head; ls -lt /root | head'   # recent settings changes
    sudo bash -c 'diff <(tar -xOf /root/config-DATE.tar.gz data/lightsail.env) data/lightsail.env' | grep -oE '^[<>] [A-Z][A-Z0-9_]*='
    ```
 
-2. Correct the setting, or put the copy's line back. Run the [JSON check](operations.md#change-the-configuration).
+2. Put the copy's line back. Correct the new value only if you know the change was finished: a new site, for example, needs [more than the setting](operations.md#add-a-galaxy-site). Run the [JSON check](operations.md#change-the-configuration).
 3. Recreate broker, then mcp, on the images they run, as in step 4 there.
 
 ## Disk full
@@ -116,7 +116,7 @@ $C logs proxy | grep -E 'tls.(obtain|renew)' | tail -n 5
 
 | The log says | Cause, and who fixes it |
 | --- | --- |
-| `caa` | A CAA record of `galaxyproject.org` does not allow Let's Encrypt. Whoever manages that domain's DNS adds `mcp.galaxyproject.org. CAA 0 issue "letsencrypt.org"`. |
+| `caa` | A CAA record of `galaxyproject.org` does not allow Let's Encrypt. `dig CAA galaxyproject.org` shows it. Whoever manages that domain's DNS adds `mcp.galaxyproject.org. CAA 0 issue "letsencrypt.org"`. |
 | `dns`, `connection`, `unauthorized` | The A or AAAA record points elsewhere (DNS, as above), or the instance's firewall blocks TCP 80 or 443 (Lightsail **Networking**, IPv4 and IPv6). |
 | `rateLimited` | Too many attempts. Wait for the time it names; do not restart the proxy again. |
 
@@ -130,7 +130,7 @@ Ask for the site, whether they paste an API key or sign in, the AI app, the time
 | --- | --- |
 | "API key not accepted" | The key is wrong, or from another Galaxy site. They copy it again from **User → Preferences → Manage API Key**. |
 | "Authorization could not be completed", at once and with nothing in the log | The app is not registered, or changed its callback: [Register an AI client](broker.md#register-an-ai-client). |
-| `Galaxy sign-in provider did not answer` | The site's login provider failed or refused this service, for every user. Check it, below. |
+| "Galaxy is not connected yet" after signing in, and `Galaxy sign-in provider did not answer` in the log | The site's login provider failed or refused this service. It affects everyone who signs in there, also those already connected, once their access runs out. Check it, below. |
 | A page with the steps to link the sign-in | Normal for an account that never used that provider on the site. They follow the steps once. |
 
 Check the service's own login at each provider; it prints no secret:

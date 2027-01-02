@@ -298,8 +298,10 @@ Logs restart with each container, so with each release. Never turn on Caddy requ
 
 ## Read usage
 
+The report script is not installed on the server. From your clone:
+
 ```sh
-sudo python3 -B deploy/usage-report.py /var/lib/docker/volumes/galaxy-mcp_usage-data/_data   # --days N, default 30
+ssh ubuntu@mcp.galaxyproject.org sudo python3 -B - /var/lib/docker/volumes/galaxy-mcp_usage-data/_data < deploy/usage-report.py   # --days N, default 30
 ```
 
 Never change `USAGE_HASH_KEY`: every returning user would count as new.
