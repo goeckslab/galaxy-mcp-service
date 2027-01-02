@@ -44,6 +44,10 @@ COPY --chown=node:node --from=build /app/apps/broker/dist apps/broker/dist
 # Where the service keeps its usage counts (USAGE_DIR); a mounted volume takes this owner.
 RUN mkdir usage
 
+# In a container of 512 MB Node gives new objects 1 MB. Two calls fill that, so objects still in use are
+# copied again and again: a quarter of the CPU. With 8 MB most are no longer needed by then.
+ENV NODE_OPTIONS=--max-semi-space-size=8
+
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=8080
