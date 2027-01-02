@@ -321,18 +321,20 @@ export function siteFields(
     const chosen = again?.form.get(`site.${name}`) === "yes";
     const byKey = chosen && (again.form.get(`method.${name}`) === "key" || !sites.hasLogin(name));
     const { said, marked } = correction(name);
+    // The key field is hidden while sign-in is chosen, so a problem with that stands above the choice.
+    const aboveChoice = sites.hasLogin(name) && !byKey;
     const key =
-      `<div class="key">${said}` +
+      `<div class="key">${aboveChoice ? "" : said}` +
       (byKey && !said
         ? '<p class="hint">Paste this key again. None was kept, because not every site could be connected.</p>'
         : "") +
       `<input id="key-${id}" name="api_key.${id}" type="password" ` +
       'autocomplete="off" maxlength="4096" placeholder="Paste your API key" ' +
-      `aria-label="API key for ${label}"${marked}>\n` +
+      `aria-label="API key for ${label}"${aboveChoice ? "" : marked}>\n` +
       `<a class="help" href="${escapeHtml(url)}/user/api_key" target="_blank" ` +
       `rel="noopener noreferrer">Find your API key on ${host}</a></div>`;
     const choice = sites.hasLogin(name)
-      ? `<label class="option"><input type="radio" name="method.${id}" value="login"${byKey ? "" : " checked"}>` +
+      ? `${aboveChoice ? said : ""}<label class="option"><input type="radio" name="method.${id}" value="login"${byKey ? "" : " checked"}>` +
         `<span>Sign in with your ${host} account</span></label>\n` +
         `<p class="hint first">First time signing in to ${host} this way? ` +
         `<a href="${escapeHtml(url)}/authnz/keycloak/login?redirect=true" target="_blank" ` +
@@ -363,7 +365,7 @@ export function siteFields(
         `${address ? ` value="${escapeHtml(address)}"` : ""}${wrongSite.marked}>\n` +
         wrongKey.said +
         (again?.form.get(OTHER_KEY) && !wrongKey.said
-          ? '<p class="hint">Paste this key again. Left empty, you sign in instead.</p>'
+          ? '<p class="hint">Paste this key again.</p>'
           : "") +
         '<input name="other_key" type="password" autocomplete="off" maxlength="4096" ' +
         'placeholder="API key, or leave it empty" ' +

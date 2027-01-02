@@ -191,7 +191,11 @@ export function createConsent(deps: {
         await showForm(status, { form, problems });
         return;
       }
-      if (signIns.length)
+      if (!signIns.length) {
+        await complete(apiKeys, users);
+        return;
+      }
+      try {
         await deps.signInNext(ctx, {
           uid: details.uid,
           apiKeys,
@@ -199,7 +203,14 @@ export function createConsent(deps: {
           users,
           remaining: signIns,
         });
-      else await complete(apiKeys, users);
+      } catch (error) {
+        const { host } = new URL(sites.url(signIns[0]!));
+        const problem = new ConnectionProblem(
+          `The sign-in of ${host} does not answer just now. Try again, or leave this site out.`,
+        );
+        problems.set(sites.fieldOf(signIns[0]!), problem);
+        await showForm(failureStatus("consent", error), { form, problems });
+      }
     } catch (error) {
       showProblem(
         ctx,

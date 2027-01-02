@@ -492,7 +492,7 @@ describe("Signing in through a site's login provider", () => {
     }
   });
 
-  it("stores nothing when the login provider cannot be reached", async () => {
+  it("keeps the form and stores nothing when the login provider cannot be reached", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     const down = { ...signInConfig.galaxyLogins!.test!, issuer: "http://127.0.0.1:1/realm" };
     const stored = async () =>
@@ -509,6 +509,11 @@ describe("Signing in through a site's login provider", () => {
         ),
       });
       expect(submitted.status).toBe(500);
+      const form = await submitted.text();
+      // Beside the site, and not with the key field, which is hidden while sign-in is chosen.
+      expect(form).toMatch(
+        /name="site\.test" value="yes" checked>.*<p class="error"[^>]*>The sign-in of [^<]* does not answer just now\..*name="method\.test" value="login" checked>/s,
+      );
       expect(logged).toHaveBeenCalledWith(expect.stringMatching(/^Broker consent failed: /));
       expect(await stored()).toEqual(before);
     } finally {
