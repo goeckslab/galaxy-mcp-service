@@ -17,7 +17,7 @@ First setup of the hosted stack. Releases and day-to-day work: [operations runbo
 
 On the server, clone this repository at the release into the directory that stays, the live directory, and create `data/lightsail.env` in it, owner-only, without printing values. Single-quote JSON values.
 
-New keys for a new service: `node deploy/test-settings.mjs staging HOST` (needs Node.js) writes `lightsail.env` with every key below into the current directory. Move it to `data/` and replace its image, test client and sites. To move an existing service, take its settings and database along instead: with new keys every user has to connect again.
+New keys for a new service: `mkdir -p data && (cd data && node ../deploy/test-settings.mjs staging HOST)` (needs Node.js) writes `data/lightsail.env` with every key below. Replace its image, test client and sites. To move an existing service, take its settings and database along instead: with new keys every user has to connect again.
 
 | Setting | Value |
 | --- | --- |

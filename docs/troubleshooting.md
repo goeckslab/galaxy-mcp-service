@@ -59,7 +59,7 @@ The database stops accepting writes, so users are disconnected although `/readyz
 
 `postgres` does not start, the disk has space, and its log says `PANIC` or `invalid`. Do not delete the volume or repair it in place. Restoring a snapshot is the last choice: everyone who used the service since then has to connect again.
 
-Needs free space for two more copies of the database. In the root shell that holds the lock:
+Needs free space for about four more copies of the database. In the root shell that holds the lock:
 
 1. Stop, and keep the damaged files:
 
@@ -101,7 +101,7 @@ Needs free space for two more copies of the database. In the root shell that hol
    $C start broker mcp
    ```
 
-   If loading fails, do not start the broker: it would create empty tables.
+   If loading fails, nothing was loaded. Do not start the broker: it would create empty tables. Wait until `$C logs --tail 5 postgres` says `ready to accept connections`, then run only the last two commands again.
 
 5. [Verify](operations.md#4-verify), with a connection made before the damage if you have one. Then `docker rm -f pg-repair && docker volume rm pg-repair`, and after a few days delete the two files in `/root`: they hold users' encrypted credentials.
 
@@ -130,7 +130,7 @@ Ask for the site, whether they paste an API key or sign in, the AI app, the time
 | --- | --- |
 | "API key not accepted" | The key is wrong, or from another Galaxy site. They copy it again from **User → Preferences → Manage API Key**. |
 | "Authorization could not be completed", at once and with nothing in the log | The app is not registered, or changed its callback: [Register an AI client](broker.md#register-an-ai-client). |
-| "Galaxy is not connected yet" after signing in, and `Galaxy sign-in provider did not answer` in the log | The site's login provider failed or refused this service. It affects everyone who signs in there, also those already connected, once their access runs out. Check it, below. |
+| "Galaxy is not connected yet" after choosing to sign in, and `Broker sign-in failed` or `Broker consent failed` in the log | The site's login provider failed or refused this service. It affects everyone who signs in there, also those already connected, once their access runs out. Check it, below. |
 | A page with the steps to link the sign-in | Normal for an account that never used that provider on the site. They follow the steps once. |
 
 Check the service's own login at each provider; it prints no secret:
@@ -140,12 +140,13 @@ $C exec -T broker node - <<'JS'
 for (const [site, s] of Object.entries(JSON.parse(process.env.BROKER_GALAXY_LOGINS_JSON || "{}"))) (async () => {
   const { token_endpoint } = await (await fetch(s.issuer + "/.well-known/openid-configuration")).json();
   const answer = await fetch(token_endpoint, { method: "POST",
-    headers: { authorization: "Basic " + btoa(s.client_id + ":" + s.client_secret) },
+    headers: { authorization: "Basic " + btoa(encodeURIComponent(s.client_id) + ":" + encodeURIComponent(s.client_secret)) },
     body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: "none" }) });
   console.log(site, answer.status, (await answer.json()).error);
-})();
+})().catch((error) => console.log(site, "no answer:", error.name));
 JS
 ```
 
 - `400 invalid_grant`: the login works.
+- `no answer`: the provider is down or unreachable. Ask its administrators.
 - `401`: the provider does not accept the client or its secret. Its administrators (for `auth.usegalaxy.org`, those of usegalaxy.org) re-enable the client or send a new secret privately. Put it in `BROKER_GALAXY_LOGINS_JSON` as a [configuration change](operations.md#change-the-configuration) and recreate the broker. Meanwhile users can connect with an API key.

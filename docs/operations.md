@@ -34,7 +34,7 @@ C="sudo docker compose --project-name galaxy-mcp --env-file data/lightsail.env -
 ## 2. Tag the release
 
 1. The commit is the tip of a push to `main` (only that one gets a Check run), reviewed, its [checks](../CONTRIBUTING.md#before-each-commit) pass, and it passed the [manual test](manual-test.md).
-2. See what it ships: everything merged since the running release (`OLD`, from `sudo galaxy-mcp-deploy status`), not only your change.
+2. See what it ships: everything merged since the running release (`OLD`, from `sudo galaxy-mcp-deploy status`; after a rollback that names the release you left, so take the one before it from `deploy.log`), not only your change.
 
    ```sh
    git log --oneline --first-parent OLD..COMMIT
