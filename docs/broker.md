@@ -186,4 +186,4 @@ For a site whose Galaxy accepts bearer tokens from an OpenID provider, `BROKER_G
 
 - `pnpm test:broker` starts a disposable `postgres:17-alpine` container and needs Docker.
 - Without Docker: set `BROKER_TEST_DATABASE_URL` to a dedicated loopback database named `galaxy_broker_test`. The suite resets data in it: never point it at production.
-- When upgrading `oidc-provider`, review its [interaction API](https://github.com/panva/node-oidc-provider/blob/v9.12.2/docs/README.md#user-flows), [adapter contract](https://github.com/panva/node-oidc-provider/blob/v9.12.2/example/my_adapter.js) and [introspection policy](https://github.com/panva/node-oidc-provider/blob/v9.12.2/docs/README.md#featuresintrospection), and rerun the tests.
+- When upgrading `oidc-provider`, review its [interaction API](https://github.com/panva/node-oidc-provider/blob/v9.16.3/docs/README.md#user-flows), [adapter contract](https://github.com/panva/node-oidc-provider/blob/v9.16.3/example/my_adapter.js) and [introspection policy](https://github.com/panva/node-oidc-provider/blob/v9.16.3/docs/README.md#featuresintrospection), and rerun the tests.

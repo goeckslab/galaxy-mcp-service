@@ -87,7 +87,7 @@ export async function createBroker(config: BrokerConfig) {
         // Trust only Claude's published origin, not arbitrary client-supplied URLs.
         clientIdMetadataDocument: {
           enabled: true,
-          ack: "draft-02",
+          ack: "draft-03",
           allowFetch: (_ctx, clientId) => isClaudeMetadataUrl(clientId),
           allowClient: (_ctx, client) => isAllowedMetadataClient(client),
         },
