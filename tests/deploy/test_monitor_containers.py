@@ -12,11 +12,14 @@ MONITOR = Path(__file__).resolve().parents[2] / "deploy/server/monitor.sh"
 SERVICES = ["proxy", "mcp", "broker", "postgres"]
 COMMANDS = {
     # "ps" lists the containers, "ps --quiet" their ids; "inspect" gives service, restarts, start.
-    "docker": """case "$*" in
+    "docker": """[ -e "$FAKE/hangs" ] && sleep 60
+    case "$*" in
       *--quiet*) echo id ;;
       ps*) cat "$FAKE/ps" ;;
       inspect*) cat "$FAKE/inspect" ;;
     esac""",
+    # Every time limit is one second here.
+    "timeout": f'shift; exec {shutil.which("timeout")} 1 "$@"',
     "systemctl": "exit 1",
     "curl": "exit 1",
 }
@@ -60,6 +63,7 @@ class MonitorTest(unittest.TestCase):
             ["bash", self.root / "monitor.sh"],
             check=True,
             capture_output=True,
+            timeout=20,
             env={
                 "PATH": f"{self.root}:{os.environ['PATH']}",
                 "FAKE": str(self.root),
@@ -90,6 +94,10 @@ class MonitorTest(unittest.TestCase):
     def test_reports_a_stopped_service(self):
         self.containers(state="exited")
         self.assertRegex(self.run_monitor(), r"^red .* mcp exited")
+
+    def test_reports_a_docker_that_does_not_answer(self):
+        (self.root / "hangs").touch()
+        self.assertRegex(self.run_monitor(), r"^red .*Docker does not answer")
 
 
 if __name__ == "__main__":

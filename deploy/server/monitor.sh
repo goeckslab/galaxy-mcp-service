@@ -36,13 +36,13 @@ check() {
   fi
 
   # Docker restarts a crashed service within seconds, so the check above rarely sees it, although
-  # every call it was answering was lost. RestartCount starts at 0 again with each release.
+  # every call it was answering was lost. A release or a restart by hand sets RestartCount to 0.
   local restarts started
   while read -r service restarts started; do
     if [ "$restarts" -gt 0 ] && [ $(($(date +%s) - $(date -d "$started" +%s))) -lt $RESTART_WINDOW_SECONDS ]; then
-      amber="$amber $service crashed and was restarted (restarts since the last release: $restarts);"
+      amber="$amber $service crashed and was restarted (restarts: $restarts);"
     fi
-  done < <(docker ps --quiet --filter label=com.docker.compose.project=galaxy-mcp 2> /dev/null |
+  done < <(timeout 30 docker ps --quiet --filter label=com.docker.compose.project=galaxy-mcp 2> /dev/null |
     xargs --no-run-if-empty timeout 30 docker inspect --format \
       '{{index .Config.Labels "com.docker.compose.service"}} {{.RestartCount}} {{.State.StartedAt}}' 2> /dev/null)
 
