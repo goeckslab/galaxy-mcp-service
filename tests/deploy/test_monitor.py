@@ -9,7 +9,9 @@ from pathlib import Path
 
 MONITOR = Path(__file__).resolve().parents[2] / "deploy/server/monitor.sh"
 FAKES = {
+    # With --quiet the monitor asks for the containers' ids, to count their restarts: none here.
     "docker": """#!/bin/sh
+case "$*" in *--quiet*) exit ;; esac
 for service in proxy mcp broker postgres; do echo "$service|running|Up 1 hour (healthy)"; done
 """,
     # GitHub does not answer, which is no alert.

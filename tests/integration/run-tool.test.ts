@@ -123,20 +123,28 @@ it("passes on Galaxy's refusal of an input the tool does not have, and runs noth
   expect(requests).toEqual(["POST /api/jobs"]);
 });
 
-it("reports a request Galaxy could not turn into jobs as failed, with its reason", async () => {
-  const { answer } = await run((route) => {
-    if (route.endsWith("/state")) return galaxyReply("/api/tool_requests/{id}/state", "failed");
-    if (route === "GET /api/tool_requests/r1")
-      return galaxyReply("/api/tool_requests/{id}", {
-        jobs: [],
-        implicit_collections: [],
-        state_message: { err_msg: "Dataset d9 is deleted" },
-      });
-    return undefined;
-  });
-  expect(answer.isError).toBe(true);
-  expect(answer.text).toContain("Dataset d9 is deleted");
-});
+const noJobs = { jobs: [], implicit_collections: [] };
+it.each([
+  // 26.0 gives the reason as text; the API description is 26.1's, which has only the object.
+  ["26.0", otherReply({ ...noJobs, state_message: "Dataset d9 is deleted" })],
+  [
+    "26.1",
+    galaxyReply("/api/tool_requests/{id}", {
+      ...noJobs,
+      state_message: { err_msg: "Dataset d9 is deleted" },
+    }),
+  ],
+])(
+  "reports a request Galaxy %s could not turn into jobs as failed, with its reason",
+  async (_version, request) => {
+    const { answer } = await run((route) => {
+      if (route.endsWith("/state")) return galaxyReply("/api/tool_requests/{id}/state", "failed");
+      return route === "GET /api/tool_requests/r1" ? request : undefined;
+    });
+    expect(answer.isError).toBe(true);
+    expect(answer.text).toContain("Dataset d9 is deleted");
+  },
+);
 
 it("never makes an accepted run look failed when a later read fails", async () => {
   const { answer } = await run((route) =>
