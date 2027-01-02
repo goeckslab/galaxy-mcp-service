@@ -296,9 +296,20 @@ async function readRun(id: string, toolId: string, ctx: GalaxyContext): Promise<
       await sleep(POLL_MS, undefined, { signal: ctx.signal });
     }
     const request = await ask<ToolRequest>(ctx.client.GET, "/api/tool_requests/{id}", path);
-    // Galaxy ends a request as submitted even when it could make none of its jobs.
-    if (state === "failed" || (!request.jobs.length && !request.implicit_collections.length)) {
+    // Galaxy ends a request as submitted even when it could make none of its jobs. A run mapped over a
+    // collection then has output collections marked failed; over an empty one they are fine, and empty.
+    const [collection] = request.jobs.length ? [] : request.implicit_collections;
+    const mapped =
+      collection &&
+      (await ask<{ populated_state: string; populated_state_message: string | null }>(
+        ctx.client.GET,
+        "/api/dataset_collections/{hdca_id}",
+        { params: { path: { hdca_id: collection.id } } },
+      ));
+    if (state === "failed" || (!request.jobs.length && !mapped)) {
       failed = request;
+    } else if (mapped?.populated_state === "failed") {
+      failed = { ...request, state_message: mapped.populated_state_message };
     } else {
       run.jobs = request.jobs.map((job) => ({ id: job.id }));
       run.implicit_collections = listed(request.implicit_collections, "hdca");

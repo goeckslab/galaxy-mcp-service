@@ -109,19 +109,35 @@ it("lists a collection that several jobs fill together once", async () => {
   );
 });
 
-it("says that nothing ran when it was given a collection without datasets", async () => {
-  const { answer } = await run((route) =>
+/** A run mapped over a collection that led to no job, with its output collection in this state. */
+const withoutJobs = (collection: Record<string, unknown>) =>
+  run((route) =>
     route === "GET /api/tool_requests/r1"
       ? galaxyReply("/api/tool_requests/{id}", {
           jobs: [],
           implicit_collections: [{ id: "c1", output_name: "out" }],
         })
-      : undefined,
+      : route === "GET /api/dataset_collections/c1"
+        ? galaxyReply("/api/dataset_collections/{hdca_id}", collection)
+        : undefined,
   );
+
+it("says that nothing ran when it was given a collection without datasets", async () => {
+  const { answer } = await withoutJobs({ populated_state: "ok", element_count: 0 });
   expect(answer.value).toMatchObject({
     data: { jobs: [], implicit_collections: [{ id: "c1" }] },
     message: expect.stringContaining("example started no job"),
   });
+});
+
+it("fails when Galaxy could make none of the jobs for a collection's datasets", async () => {
+  const reason = "One or more jobs failed during dataset initialization.";
+  const { answer } = await withoutJobs({
+    populated_state: "failed",
+    populated_state_message: reason,
+  });
+  expect(answer.isError).toBe(true);
+  expect(answer.text).toContain(`Galaxy could not start example: ${reason}`);
 });
 
 it("passes on Galaxy's refusal of an input the tool does not have, and runs nothing", async () => {
