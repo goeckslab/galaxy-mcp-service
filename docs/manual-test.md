@@ -25,6 +25,7 @@ Use an account on test.galaxyproject.org. A connect form expires after ten minut
 | --- | --- | --- |
 | Pages | Open `/`, `/support`, `/privacy`, `/terms`, `/favicon.png` | 200; images and styles show; the setup steps on `/` name both ways to connect a site (sign in, API key) |
 | Connect | Read the connect page | It names the app that is connecting, for example "Claude Code" when connecting from Claude Code |
+| Connect, Management | Open the connect page and the management page on a phone; tap a key field; open "Another Galaxy site?" | The page does not zoom in or scroll sideways; hints are not cut off; buttons are easy to tap |
 | Connect | Submit a wrong key; a key with a space or an invisible character; a ticked site with no key; no site | 400 with a message saying which |
 | Connect | Press Cancel on the connect page | "Connection cancelled. Returning to your AI app…", then the client reports that access was denied |
 | Connect | Submit the test account's key | The client gets a token; `get_galaxy_connections` lists the site |
