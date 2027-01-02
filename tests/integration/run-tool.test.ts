@@ -109,6 +109,21 @@ it("lists a collection that several jobs fill together once", async () => {
   );
 });
 
+it("says that nothing ran when it was given a collection without datasets", async () => {
+  const { answer } = await run((route) =>
+    route === "GET /api/tool_requests/r1"
+      ? galaxyReply("/api/tool_requests/{id}", {
+          jobs: [],
+          implicit_collections: [{ id: "c1", output_name: "out" }],
+        })
+      : undefined,
+  );
+  expect(answer.value).toMatchObject({
+    data: { jobs: [], implicit_collections: [{ id: "c1" }] },
+    message: expect.stringContaining("example started no job"),
+  });
+});
+
 it("passes on Galaxy's refusal of an input the tool does not have, and runs nothing", async () => {
   const { answer, requests } = await run((route) =>
     route === "POST /api/jobs"
