@@ -112,3 +112,66 @@ it("submits once and resumes status checks after a temporary failure", async () 
     await service.stop();
   }
 });
+
+it("gives each default of a template in the shape the tool request API takes", async () => {
+  // As Galaxy 26.0 describes its own test tools (gx_select_multiple_one_default and the like).
+  const inputs = [
+    { name: "one_choice", type: "select", multiple: true, optional: true, value: "--ex3" },
+    { name: "choices", type: "select", multiple: true, optional: true, value: ["--ex2", "--ex3"] },
+    { name: "no_choice", type: "select", multiple: true, optional: true, value: null },
+    { name: "column", type: "data_column", multiple: false, optional: false, value: "2" },
+    { name: "columns", type: "data_column", multiple: true, optional: false, value: "1, 2" },
+    { name: "columns_to_fill", type: "data_column", multiple: true, optional: false, value: null },
+    { name: "no_columns", type: "data_column", multiple: true, optional: true, value: "" },
+    { name: "no_color", type: "color", optional: true, value: "" },
+    { name: "directory", type: "directory_uri", optional: false, value: "" },
+    { name: "empty_text", type: "text", optional: true, value: "" },
+    { name: "leaf", type: "drill_down", multiple: false, optional: false, value: ["aba"] },
+    { name: "leaves", type: "drill_down", multiple: true, optional: false, value: ["aba", "bb"] },
+    { name: "builds", type: "genomebuild", multiple: true, optional: true, value: "?" },
+    { name: "tags", type: "group_tag", multiple: "true", optional: false, value: null },
+    { name: "no_tags", type: "group_tag", multiple: "true", optional: "true", value: null },
+    { name: "text", type: "text", optional: false, value: "1,2" },
+    { name: "files", type: "data", multiple: true, optional: false },
+  ];
+  const service = await startTestService({
+    galaxy: {
+      baseUrl: "https://galaxy.example.test",
+      apiKey: "template-test-key",
+      fetchImpl: async () => Response.json({ id: "example-tool", inputs }),
+    },
+  });
+  const client = new Client({ name: "template-test", version: "1" }, { capabilities: {} });
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL(`${service.baseUrl}/mcp`)));
+    const template = await client.callTool({
+      name: "get_tool_input_template",
+      arguments: { toolId: "example-tool" },
+    });
+    expect((template.structuredContent as { data: unknown }).data).toHaveProperty(
+      "inputs_template",
+      {
+        one_choice: ["--ex3"],
+        choices: ["--ex2", "--ex3"],
+        no_choice: null,
+        column: 2,
+        columns: [1, 2],
+        columns_to_fill: ["<value>"],
+        no_columns: null,
+        no_color: null,
+        directory: "<value>",
+        empty_text: "",
+        leaf: "aba",
+        leaves: ["aba", "bb"],
+        builds: ["?"],
+        tags: ["<value>"],
+        no_tags: null,
+        text: "1,2",
+        files: [{ src: "hda", id: "<dataset_id>" }],
+      },
+    );
+  } finally {
+    await client.close();
+    await service.stop();
+  }
+});

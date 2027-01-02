@@ -32,6 +32,7 @@ Use an account of your own on test.galaxyproject.org. A connect form expires aft
 | Tools | `get_user`, `get_histories`, `create_history` with a purpose | Results; listed histories carry no state; the history's annotation is the purpose |
 | Tools | `upload_file_from_url`, then `wait_for_datasets` without ids | It lists the upload while it runs, then reports nothing processing |
 | Tools | `run_tool` (`cat1` on the upload) with a purpose, then `wait_for_datasets` with the output's id and `"42"` | Done; `42` reported missing with the history-item-number hint |
+| Tools | `get_tool_input_template` for DESeq2, fill in the datasets and `run_tool` with the rest unchanged | Accepted; the output selector is a list, `["pdf"]` |
 | Tools | `start_file_upload`, send the file to its `upload.url`, `finish_file_upload`, then `wait_for_datasets` | The file is a dataset in the history |
 | Management | `get_connection_management_link`, open it | The connection and its sites; Change, Add a Galaxy site, Remove site, Disconnect |
 | Management | Add a site with a wrong key | "API key not accepted"; "Back to the form" reopens the form |
