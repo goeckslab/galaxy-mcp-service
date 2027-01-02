@@ -186,7 +186,7 @@ describe("HTTP MCP service", () => {
 
       const [us, eu] = await Promise.all(
         ["token-us", "token-eu"].map((token) =>
-          callTool(service.baseUrl, "get_histories", { limit: 1 }, token),
+          callTool(service.baseUrl, "get_histories", {}, token),
         ),
       );
       expect(us!.value).toMatchObject({ server: "us", data: [{ id: "h-us.example.test" }] });
