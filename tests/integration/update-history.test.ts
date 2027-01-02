@@ -3,6 +3,10 @@ import { expect, it } from "vitest";
 import { galaxyReply } from "../helpers/galaxy-reply.js";
 import { callTool, startTestService } from "../helpers/service.js";
 
+const history = { id: "h1", name: "Yeast", deleted: false, annotation: null, tags: ["rna"] };
+/** As Galaxy answers: with the datasets in the history. */
+const answered = { ...history, state_ids: { ok: ["d1", "d2"] } };
+
 /** Changes one history on a fictional Galaxy, and says what Galaxy was sent. */
 async function update(changes: Record<string, unknown>) {
   const sent: { route: string; body: unknown }[] = [];
@@ -14,7 +18,7 @@ async function update(changes: Record<string, unknown>) {
         const request = new Request(input, init);
         const body: unknown = await request.json();
         sent.push({ route: `${request.method} ${new URL(request.url).pathname}`, body });
-        return galaxyReply("/api/histories/{history_id}", { id: "h1", name: "Yeast" }, "put");
+        return galaxyReply("/api/histories/{history_id}", answered, "put");
       },
     },
   });
@@ -34,6 +38,7 @@ it("changes only what it is given, and tells a restore from a delete", async () 
   expect(restored.sent).toEqual([
     { route: "PUT /api/histories/h1", body: { name: "Yeast", deleted: false } },
   ]);
+  expect(restored.answer.value.data).toEqual(history);
   expect(restored.answer.value.message).toBe("Updated history 'Yeast' (renamed, restored)");
   expect((await update({ deleted: true })).answer.value.message).toBe(
     "Updated history 'Yeast' (deleted)",

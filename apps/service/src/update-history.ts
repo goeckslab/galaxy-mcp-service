@@ -25,7 +25,7 @@ export const updateHistory: Operation<typeof input, UpdatedHistory> = {
   name: "update_history",
   domain: "histories",
   summary:
-    "Rename, annotate, tag, delete or restore a history. A deleted history can be restored until Galaxy purges it. Deleting it leaves its unfinished jobs running.",
+    "Rename, annotate, tag, delete or restore a history. A deleted history can be restored until Galaxy purges it. Deleting it leaves single jobs running, but cancels a workflow that has steps left to start, which a restore does not resume.",
   input,
   readOnly: false,
   destructive: true,
@@ -34,14 +34,24 @@ export const updateHistory: Operation<typeof input, UpdatedHistory> = {
       throw new GalaxyValidationError("Pass at least one of: name, annotation, tags, deleted.");
     return updateHistoryOp.run({ historyId, ...changes }, ctx);
   },
-  project: ({ name }, { name: renamed, annotation, tags, deleted }) => {
+  project: (history, { name, annotation, tags, deleted }) => {
     const done = [
-      renamed !== undefined && "renamed",
+      name !== undefined && "renamed",
       annotation !== undefined && "annotated",
       tags !== undefined && "tagged",
       deleted !== undefined && (deleted ? "deleted" : "restored"),
     ].filter(Boolean);
-    return { message: `Updated history '${name}' (${done.join(", ")})` };
+    return {
+      // Galaxy's own answer also lists the id of every dataset in the history.
+      data: {
+        id: history.id,
+        name: history.name,
+        deleted: history.deleted,
+        annotation: history.annotation,
+        tags: history.tags,
+      },
+      message: `Updated history '${history.name}' (${done.join(", ")})`,
+    };
   },
   failure: { shape: "bioblend-write", action: "Update history" },
 };

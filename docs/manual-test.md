@@ -37,6 +37,7 @@ Use an account on test.galaxyproject.org. A connect form expires after ten minut
 | Tools | In a client, ask what a finished FastQC run shows, with a plot | It reads the text output, not the HTML report, draws the plot from it, and points to Galaxy for the report |
 | Tools | `update_dataset` and `update_history`: rename each, delete it, then restore it | Galaxy shows each change; the restored items open as before |
 | Tools | Delete a history, then in a new chat ask to restore it by its name | Found with `get_histories` and `deleted: true`, then restored |
+| Tools | Delete a history while a workflow of several steps runs in it, then restore it | The AI says beforehand that the workflow is cancelled; after the restore it does not go on |
 | Tools | `update_history` with `published: true` | Refused; the history stays private |
 | Tools | `run_tool` with an input the tool does not have | Refused, with the input's name; nothing runs |
 | Tools | With two sites connected, `get_histories` without `server`, then with each | Refused, naming both; then each site's own histories |
