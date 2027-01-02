@@ -1,6 +1,6 @@
 # Operations runbook
 
-Release, check, roll back and look after the hosted service, set up as in the [AWS guide](aws-deployment.md).
+Release, check, roll back and look after the hosted service, set up as in the [AWS guide](aws-deployment.md). For an alert or a user's report: [Troubleshooting](troubleshooting.md).
 
 - A release changes only the image of the `mcp` and `broker` containers, through [`galaxy-mcp-deploy`](../deploy/galaxy-mcp-deploy). Compose, Caddy and settings changes are a [separate, manual step](#change-the-configuration).
 - Never print `data/lightsail.env` or container environments: they hold the service's secrets.
@@ -18,9 +18,10 @@ One Lightsail instance, Compose project `galaxy-mcp` ([`deploy/lightsail.compose
 | `/var/lib/galaxy-mcp-deploy/` | `lock`, `transaction.json` (last release or rollback), `last-release.json` (last successful release), `deploy.log`. |
 | Volumes `galaxy-mcp_postgres-data`, `galaxy-mcp_caddy-data`, `galaxy-mcp_usage-data` | Database, certificates, usage counts. Volumes are not backups. |
 
-For Compose commands, go to the live directory and set:
+For Compose commands, go to the live directory and set `C`. In a root shell, leave out `sudo`.
 
 ```sh
+. /etc/galaxy-mcp/deploy.conf && cd "$LIVE_DIR"
 C="sudo docker compose --project-name galaxy-mcp --env-file data/lightsail.env -f deploy/lightsail.compose.json"
 ```
 
@@ -33,8 +34,17 @@ C="sudo docker compose --project-name galaxy-mcp --env-file data/lightsail.env -
 ## 2. Tag the release
 
 1. The commit is the tip of a push to `main` (only that one gets a Check run), reviewed, its [checks](../CONTRIBUTING.md#before-each-commit) pass, and it passed the [manual test](manual-test.md).
-2. Name: `release-YYYYMMDD[letter]-NAME`, such as `release-20261213-run-status`. Never reuse a name, even after a failed release.
-3. Tag and push:
+2. See what it ships: everything merged since the running release (`OLD`, from `sudo galaxy-mcp-deploy status`; after a rollback that names the release you left, so take the one before it from `deploy.log`), not only your change.
+
+   ```sh
+   git log --oneline --first-parent OLD..COMMIT
+   git diff --stat OLD COMMIT -- deploy .env.example
+   ```
+
+   - Compose file, Caddyfile, `CONFIG_FORMAT` or `.env.example`: [change the configuration](#change-the-configuration) before the release.
+   - `deploy/galaxy-mcp-deploy` or `deploy/server/`: [set up the server](#set-up-the-server) again after it. The user check it installs does nothing until someone connects it.
+3. Name: `release-YYYYMMDD[letter]-NAME`, such as `release-20261213-run-status`. Never reuse a name, even after a failed release.
+4. Tag and push:
 
    ```sh
    git tag -a release-YYYYMMDD-NAME COMMIT -m "Release galaxy-mcp-service:release-YYYYMMDD-NAME"
@@ -72,7 +82,7 @@ curl -s -o /dev/null -w '%{http_code}\n' https://mcp.galaxyproject.org/mcp      
 curl -s -o /dev/null -w '%{http_code}\n' https://mcp.galaxyproject.org/.well-known/oauth-authorization-server  # 200
 ```
 
-Then, in a real client, connect a test Galaxy account and call `get_galaxy_connections` and one tool the release changed.
+The third one is the broker's: the first two pass without it. Then, in a real client, connect a test Galaxy account and call `get_galaxy_connections` and one tool the release changed.
 
 ## 5. Roll back
 
@@ -83,7 +93,8 @@ sudo galaxy-mcp-deploy rollback release-YYYYMMDD-NAME
 ```
 
 - It restores the images `broker` and `mcp` ran before that release and `GALAXY_MCP_IMAGE`; other settings stay.
-- It undoes only the last successful release, once.
+- It undoes only the last successful release, once. To go back further, [release](#3-release) the older tag again: its image stays in the registry. If that refuses because the service is unhealthy, roll back first. `/var/lib/galaxy-mcp-deploy/deploy.log` shows what was released when. Afterwards do not run the rollback that `status` offers: it brings back the version you left.
+- The fault is still on `main`: fix it there before the next release.
 - It refuses when those images are gone or `GALAXY_MCP_IMAGE` was changed by hand. If it stops, fix the cause and run it again.
 - After the [legacy removal](#remove-the-legacy-hostnames-from-the-server), never roll back to a release from before it.
 
@@ -149,10 +160,20 @@ For Compose, Caddyfile or settings changes, done by hand before the release that
    - `deploy/lightsail.compose.json`, `deploy/CONFIG_FORMAT`: replace, e.g. `curl -fsSL https://raw.githubusercontent.com/goeckslab/galaxy-mcp-service/COMMIT/deploy/lightsail.compose.json -o deploy/lightsail.compose.json` (`COMMIT` in full).
    - `deploy/Caddyfile`: merge by hand; keep routes added on the server.
    - New settings: add to `data/lightsail.env`. `git diff OLD_TAG NEW_TAG -- .env.example` lists them.
-3. Check, without printing settings:
+3. Check, without printing settings. The last part names a setting that is not valid JSON, such as one with a trailing comma; Compose does not notice it:
 
    ```sh
-   $C config --quiet && $C run --rm --no-deps proxy caddy validate --config /etc/caddy/Caddyfile
+   $C config --quiet && $C run --rm --no-deps -T proxy caddy validate --config /etc/caddy/Caddyfile < /dev/null
+   python3 - <<'PY'
+   import json
+   for line in open("data/lightsail.env"):
+       name, _, value = line.partition("=")
+       if name.endswith("_JSON"):
+           value = value.strip()
+           if value[:1] in ("'", '"'): value = value[1:-1]
+           try: json.loads(value or "{}")
+           except ValueError as error: print(name, "is not valid JSON:", error)
+   PY
    ```
 
 4. Apply:
@@ -167,7 +188,20 @@ For Compose, Caddyfile or settings changes, done by hand before the release that
    - Compose or settings for a new release: nothing; the release applies them.
 5. Exit the shell, then release if needed.
 
-To undo: unpack the copy and recreate the same containers, broker and mcp on `$B` and `$M`.
+To undo: unpack the copy and recreate the same containers, broker and mcp on `$B` and `$M`. After a [key or password change](broker.md#rotate-the-encryption-key), old copies of the settings no longer work: correct the setting instead.
+
+## Security updates
+
+**Dependencies.** The [audit workflow](../.github/workflows/audit.yml) checks `main`, not what runs. To see what production has, check out its release tag and run `pnpm audit --prod`. Merge the update (Dependabot usually proposes it), then release as above.
+
+**Caddy and PostgreSQL.** The Compose file pins their images, and a release does not replace running ones. Merge the new digest, make the [configuration change](#change-the-configuration), pull the image and run `$C up -d --no-deps --wait proxy` (or `postgres`): a few seconds down. A new major version of PostgreSQL needs its migration procedure.
+
+**Ubuntu.** The service is down for a few minutes, so choose a quiet hour and say so in Slack.
+
+1. **Lightsail → Instances →** the instance **→ Snapshots → Create snapshot**, and wait until it is done.
+2. Check that no deploy runs (`sudo galaxy-mcp-deploy status`), then `sudo apt-get update && sudo apt-get upgrade`. An update of Docker restarts the containers.
+3. If `/run/reboot-required` exists: `sudo reboot`. The containers start by themselves; `mcp` may restart once while it waits for the broker, which can post a warning.
+4. [Verify](#4-verify), and delete the snapshot after a few days.
 
 ## Set up the server
 
@@ -201,7 +235,7 @@ sudo systemctl daemon-reload && sudo userdel -r actions-runner
 
 All post to Slack when the state changes.
 
-- [Public health workflow](../.github/workflows/public-health.yml), every 15 minutes: `/readyz`, `/mcp`, `/.well-known/oauth-authorization-server`. Secrets `SLACK_WEBHOOK_URL` and `SLACK_MENTION_USER_ID` in the environment `alerts` (limited to `main`); variable `PUBLIC_HOST` optional.
+- [Public health workflow](../.github/workflows/public-health.yml), every 15 minutes: `/readyz`, `/mcp`, `/.well-known/oauth-authorization-server`; amber when the certificate ends in less than 10 days. Secrets `SLACK_WEBHOOK_URL` and `SLACK_MENTION_USER_ID` in the environment `alerts` (limited to `main`); variable `PUBLIC_HOST` optional.
 - Server monitor, a systemd timer every 15 minutes: red for a missing, stopped or unhealthy container or no Docker; amber for a service that crashed and was restarted, low disk or memory, a long or unfinished deploy, a user check that did not finish, or no successful public health run for an hour.
 - [User check](../deploy/server/user-check.py), a systemd timer once a day: through `/mcp`, as a user, for each connection it holds: create or reuse a history, upload a local file, run `cat1` on it. Red when a step fails twice in a row, which can also be Galaxy itself; amber three days before a connection ends and once it has ended. It does not try signing in.
 
@@ -224,11 +258,11 @@ When the server is gone or its disk is damaged. If it is only stuck, reboot it f
 
 Lightsail snapshots hold the whole server: database, keys, settings, certificates, images and usage counts. Automatic ones are taken daily and the last seven are kept. **They are deleted together with the instance, so never delete the broken server before the new one works.**
 
-1. **Lightsail → Instances →** the instance **→ Snapshots**: open the menu (⋮) of the newest snapshot from before the damage and choose **Keep snapshot**. A copy appears under **Manual snapshots**.
+1. **Lightsail → Instances →** the instance **→ Snapshots**: open the menu (⋮) of the newest snapshot from before the damage (the first alert in Slack tells when; if in doubt, the newest) and choose **Keep snapshot**. A copy appears under **Manual snapshots**.
 2. Stop the old instance and do not start it again. Two servers with the same connections would end each other's Galaxy sign-ins.
 3. From the copy's menu, choose **Create new instance**: same Region, same or larger plan.
 4. On the new instance's **Networking** tab:
-   - Firewall: a snapshot does not carry its rules. Allow TCP 80 and 443 for everyone, restrict SSH, on IPv4 and IPv6.
+   - Firewall: a snapshot does not carry its rules. Allow TCP 80 and 443 for everyone, on IPv4 and IPv6. Limit SSH to your addresses and the console's browser SSH.
    - Move the static IP over: detach it from the old instance and attach it here. The DNS A record stays as it is; an AAAA record, if there is one, needs the new IPv6 address.
 5. Wait for the containers, which start by themselves, then [Verify](#4-verify). `sudo galaxy-mcp-deploy status` shows the release the snapshot had: if a newer one ran before the loss, redo the [configuration changes](#change-the-configuration) made since, then [release](#3-release) again.
 6. Turn on automatic snapshots for the new instance.
@@ -265,15 +299,17 @@ Logs restart with each container, so with each release. Never turn on Caddy requ
 
 ## Read usage
 
+The report script is not installed on the server. From your clone:
+
 ```sh
-sudo python3 -B deploy/usage-report.py /var/lib/docker/volumes/galaxy-mcp_usage-data/_data   # --days N, default 30
+ssh ubuntu@mcp.galaxyproject.org sudo python3 -B - /var/lib/docker/volumes/galaxy-mcp_usage-data/_data < deploy/usage-report.py   # --days N, default 30
 ```
 
 Never change `USAGE_HASH_KEY`: every returning user would count as new.
 
 ## Add a Galaxy site
 
-1. Check that the site is public HTTPS Galaxy and its API works with the service. Requests arrive as [GitHub issues](https://mcp.galaxyproject.org/support#request-site).
+1. Check that the site is public HTTPS Galaxy and its API works with the service: [run locally](../README.md#run-locally) with that site's URL and an account there, and run `cat1` on a small upload. Requests arrive as [GitHub issues](https://mcp.galaxyproject.org/support#request-site).
 2. In one commit:
    - `deploy/galaxy-instances.json`: add `"alias": "https://canonical.url"` (up to 64 of `a-z`, `0-9`, `_`, `-`, starting with a letter or digit). Never change or remove an existing line.
    - `apps/broker/src/sites.ts`: add the display name to `knownSites`.
