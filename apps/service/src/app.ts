@@ -120,7 +120,9 @@ export function createApp(options: AppOptions = {}) {
     const id = requestId(req.header("x-request-id"));
     req.headers["x-request-id"] = id;
     res.setHeader("x-request-id", id);
-    res.on("finish", () => {
+    const start = performance.now();
+    // "finish" never comes when the client leaves before the answer.
+    res.on("close", () => {
       const body: unknown = req.path === "/mcp" ? req.body : undefined;
       metadataLog(
         {
@@ -131,7 +133,8 @@ export function createApp(options: AppOptions = {}) {
             req.method,
             id,
           ),
-          http_status: res.statusCode,
+          duration_ms: Math.round(performance.now() - start),
+          ...(res.writableFinished ? { http_status: res.statusCode } : { client_left: true }),
           ...(typeof res.locals.jsonrpc_error_code === "number" && {
             jsonrpc_error_code: res.locals.jsonrpc_error_code,
           }),
