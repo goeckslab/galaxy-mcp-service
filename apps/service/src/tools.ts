@@ -33,6 +33,8 @@ export const toolTitles: Readonly<Record<string, string>> = {
   show_datasets: "Show datasets",
   show_histories: "Show Galaxy histories",
   show_history: "Show history contents",
+  update_history: "Rename, delete or restore history",
+  update_dataset: "Rename, delete or restore dataset",
   cancel_workflow_invocation: "Cancel workflow invocation",
   create_collection: "Create dataset collection",
   create_history: "Create history",
