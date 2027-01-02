@@ -313,7 +313,7 @@ export function siteFields(
         `<a href="${escapeHtml(sites.requestUrl)}" target="_blank" rel="noopener noreferrer">` +
         "Request it</a>.</p>\n" +
         '<input name="other_site" type="text" autocomplete="off" maxlength="255" ' +
-        'placeholder="Address, such as galaxy.example.org" aria-label="Galaxy site address">\n' +
+        'placeholder="Such as galaxy.example.org" aria-label="Galaxy site address">\n' +
         '<input name="other_key" type="password" autocomplete="off" maxlength="4096" ' +
         'placeholder="API key, or leave it empty" ' +
         'aria-label="API key for that site"></div></details>'
