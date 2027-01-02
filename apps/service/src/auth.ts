@@ -234,7 +234,7 @@ export async function loadUniversalAuth(config: UniversalAuthConfig): Promise<Un
       const connections = values.map((value) => ({
         instance: value.instance,
         baseUrl: instances.get(value.instance)!,
-        fetchImpl,
+        ...(config.fetchImpl && { fetchImpl: config.fetchImpl }),
         ...("access_token" in value
           ? { apiKey: value.access_token, tokenType: "bearer" as const }
           : { apiKey: value.api_key }),

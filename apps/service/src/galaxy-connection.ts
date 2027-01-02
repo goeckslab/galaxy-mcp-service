@@ -3,6 +3,8 @@ import { createGalaxyContext } from "@galaxyproject/galaxy-ops";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import { z } from "zod";
 
+import { leanFetch } from "./lean-fetch.js";
+
 export interface GalaxyConnection {
   instance?: string;
   baseUrl: string;
@@ -64,49 +66,37 @@ function requestFetch(
   connection: { fetchImpl?: typeof fetch; tokenType?: "bearer" | undefined },
   signal: AbortSignal,
 ): typeof fetch {
-  const fetchImpl = connection.fetchImpl ?? fetch;
+  const { fetchImpl = leanFetch, tokenType } = connection;
   return async (input, init) => {
+    const request = input instanceof Request && !init ? input : new Request(input, init);
     const requestSignal = AbortSignal.any([
       signal,
-      ...(input instanceof Request ? [input.signal] : []),
-      ...(init?.signal ? [init.signal] : []),
+      request.signal,
       // Each HTTP exchange has a deadline; a job may still be polled for longer.
       AbortSignal.timeout(60_000),
     ]);
     requestSignal.throwIfAborted();
-    // Once the headers are in, garbage collection can cut Node's own link from the signal to the
-    // body (nodejs/node#55428), and a reply that stops half way would hang. The pipe keeps it.
-    const send = async (options?: RequestInit) => {
-      const ask = () =>
-        fetchImpl(input instanceof Request ? input.clone() : input, {
-          ...options,
-          redirect: "error",
-          signal: requestSignal,
-        });
-      const giveUpAt = Date.now() + 20_000;
-      let reply = await ask();
-      for (let wait = 1000; reply.status === 429; wait *= 2) {
-        const asked = Number(reply.headers.get("retry-after")) * 1000;
-        // Spread out, so that the calls refused together do not come back together.
-        const pause = (asked || wait) * (1 + Math.random() / 2);
-        if (Date.now() + pause > giveUpAt) break;
-        await reply.body?.cancel();
-        await sleep(pause, undefined, { signal: requestSignal });
-        reply = await ask();
-      }
-      return new Response(
-        reply.body && reply.body.pipeThrough(new TransformStream(), { signal: requestSignal }),
-        reply,
-      );
+    const token = request.headers.get("x-api-key");
+    if (tokenType === "bearer" && token) {
+      request.headers.delete("x-api-key");
+      request.headers.set("authorization", `Bearer ${token}`);
+    }
+    const ask = () => {
+      // A body can be read once, and a refused request is sent again.
+      const message = request.body ? request.clone() : request;
+      return fetchImpl(message, { redirect: "error", signal: requestSignal });
     };
-    if (connection.tokenType !== "bearer") return send(init);
-    const headers = new Headers(
-      init?.headers ?? (input instanceof Request ? input.headers : undefined),
-    );
-    const token = headers.get("x-api-key");
-    headers.delete("x-api-key");
-    if (token) headers.set("authorization", `Bearer ${token}`);
-    return send({ ...init, headers });
+    const giveUpAt = Date.now() + 20_000;
+    let reply = await ask();
+    for (let wait = 1000; reply.status === 429; wait *= 2) {
+      const asked = Number(reply.headers.get("retry-after")) * 1000;
+      // Spread out, so that the calls refused together do not come back together.
+      const pause = (asked || wait) * (1 + Math.random() / 2);
+      if (Date.now() + pause > giveUpAt) break;
+      await sleep(pause, undefined, { signal: requestSignal });
+      reply = await ask();
+    }
+    return reply;
   };
 }
 
