@@ -23,7 +23,7 @@ Create `data/lightsail.env`, owner-only, without printing values. Single-quote J
 | `GALAXY_MCP_IMAGE` | `ghcr.io/goeckslab/galaxy-mcp-service@sha256:DIGEST`, pulled beforehand, or a tag built as below. Compose never pulls it. |
 | `POSTGRES_PASSWORD` | At least 32 random characters, only letters, digits, `_` and `-` (it is part of a URL). Keep it stable. |
 | `BROKER_ENCRYPTION_KEY`, `BROKER_COOKIE_KEYS_JSON`, `BROKER_JWKS_JSON`, `BROKER_RESOURCE_CLIENT_SECRET`, `BROKER_CLIENTS_JSON`, `GALAXY_INSTANCES_JSON` | As in the [broker guide](broker.md#start-the-broker). Optional: `BROKER_LOOKUP_KEY`, `BROKER_PREVIOUS_ENCRYPTION_KEYS`, `BROKER_GALAXY_LOGINS_JSON`, `BROKER_HIDDEN_SITES_JSON`. |
-| `USAGE_HASH_KEY` | `openssl rand -base64 48`. Back it up with the broker keys and never change it: every returning user would count as new. |
+| `USAGE_HASH_KEY` | `openssl rand -base64 48`. Never change it: every returning user would count as new. |
 
 ### Start
 
@@ -43,7 +43,7 @@ On an empty database one broker can fail its first start; run `up` again. MCP ca
 
 - Never run `compose config` without `--quiet`, dump container environments, or capture secret files in logs or screenshots.
 - Never run `down --volumes` on production. Volumes are not backups.
-- Back up the database and broker keys separately, encrypted, and test a restore before public onboarding.
+- Turn on automatic snapshots of the instance before public onboarding. They hold the database and its keys: restrict who can use them. [Restore from one](operations.md#restore-a-lost-server).
 - PostgreSQL major upgrades need its migration procedure, not a new image tag.
 - Never replace OAuth with a shared key to get a green health check.
 - Deployment-specific Caddy routes (ownership challenges, reviewer media) go only in the live Caddyfile, never in the repository.
