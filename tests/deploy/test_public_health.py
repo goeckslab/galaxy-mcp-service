@@ -11,8 +11,11 @@ SCRIPT = Path(__file__).resolve().parents[2] / ".github/scripts/public-health.sh
 COMMANDS = {
     "curl": """[ -e "$FAKE/down" ] && { printf 502; exit; }
     case "${!#}" in */mcp) printf 401 ;; *) printf 200 ;; esac""",
-    "openssl": '[ "$1" = s_client ] || cat "$FAKE/enddate"',
-    "python3": 'shift; echo "$*" >> "$FAKE/posts"',
+    "openssl": """case "$*" in
+      "s_client -connect mcp.example.org:443 -servername mcp.example.org") cat "$FAKE/enddate" ;;
+      x509*) cat ;;
+    esac""",
+    "python3": 'shift; [ ! -e "$FAKE/slack-down" ] && echo "$*" >> "$FAKE/posts"',
 }
 
 
@@ -29,13 +32,12 @@ class PublicHealthTest(unittest.TestCase):
         ends = datetime.now(UTC) + timedelta(days=days)
         (self.root / "enddate").write_text(f"notAfter={ends:%b %d %H:%M:%S %Y} GMT\n")
 
-    def run_check(self):
+    def run_check(self, exit_code=0):
         """The Slack posts of one run."""
         posts = self.root / "posts"
         posts.unlink(missing_ok=True)
-        subprocess.run(
+        run = subprocess.run(
             ["bash", SCRIPT],
-            check=True,
             capture_output=True,
             timeout=20,
             env={
@@ -46,13 +48,14 @@ class PublicHealthTest(unittest.TestCase):
                 "RETRY_SECONDS": "0",
             },
         )
+        self.assertEqual(run.returncode, exit_code)
         return posts.read_text() if posts.exists() else ""
 
     def test_warns_once_before_the_certificate_ends(self):
         self.certificate(days=11)
         self.assertEqual(self.run_check(), "")
         self.certificate(days=9)
-        self.assertRegex(self.run_check(), r"^amber .*certificate not renewed.* Ends=\w+ \d+ ")
+        self.assertRegex(self.run_check(), r"^amber .*certificate not renewed.* Certificate ends=\w+ \d+ ")
         self.assertEqual(self.run_check(), "")
         self.certificate(days=64)
         self.assertRegex(self.run_check(), r"^green ")
@@ -70,6 +73,13 @@ class PublicHealthTest(unittest.TestCase):
         self.run_check()
         (self.root / "enddate").write_text("")
         self.assertEqual(self.run_check(), "")
+
+    def test_a_warning_that_slack_refused_is_sent_again(self):
+        self.certificate(days=9)
+        (self.root / "slack-down").touch()
+        self.assertEqual(self.run_check(exit_code=1), "")
+        (self.root / "slack-down").unlink()
+        self.assertRegex(self.run_check(), r"^amber ")
 
 
 if __name__ == "__main__":

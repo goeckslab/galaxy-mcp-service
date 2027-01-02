@@ -27,7 +27,7 @@ min_days=10
 ends=$(timeout 15 openssl s_client -connect "$PUBLIC_HOST:443" -servername "$PUBLIC_HOST" < /dev/null 2> /dev/null |
   openssl x509 -noout -enddate 2> /dev/null | cut -d= -f2)
 if [ -n "$failed" ]; then state=down
-elif [ -z "$ends" ]; then state=${delivered/down/up} # one unread certificate changes nothing
+elif [ -z "$ends" ]; then state=${delivered/down/up} # an unread certificate never raises or clears the warning
 elif [ "$(date -d "$ends" +%s)" -lt "$(date -d "+$min_days days" +%s)" ]; then state=expiring
 else state=up; fi
 echo "Checks on $PUBLIC_HOST: ${failed:- all pass}. Certificate ends: ${ends:-unknown}. Last delivered alert: $delivered."
@@ -40,9 +40,9 @@ notify() { python3 deploy/server/notify-slack.py "$@"; }
 if [ $state = down ]; then
   notify red "Galaxy MCP — DOWN" "Host=$PUBLIC_HOST" "Failed=$failed" || exit 1
 elif [ $state = expiring ]; then
-  notify amber "Galaxy MCP — certificate not renewed" "Host=$PUBLIC_HOST" "Ends=$ends" || exit 1
+  notify amber "Galaxy MCP — certificate not renewed" "Host=$PUBLIC_HOST" "Certificate ends=$ends" "Checks=all three pass" || exit 1
 else
-  notify green "Galaxy MCP — recovered" "Host=$PUBLIC_HOST" "Checks=all three pass" || exit 1
+  notify green "Galaxy MCP — recovered" "Host=$PUBLIC_HOST" "Certificate ends=${ends:-unknown}" "Checks=all three pass" || exit 1
 fi
 mkdir -p "$(dirname "$STATE_FILE")" && echo $state > "$STATE_FILE"
 echo "changed=true" >> "${GITHUB_OUTPUT:-/dev/null}"
