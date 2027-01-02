@@ -318,6 +318,41 @@ describe("HTTP MCP service", () => {
     }
   });
 
+  it("tells a client that stays on a newer MCP to reconnect, and agrees on a version with a new one", async () => {
+    const response = await fetch(`${baseUrl}/mcp`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        "mcp-protocol-version": "2026-07-28",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 7,
+        method: "tools/call",
+        params: { name: "get_user", arguments: {} },
+      }),
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      id: 7,
+      error: {
+        code: -32022,
+        message: expect.stringContaining("reconnect") as string,
+        data: { requested: "2026-07-28" },
+      },
+    });
+
+    const client = new Client(
+      { name: "newer-client", version: "1" },
+      { versionNegotiation: { mode: "auto" } },
+    );
+    await client.connect(new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`)));
+    expect(client.getNegotiatedProtocolVersion()).toBe("2025-11-25");
+    expect((await client.listTools()).tools).not.toHaveLength(0);
+    await client.close();
+  });
+
   it("accepts legacy initialize", async () => {
     const response = await fetch(`${baseUrl}/mcp`, {
       method: "POST",

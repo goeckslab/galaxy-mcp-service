@@ -6,6 +6,7 @@ import {
 } from "@modelcontextprotocol/sdk/server/auth/router.js";
 import { hostHeaderValidation } from "@modelcontextprotocol/sdk/server/middleware/hostHeaderValidation.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { SUPPORTED_PROTOCOL_VERSIONS } from "@modelcontextprotocol/sdk/types.js";
 
 import { extractRequestMetadata, metadataLog, requestId } from "./request-log.js";
 
@@ -165,6 +166,21 @@ export function createApp(options: AppOptions = {}) {
         jsonrpc: "2.0",
         id: null,
         error: { code: -32600, message: "Send one message per request." },
+      });
+      return;
+    }
+    // A client that connected to a release with a newer MCP keeps to it until it connects again.
+    const version = req.header("mcp-protocol-version");
+    if (version !== undefined && !SUPPORTED_PROTOCOL_VERSIONS.includes(version)) {
+      res.locals.jsonrpc_error_code = -32022;
+      res.status(400).json({
+        jsonrpc: "2.0",
+        id: (req.body as { id?: string | number } | undefined)?.id ?? null,
+        error: {
+          code: -32022,
+          message: `This server does not speak MCP ${version}. Nothing was sent to Galaxy. Ask the user to reconnect the Galaxy server (in Claude Code: /mcp), then try again.`,
+          data: { supported: SUPPORTED_PROTOCOL_VERSIONS, requested: version },
+        },
       });
       return;
     }
