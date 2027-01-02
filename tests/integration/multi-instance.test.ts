@@ -2,215 +2,151 @@ import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { loadUniversalAuth } from "../../apps/service/src/auth.js";
-import { createUsage } from "../../apps/service/src/usage.js";
-import { modernRequest, startTestService } from "../helpers/service.js";
-import { galaxyReply, otherReply } from "../helpers/galaxy-reply.js";
 
-it("routes one authorization concurrently across sites with identical handles and no fallback or credential disclosure", async () => {
-  const issuer = "https://auth.example.test";
-  const resource = "http://127.0.0.1/mcp";
-  const calls: Request[] = [];
-  const png =
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
-  const instances = { us: "https://us.example.test", eu: "https://eu.example.test/galaxy" };
-  const auth = await loadUniversalAuth({
-    metadataUrl: `${issuer}/.well-known/oauth-authorization-server`,
-    resourceServerUrl: resource,
-    introspectionClientId: "resource",
-    introspectionClientSecret: "fixture-secret",
-    instancesJson: JSON.stringify(instances),
-    fetchImpl: async (input, init) => {
-      const request = new Request(input, init);
-      const url = new URL(request.url);
-      if (url.origin === issuer) {
-        if (request.method === "GET")
-          return otherReply({
-            issuer,
-            authorization_endpoint: `${issuer}/auth`,
-            token_endpoint: `${issuer}/token`,
-            introspection_endpoint: `${issuer}/introspect`,
-            introspection_endpoint_auth_methods_supported: ["client_secret_basic"],
-            code_challenge_methods_supported: ["S256"],
-            response_types_supported: ["code"],
-            scopes_supported: ["galaxy:full"],
-            token_endpoint_auth_methods_supported: ["none"],
-          });
-        return otherReply({
-          active: true,
-          iss: issuer,
-          aud: resource,
-          sub: "bundle-owner",
-          client_id: "client",
-          exp: Math.floor(Date.now() / 1000) + 600,
-          scope: "galaxy:full",
-          galaxy_connections: Object.entries(instances).map(([instance, url]) => ({
-            instance,
-            url,
-            api_key: `fixture-${instance}-key`,
-          })),
-        });
-      }
-      calls.push(request);
+import { createUsage } from "../../apps/service/src/usage.js";
+import { galaxyReply, otherReply } from "../helpers/galaxy-reply.js";
+import { callTool, startTestService, testAuth } from "../helpers/service.js";
+
+it("sends each call to the site it names, never to another, and counts it there", async () => {
+  const sites = { us: "https://us.example.test", eu: "https://eu.example.test/galaxy" };
+  const requests: string[] = [];
+  const auth = await testAuth(
+    sites,
+    () => ({
+      galaxy_connections: Object.entries(sites).map(([instance, url]) => ({
+        instance,
+        url,
+        api_key: `secret-${instance}`,
+      })),
+    }),
+    (request, url) => {
       const site = url.host === "us.example.test" ? "us" : "eu";
-      expect(url.href.startsWith(instances[site] + "/api/")).toBe(true);
-      expect(request.headers.get("x-api-key")).toBe(`fixture-${site}-key`);
-      expect(request.redirect).toBe("error");
-      const dataset = {
-        id: "d1",
-        name: `${site} report`,
-        state: "ok",
-        file_ext: "html",
-        extension: "html",
-        history_content_type: "dataset",
-      } as const;
-      if (url.pathname.endsWith("/api/histories"))
-        return request.method === "POST"
-          ? galaxyReply("/api/histories", { id: "h1", name: `${site} created history` }, "post")
-          : galaxyReply("/api/histories", [{ id: "h1", name: `${site} history` }]);
-      if (url.pathname.endsWith("/api/histories/h1/contents"))
-        return galaxyReply("/api/histories/{history_id}/contents", [dataset]);
-      if (url.pathname.endsWith("/api/datasets/d1/display"))
-        return new Response(`<h1>${site} findings</h1><img src="data:image/png;base64,${png}">`);
-      if (url.pathname.endsWith("/api/datasets/d1/get_content_as_text"))
-        return galaxyReply("/api/datasets/{dataset_id}/get_content_as_text", {
-          item_data: `<h1>${site} findings</h1>`,
-          truncated: false,
-        });
-      if (url.pathname.endsWith("/api/datasets/d1"))
-        return galaxyReply("/api/datasets/{dataset_id}", dataset);
-      if (url.pathname.endsWith("/api/tool_requests/r1"))
-        return galaxyReply("/api/tool_requests/{id}", {
-          state: "submitted",
-          jobs: [{ id: "j1" }],
-          implicit_collections: [],
-        });
-      if (url.pathname.endsWith("/api/jobs/j1"))
-        return galaxyReply("/api/jobs/{job_id}", {
-          id: "j1",
-          state: site === "us" ? "ok" : "running",
-          history_id: "h1",
-        });
-      throw new Error(`Unexpected fixture route: ${url.pathname}`);
+      expect(url.href.startsWith(`${sites[site]}/api/`)).toBe(true);
+      expect(request.headers.get("x-api-key")).toBe(`secret-${site}`);
+      requests.push(`${request.method} ${url.href}`);
+      // Both sites use the same ids.
+      const history = { id: "h1", name: `${site} history` };
+      if (url.pathname.endsWith("/api/tools/cat1")) return otherReply({ id: "cat1", inputs: [] });
+      return request.method === "POST"
+        ? galaxyReply("/api/histories", history, "post")
+        : galaxyReply("/api/histories", [history]);
     },
-  });
+  );
   const usageDir = mkdtempSync(join(tmpdir(), "usage-"));
   const usage = createUsage(usageDir, Buffer.alloc(32, 1));
   const service = await startTestService({ auth, usage });
-  const call = async (name: string, args: Record<string, unknown> = {}) => {
-    const request = modernRequest("tools/call", { name, arguments: args });
-    request.headers.set("authorization", "Bearer fixture-bundle-token");
-    const response = await fetch(`${service.baseUrl}/mcp`, {
-      method: "POST",
-      headers: request.headers,
-      body: JSON.stringify(request.body),
-    });
-    expect(response.status).toBe(200);
-    const value = await response.json();
-    expect(value.error).toBeUndefined();
-    expect(JSON.stringify(value)).not.toMatch(/fixture-(us|eu)-key|fixture-bundle-token/);
-    return value.result;
-  };
+  const call = (name: string, args: Record<string, unknown>) =>
+    callTool(service.baseUrl, name, args, "token");
   try {
-    expect((await call("get_galaxy_connections")).structuredContent.connections).toEqual(
-      Object.entries(instances).map(([instance, url]) => ({ instance, url })),
-    );
-    const beforePanel = calls.length;
-    expect((await call("show_galaxy")).structuredContent).toMatchObject({
-      view: "workspace",
-      connections: [
-        { instance: "us", url: instances.us },
-        { instance: "eu", url: instances.eu },
-      ],
-    });
-    expect(calls).toHaveLength(beforePanel); // Opening a multi-site panel does not silently pick a site.
-    expect((await call("show_galaxy", { instance: "eu" })).structuredContent.initial).toMatchObject(
-      {
-        galaxy: { instance: "eu", url: instances.eu },
-        histories: [{ name: "eu history" }],
-      },
-    );
-    expect(
-      (await call("show_galaxy", { instance: "us", kind: "tool", runId: "r1" })).structuredContent
-        .initial,
-    ).toMatchObject({
-      galaxy: { instance: "us", url: instances.us },
-      run: { kind: "tool", id: "r1", state: "completed" },
-    });
-    const beforeInvalid = calls.length;
-    expect((await call("show_galaxy", { instance: "us", kind: "tool" })).isError).toBe(true);
-    expect(calls).toHaveLength(beforeInvalid);
-    const routes: [string, Record<string, unknown>][] = [
+    for (const [name, args] of [
       ["get_histories", {}],
-      ["get_history_contents", { historyId: "h1" }],
-      ["show_dataset", { datasetId: "d1" }],
-      ["get_dataset_html", { datasetId: "d1" }],
-      ["read_dataset_report", { datasetId: "d1", includeImage: true }],
-      ["get_run_status", { kind: "tool", runId: "r1" }],
-      ["create_history", { historyName: "Requested history" }],
-    ];
-    for (const [name, args] of routes) {
-      for (const selector of [{}, { instance: "unknown" }, { instance: instances.eu }]) {
-        const before = calls.length;
-        const rejected = await call(name, { ...args, ...selector });
-        expect(rejected.isError).toBe(true);
-        expect(rejected.content[0].text).toContain("No Galaxy request was sent");
-        expect(calls).toHaveLength(before);
+      ["create_history", { history_name: "New" }],
+      ["get_tool_input_template", { tool_id: "cat1" }],
+    ] as const) {
+      const before = requests.length;
+      for (const selector of [
+        {},
+        { server: "unknown" },
+        { server: "constructor" },
+        { server: sites.eu },
+      ]) {
+        const refused = await call(name, { ...args, ...selector });
+        expect(refused.isError).toBe(true);
+        expect(refused.text).toMatch(/us, eu/);
       }
-      const pair = await Promise.all(
-        Object.entries(instances).map(async ([instance, url]) => {
-          const result = await call(name, { ...args, instance });
-          expect(result.isError, JSON.stringify(result)).not.toBe(true);
-          expect(result.structuredContent.galaxy).toEqual({ instance, url });
-          expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent);
-          if (name === "read_dataset_report")
-            expect(result.content).toContainEqual({
-              type: "image",
-              mimeType: "image/png",
-              data: png,
-            });
-          if (name === "get_dataset_html")
-            expect(result._meta.html).toContain(`${instance} findings`);
-          return result.structuredContent;
-        }),
+      expect(requests).toHaveLength(before);
+      const answers = await Promise.all(
+        ["us", "eu"].map((server) => call(name, { ...args, server })),
       );
-      if (name === "get_histories")
-        expect(pair.map((value) => value.histories[0].name)).toEqual(["us history", "eu history"]);
-      if (name === "get_run_status")
-        expect(pair.map((value) => value.run.state)).toEqual(["completed", "running"]);
+      expect(answers.map(({ value }) => value.server)).toEqual(["us", "eu"]);
     }
-    expect(service.logs.join("\n")).not.toMatch(/fixture-(us|eu)-key|fixture-bundle-token/);
-    // Every call is counted under the site it reached; a site the model made up is not recorded.
+    // A name no tool has is free text, so it is not counted.
+    await call("my-private-note", {}).catch(() => undefined);
     const [day] = readdirSync(join(usageDir, "calls"));
     const counted = readFileSync(join(usageDir, "calls", day!), "utf8")
+      .trim()
       .split("\n")
-      .filter(Boolean)
-      .map((line) => JSON.parse(line));
-    const bySite = (entries: { site: string }[]) =>
-      entries.map((entry) => JSON.stringify(entry)).sort();
-    expect(bySite(counted.filter((entry) => entry.tool === "get_histories"))).toEqual(
-      bySite([
-        ...Array(3).fill({ tool: "get_histories", client: "client", site: "", ok: false }),
-        { tool: "get_histories", client: "client", site: "us", ok: true },
-        { tool: "get_histories", client: "client", site: "eu", ok: true },
-      ]),
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(new Set(counted.map(({ tool }) => tool))).toEqual(
+      new Set(["get_histories", "create_history", "get_tool_input_template"]),
     );
-    expect(new Set(counted.map((entry) => entry.site))).toEqual(new Set(["", "us", "eu"]));
-    expect(readdirSync(join(usageDir, "active")).sort()).toEqual([
-      `day-${day!.slice(0, 10)}.txt`,
-      `month-${day!.slice(0, 7)}.txt`,
+    const byOutcome = counted
+      .filter(({ tool }) => tool === "get_histories")
+      .map(({ client, site, ok }) => `${client} ${site || "-"} ${ok}`)
+      .sort();
+    expect(byOutcome).toEqual([
+      "client - false",
+      "client - false",
+      "client - false",
+      "client - false",
+      "client eu true",
+      "client us true",
     ]);
-    expect(
-      readFileSync(join(usageDir, "active", `day-${day!.slice(0, 10)}.txt`), "utf8")
-        .trim()
-        .split("\n"),
-    ).toHaveLength(1);
-    expect(
-      JSON.stringify(readdirSync(usageDir, { recursive: true })) +
-        readFileSync(join(usageDir, "active", `day-${day!.slice(0, 10)}.txt`), "utf8"),
-    ).not.toContain("bundle-owner");
+    const kept = readdirSync(usageDir, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => readFileSync(join(entry.parentPath, entry.name), "utf8"));
+    expect(kept.join("\n")).not.toContain("account-1");
+    expect(service.logs.join("\n")).not.toMatch(/secret-|account-1/);
   } finally {
     usage.stop();
+    await service.stop();
+  }
+});
+
+it("starts nothing for a client that left while its token was checked", async () => {
+  const requests: string[] = [];
+  let release = () => {};
+  const checking = new Promise<void>((resolve) => (release = resolve));
+  let asked = () => {};
+  const introspected = new Promise<void>((resolve) => (asked = resolve));
+  const auth = await testAuth(
+    { us: "https://us.example.test" },
+    () => ({
+      galaxy_connections: [{ instance: "us", url: "https://us.example.test", api_key: "secret" }],
+    }),
+    (request) => {
+      requests.push(request.url);
+      return otherReply({});
+    },
+  );
+  const { verifier } = auth;
+  const service = await startTestService({
+    auth: {
+      ...auth,
+      verifier: {
+        async verifyAccessToken(token) {
+          asked();
+          await checking;
+          return verifier.verifyAccessToken(token);
+        },
+      },
+    },
+  });
+  try {
+    const client = new AbortController();
+    const call = fetch(`${service.baseUrl}/mcp`, {
+      method: "POST",
+      signal: client.signal,
+      headers: {
+        authorization: "Bearer token",
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "create_history", arguments: { history_name: "New" } },
+      }),
+    }).catch(() => undefined);
+    await introspected;
+    client.abort();
+    await call;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(requests).toEqual([]);
+  } finally {
     await service.stop();
   }
 });

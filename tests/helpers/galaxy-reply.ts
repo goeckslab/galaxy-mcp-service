@@ -31,17 +31,14 @@ type Partly<T> = T extends readonly (infer U)[]
 /**
  * A fake Galaxy's successful answer. A field or value the endpoint does not have is a type error,
  * so a test cannot pass on something the real Galaxy never sends; fields may be left out. Write
- * the answer in the call, or give its variable the type `GalaxyAnswer`: TypeScript lets extra
- * fields through from an untyped variable.
+ * the answer in the call: TypeScript lets extra fields through from an untyped variable.
  */
 export const galaxyReply = <P extends keyof GalaxyApiPaths, M extends Method = "get">(
   _path: P,
   body: GalaxyAnswer<P, M>,
   _method?: M,
 ) => Response.json(body);
-export type GalaxyAnswer<P extends keyof GalaxyApiPaths, M extends Method = "get"> = Partly<
-  Answer<P, M>
->;
+type GalaxyAnswer<P extends keyof GalaxyApiPaths, M extends Method = "get"> = Partly<Answer<P, M>>;
 
 /** An answer Galaxy's description does not cover: an OAuth server, or an undescribed endpoint. */
 export const otherReply = (body: unknown) => Response.json(body);

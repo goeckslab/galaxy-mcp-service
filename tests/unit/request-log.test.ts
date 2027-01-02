@@ -3,27 +3,11 @@ import { describe, expect, it } from "vitest";
 import {
   CLIENT_CAPABILITIES_META_KEY,
   CLIENT_INFO_META_KEY,
-  PROTOCOL_VERSION_META_KEY,
   extractRequestMetadata,
   redactSecrets,
-  requireModernProtocolHeader,
 } from "../../apps/service/src/request-log.js";
 
-const body = {
-  jsonrpc: "2.0",
-  id: 1,
-  method: "tools/list",
-  params: { _meta: { [PROTOCOL_VERSION_META_KEY]: "2026-07-28" } },
-};
-
-describe("protocol boundary", () => {
-  it("accepts a matching modern version header and rejects missing or conflicting values", () => {
-    expect(requireModernProtocolHeader(body, "2026-07-28")).toBeUndefined();
-    expect(requireModernProtocolHeader(body)).toMatchObject({ code: -32020 });
-    expect(requireModernProtocolHeader(body, "2025-11-25")).toMatchObject({ code: -32020 });
-    expect(requireModernProtocolHeader({ method: "initialize" })).toBeUndefined();
-  });
-
+describe("request log", () => {
   it("redacts credentials and credential-bearing URLs", () => {
     const redacted = JSON.stringify(
       redactSecrets({

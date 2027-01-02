@@ -14,3 +14,4 @@ __pycache__/
 *.tsbuildinfo
 *.log
 .venv-ansible/
+*.rdb

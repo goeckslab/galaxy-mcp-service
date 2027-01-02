@@ -30,6 +30,13 @@ describe("Requests the MCP endpoint cannot read", () => {
     expect((await response.json()).error).toEqual({ code: -32600, message: "Invalid request" });
   });
 
+  it("refuses a batch, which could start many calls at once", async () => {
+    const ping = { jsonrpc: "2.0", method: "ping" };
+    const response = await post(JSON.stringify([1, 2].map((id) => ({ ...ping, id }))));
+    expect(response.status).toBe(400);
+    expect((await response.json()).error.message).toBe("Send one message per request.");
+  });
+
   it("answers a body over the limit with 413", async () => {
     const response = await post(JSON.stringify({ padding: "x".repeat(8 * 1024 * 1024) }));
     expect(response.status).toBe(413);

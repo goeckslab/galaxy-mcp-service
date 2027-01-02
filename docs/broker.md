@@ -55,7 +55,7 @@ sequenceDiagram
 
 - A site set up for [Galaxy sign-in](#galaxy-sign-in) also offers a sign-in at that site's login provider instead of a key; introspection then returns `access_token` instead of `api_key`.
 - Only `mcp`, with the resource client's secret, gets credentials back from introspection; the client never sees them.
-- The token decides which sites a call may use. With more than one site, the tool's `instance` argument picks one.
+- The token decides which sites a call may use. With more than one site, the tool's `server` argument picks one.
 
 ## Start the broker
 

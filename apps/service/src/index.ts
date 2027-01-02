@@ -65,7 +65,6 @@ const auth =
     : undefined;
 
 const service = createApp({
-  host,
   ...(auth && { auth }),
   ...(galaxyUrl && galaxyApiKey && { galaxy: { baseUrl: galaxyUrl, apiKey: galaxyApiKey } }),
   ...(publicBaseUrl && { publicBaseUrl }),
@@ -84,7 +83,7 @@ async function shutdown(signal: string): Promise<void> {
   await new Promise<void>((resolve, reject) =>
     httpServer.close((error) => (error === undefined ? resolve() : reject(error))),
   );
-  await service.close();
+  service.close();
 }
 
 process.once("SIGINT", () => void shutdown("SIGINT"));
