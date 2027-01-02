@@ -85,6 +85,7 @@ sudo galaxy-mcp-deploy rollback release-YYYYMMDD-NAME
 - It undoes only the last successful release, once.
 - It refuses when those images are gone or `GALAXY_MCP_IMAGE` was changed by hand. If it stops, fix the cause and run it again.
 - After the [legacy removal](#remove-the-legacy-hostnames-from-the-server), never roll back to a release from before it.
+- A release from before the [user check](#set-up-the-user-check) does not know it: the check then fails daily and the monitor turns amber after 26 hours. Until the next release, stop the check on its machine (`sudo systemctl disable --now galaxy-mcp-user-check.timer`) and here run `sudo rm /var/lib/docker/volumes/galaxy-mcp_usage-data/_data/user-check`. Afterwards start it with `enable --now`.
 
 ### Roll back by hand
 
@@ -209,7 +210,7 @@ GitHub turns off scheduled workflows after 60 days without repository activity (
 
 ### Set up the user check
 
-It runs on a machine other than the production server, such as an always-on [staging server](manual-test.md#staging-when-needed): the test account's key then never lies on the production server, and the check comes from outside, as users do. It needs Python and systemd, about 30 MB of memory for a few minutes a day, and outgoing HTTPS. A copy of the service on the same machine can be released, rolled back or stopped without touching it. Deleting the machine ends the check: set it up elsewhere first.
+It runs on a machine other than the production server, such as an always-on [staging server](manual-test.md#staging-when-needed): the test account's key then is never in a file on the production server, and the check comes from outside, as users do. It needs Python and systemd, about 30 MB of memory for a few minutes a day, and outgoing HTTPS. A copy of the service on the same machine can be released, rolled back or stopped without touching it. Deleting the machine ends the check: set it up elsewhere first.
 
 1. On that machine, paste the block of [Set up the server](#set-up-the-server) with `user-check.yml` instead of `setup.yml` in its last line, and `{}` as the variables. Run it again after a release that changes `deploy/server/`.
 2. Put a Slack webhook in `/etc/galaxy-mcp-user-check/slack.env` (`sudo nano`), one of its own for the same channel, so that either can be withdrawn alone. Test it: `sudo bash -c 'set -a; . /etc/galaxy-mcp-user-check/slack.env; python3 -I /usr/local/lib/galaxy-mcp-user-check/notify-slack.py success "Galaxy user check installed"'`.
