@@ -19,18 +19,25 @@ COPY deploy deploy
 COPY .gitignore .prettierrc.json eslint.config.mjs vitest.config.ts ./
 RUN pnpm check
 
+# Apart from the runtime image, which would otherwise carry pnpm and its download cache.
+FROM base AS modules
+
+WORKDIR /app
+RUN corepack enable
+
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/service/package.json apps/service/package.json
+COPY apps/broker/package.json apps/broker/package.json
+RUN pnpm install --prod --frozen-lockfile
+
 FROM base AS runtime
 
 WORKDIR /app
-RUN corepack enable && chown node:node /app
-
-COPY --chown=node:node LICENSE package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY --chown=node:node apps/service/package.json apps/service/package.json
-COPY --chown=node:node apps/broker/package.json apps/broker/package.json
-
+RUN chown node:node /app
 USER node
-RUN pnpm install --prod --frozen-lockfile
 
+COPY --chown=node:node LICENSE ./
+COPY --chown=node:node --from=modules /app ./
 COPY --chown=node:node --from=build /app/apps/service/dist apps/service/dist
 COPY --chown=node:node --from=build /app/apps/service/src/report-reader.py apps/service/dist/report-reader.py
 COPY --chown=node:node --from=build /app/apps/service/public apps/service/public
@@ -43,7 +50,8 @@ ENV NODE_ENV=production \
     PORT=8080
 
 EXPOSE 8080
+# Without a shell: at the time limit Docker ends the process it started, and would leave node running.
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:' + process.env.PORT + '/readyz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
+  CMD ["node", "-e", "fetch('http://127.0.0.1:' + process.env.PORT + '/readyz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
 
 CMD ["node", "apps/service/dist/index.js"]
