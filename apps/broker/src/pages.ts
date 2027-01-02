@@ -116,6 +116,7 @@ const formStyle = [
   ".status{font-size:13px;color:var(--muted)}",
   "label.consent{display:flex;gap:8px;align-items:flex-start;margin:16px 0 8px}",
   "label.consent input{margin-top:4px}",
+  ".allow{margin:16px 0 8px}",
   "form+.small{margin-top:16px}",
   "details.other{padding:12px 16px;border:1px dashed var(--border);border-radius:8px}",
   "details.other summary{cursor:pointer;color:var(--muted)}",
@@ -389,9 +390,9 @@ export function connectPage(options: {
       "analyses for you. Tick the Galaxy sites to connect.</p>\n" +
       `<form method="post" action="/interaction/${escapeHtml(options.uid)}">` +
       `<input type="hidden" name="csrf" value="${escapeHtml(options.csrf)}">${options.fields}\n` +
-      '<label class="consent"><input type="checkbox" name="consent" value="yes" required>' +
-      `I allow ${client} to read my Galaxy data and run analyses on the sites I ticked.</label>\n` +
-      '<button name="action" value="connect">Connect Galaxy</button>' +
+      `<p class="allow">This allows ${client} to read your Galaxy data and run analyses on the sites ` +
+      "you ticked.</p>\n" +
+      '<button name="action" value="connect">Allow and connect</button>' +
       '<button name="action" value="cancel" formnovalidate>Cancel</button></form>\n' +
       `<p class="small">Afterwards you return to <strong>` +
       (loopback ? `${client} on this computer (${host})` : host) +

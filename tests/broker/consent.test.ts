@@ -124,7 +124,7 @@ describe("Connecting Galaxy sites on the consent page", () => {
       expect(auth.html).toContain("Request a site on GitHub");
       expect(auth.html).toContain("Never post API keys, passwords or private data.");
       expect(auth.html).toContain(
-        "I allow client-a to read my Galaxy data and run analyses on the sites I ticked.",
+        "This allows client-a to read your Galaxy data and run analyses on the sites you ticked.",
       );
       expect(auth.html).toContain(
         "to add or remove a site, switch accounts, replace a key or disconnect",
@@ -132,9 +132,7 @@ describe("Connecting Galaxy sites on the consent page", () => {
       const response = await auth.browser.request(auth.location, {
         method: "POST",
         headers: { origin: config.issuer, "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams(
-          ticked({ csrf: auth.csrf, consent: "yes", action: "connect", ...fields }),
-        ),
+        body: new URLSearchParams(ticked({ csrf: auth.csrf, action: "connect", ...fields })),
       });
       expect(response.status).toBe(400);
       expect(await response.text()).not.toContain(keys.us);
@@ -145,7 +143,6 @@ describe("Connecting Galaxy sites on the consent page", () => {
     const auth = await authorization();
     const body = new URLSearchParams({
       csrf: auth.csrf,
-      consent: "yes",
       action: "connect",
       "api_key.us": keys.us,
     });
@@ -178,7 +175,6 @@ describe("Connecting Galaxy sites on the consent page", () => {
         headers: { origin: config.issuer, "content-type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({
           csrf: auth.csrf,
-          consent: "yes",
           action: "connect",
           "site.us": "yes",
           "api_key.us": `  ${keys.us}  `,
@@ -205,10 +201,10 @@ describe("Connecting Galaxy sites on the consent page", () => {
     expect(apiRequests.join(" ")).not.toContain("typed-then-unticked");
   });
 
-  it("rejects CSRF, wrong origins, missing consent, invalid keys and unapproved instances without calling arbitrary URLs", async () => {
+  it("rejects CSRF, wrong origins, no button pressed, invalid keys and unapproved instances without calling arbitrary URLs", async () => {
     for (const changes of [
       { csrf: "wrong" },
-      { consent: "no" },
+      { action: "" },
       { "api_key.us": "wrong" },
       { instance: "https://attacker.test" },
       { api_key: "wrong" },
@@ -316,7 +312,6 @@ describe("Connecting Galaxy sites on the consent page", () => {
           ticked({
             csrf: auth.csrf,
             "api_key.down": "fixture-down-key",
-            consent: "yes",
             action: "connect",
           }),
         ),

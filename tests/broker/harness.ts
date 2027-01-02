@@ -119,7 +119,6 @@ export async function consent(
       ticked({
         csrf: auth.csrf,
         [`api_key.${instance}`]: keys[instance],
-        consent: "yes",
         action: "connect",
         ...changes,
       }),
@@ -155,7 +154,7 @@ export async function codeFor(
           method: "POST",
           headers: { origin: config.issuer, "content-type": "application/x-www-form-urlencoded" },
           body: new URLSearchParams(
-            ticked({ csrf: auth.csrf, consent: "yes", action: "connect", ...connectionFields }),
+            ticked({ csrf: auth.csrf, action: "connect", ...connectionFields }),
           ),
         })
       : consent(auth, instance)),

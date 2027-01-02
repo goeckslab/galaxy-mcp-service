@@ -109,9 +109,7 @@ describe("Signing in through a site's login provider", () => {
     const submitted = await auth.browser.request(auth.location, {
       method: "POST",
       headers: { origin: config.issuer, "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams(
-        ticked({ csrf: auth.csrf, consent: "yes", action: "connect", ...fields }),
-      ),
+      body: new URLSearchParams(ticked({ csrf: auth.csrf, action: "connect", ...fields })),
     });
     expect(submitted.status).toBe(200);
     expect(submitted.headers.get("content-security-policy")).toContain("form-action 'self'");
@@ -393,7 +391,6 @@ describe("Signing in through a site's login provider", () => {
       headers: { origin: config.issuer, "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
         csrf: both.csrf,
-        consent: "yes",
         action: "connect",
         "site.test": "yes",
         "method.test": "key",
@@ -508,7 +505,7 @@ describe("Signing in through a site's login provider", () => {
         method: "POST",
         headers: { origin: config.issuer, "content-type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams(
-          ticked({ csrf: auth.csrf, consent: "yes", action: "connect", "login.test": "yes" }),
+          ticked({ csrf: auth.csrf, action: "connect", "login.test": "yes" }),
         ),
       });
       expect(submitted.status).toBe(500);

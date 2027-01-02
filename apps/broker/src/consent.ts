@@ -154,10 +154,7 @@ export function createConsent(deps: {
       }
       if (ctx.get("origin") !== deps.issuerOrigin || !ctx.is("application/x-www-form-urlencoded"))
         throw new errors.InvalidRequest("Invalid form origin.");
-      const form = await readForm(
-        ctx.req,
-        new Set(["csrf", "consent", "action", ...sites.formFields]),
-      );
+      const form = await readForm(ctx.req, new Set(["csrf", "action", ...sites.formFields]));
       const csrf = form.get("csrf") || "";
       if ((await deps.forms.find(csrf))?.uid !== details.uid)
         throw new errors.InvalidRequest("Invalid form token.");
@@ -166,8 +163,7 @@ export function createConsent(deps: {
         await finish({ error: "access_denied" }, "Connection cancelled. Returning to your AI app…");
         return;
       }
-      if (form.get("consent") !== "yes" || form.get("action") !== "connect")
-        throw new errors.InvalidRequest("Invalid connection.");
+      if (form.get("action") !== "connect") throw new errors.InvalidRequest("Invalid connection.");
       const { apiKeys, signIns, problems } = sites.readChoices(form, new Set(sites.all));
       if (apiKeys.length + signIns.length + problems.size > MAX_CONNECTIONS)
         throw new errors.InvalidRequest("Invalid connection.");
