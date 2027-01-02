@@ -32,3 +32,18 @@ export function basicAuthorization(id: string, secret: string) {
     new URLSearchParams({ value }).toString().slice("value=".length);
   return `Basic ${Buffer.from(`${encode(id)}:${encode(secret)}`).toString("base64")}`;
 }
+
+const REPLY_MS = 10000;
+/**
+ * Asks another server, which has ten seconds to answer in full. Once the headers are in, garbage
+ * collection can cut Node's own link from the signal to the body (nodejs/node#55428), and a reply
+ * that stops half way would hang for minutes. The pipe keeps it.
+ */
+export async function ask(url: string, init: RequestInit, fetchImpl = fetch) {
+  const signal = AbortSignal.timeout(REPLY_MS);
+  const reply = await fetchImpl(url, { ...init, redirect: "error", signal });
+  return new Response(
+    reply.body && reply.body.pipeThrough(new TransformStream(), { signal }),
+    reply,
+  );
+}
