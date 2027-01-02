@@ -239,6 +239,8 @@ describe("HTTP MCP service", () => {
         expect(expired.text).toContain("get_connection_management_link");
       }
       expect((await call("get_histories", {}, "all-expired")).text).toContain("Sign in again");
+      const run = { tool_id: "cat1", history_id: "h", inputs: {}, purpose: "Join files" };
+      expect((await call("run_tool", run, "all-expired")).text).toContain("Sign in again");
       expect(asked).toEqual([]);
       expect((await call("get_histories", { server: "us" })).value.server).toBe("us");
       expect((await call("get_connection_management_link", {}, "all-expired")).value).toMatchObject(

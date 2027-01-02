@@ -114,7 +114,11 @@ export async function connectServer(
     const ctx = name !== undefined && Object.hasOwn(contexts, name) ? contexts[name] : undefined;
     if (name !== undefined && ctx) return { name, ctx };
     const lost =
-      name !== undefined && Object.hasOwn(notConnected, name) ? notConnected[name] : undefined;
+      name !== undefined && Object.hasOwn(notConnected, name)
+        ? notConnected[name]
+        : names.length
+          ? undefined
+          : Object.values(notConnected)[0];
     return {
       refusal: lost
         ? `Not connected to Galaxy. ${lost.hint}`
